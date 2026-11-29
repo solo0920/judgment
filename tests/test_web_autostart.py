@@ -26,3 +26,14 @@ def test_launch_agent_template_has_periodic_watchdog() -> None:
     )
     assert "<key>StartInterval</key>" in deploy
     assert "<integer>300</integer>" in deploy
+
+
+def test_up_keeps_configured_mbp_fallback_when_temporarily_offline() -> None:
+    up = (ROOT / "up.sh").read_text(encoding="utf-8")
+    assert "fallback：MBP llama-server（${MBP_LLM_URL}，目前離線）" in up
+    assert (
+        "fallback：MBP llama-server（${MBP_EMBEDDING_URL}，目前離線）"
+        in up
+    )
+    assert 'export LLM_FALLBACK_URL="${MBP_LLM_URL}"' in up
+    assert 'export EMBEDDING_FALLBACK_URL="${MBP_EMBEDDING_URL}"' in up

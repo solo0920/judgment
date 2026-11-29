@@ -406,8 +406,14 @@ if [[ "${x570_llm_ok}" == "1" ]]; then
     export LLM_FALLBACK_API="openai"
     echo "LLM：x570 llama-server（${X570_LLM_URL}）· fallback：MBP llama-server（${MBP_LLM_URL}）"
   else
-    export LLM_FALLBACK_URL=""
-    echo "LLM：x570 llama-server（${X570_LLM_URL}）· MBP llama-server 未就緒"
+    # Keep the configured fallback visible even while the MBP endpoint is
+    # temporarily offline.  The model table should show it as offline rather
+    # than "not configured", and it can recover without restarting the web
+    # process once the endpoint returns.
+    export LLM_FALLBACK_URL="${MBP_LLM_URL}"
+    export LLM_FALLBACK_MODEL="${LLM_MODEL}"
+    export LLM_FALLBACK_API="openai"
+    echo "LLM：x570 llama-server（${X570_LLM_URL}）· fallback：MBP llama-server（${MBP_LLM_URL}，目前離線）"
   fi
 elif [[ "${mbp_llm_ok}" == "1" ]]; then
   export LLM_URL="${MBP_LLM_URL}"
@@ -432,8 +438,11 @@ if [[ "${x570_embedding_ok}" == "1" ]]; then
     export EMBEDDING_FALLBACK_API="openai"
     echo "Embedding：x570 llama-server（${X570_EMBEDDING_URL}）· fallback：MBP llama-server（${MBP_EMBEDDING_URL}）"
   else
-    export EMBEDDING_FALLBACK_URL=""
-    echo "Embedding：x570 llama-server（${X570_EMBEDDING_URL}）· MBP llama-server 未就緒"
+    # Same as LLM: retain the configured fallback for status visibility and
+    # automatic recovery when the MBP endpoint comes back.
+    export EMBEDDING_FALLBACK_URL="${MBP_EMBEDDING_URL}"
+    export EMBEDDING_FALLBACK_API="openai"
+    echo "Embedding：x570 llama-server（${X570_EMBEDDING_URL}）· fallback：MBP llama-server（${MBP_EMBEDDING_URL}，目前離線）"
   fi
 elif [[ "${mbp_embedding_ok}" == "1" ]]; then
   export EMBEDDING_URL="${MBP_EMBEDDING_URL}"
