@@ -4,7 +4,6 @@ import argparse
 import json
 import logging
 import os
-import signal
 import socket
 import subprocess
 import sys
@@ -24,7 +23,7 @@ DEFAULT_AGENT_PORT = 9201
 DEFAULT_BACKEND_PORT = 9200
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 AGENT_LOG_FILE = Path(tempfile.gettempdir()) / "judgment-power-agent.log"
-BACKEND_LOG_FILE = Path(tempfile.gettempdir()) / "judgment-web.log"
+BACKEND_LOG_FILE = PROJECT_ROOT / ".run" / "web.log"
 
 logger = logging.getLogger("judgment.power_agent")
 
@@ -144,29 +143,17 @@ class BackendController:
         self.agent_host = agent_host
         self.agent_port = int(agent_port)
         self.lock = threading.Lock()
-        self.process: Optional[subprocess.Popen[bytes]] = None
         self.started_at: Optional[str] = None
 
-    def _start_command(self) -> List[str]:
-        command = [
+    def _control_command(self, *arguments: str) -> List[str]:
+        return [
             sys.executable,
-            "-m",
-            "judgment.web.app",
-            "--host",
-            self.backend_host,
-            "--port",
-            str(self.backend_port),
+            str(PROJECT_ROOT / "scripts" / "judgmentctl.py"),
+            *arguments,
         ]
-        if self.data_dir:
-            command.extend(["--data-dir", self.data_dir])
-        if self.database_url:
-            command.extend(["--database-url", self.database_url])
-        return command
 
     def _pids(self) -> List[int]:
         pids = set(_listener_pids(self.backend_port))
-        if self.process is not None and self.process.poll() is None:
-            pids.add(self.process.pid)
         if (
             self.parent_pid is not None
             and _pid_alive(self.parent_pid)
@@ -183,8 +170,12 @@ class BackendController:
     def status(self) -> Dict[str, Any]:
         running = self.is_running()
         pids = self._pids()
+        service_plist = (
+            Path.home() / "Library" / "LaunchAgents" / "com.judgment.web.plist"
+        )
         return {
             "status": "operational",
+            "managed_by": "launchd" if service_plist.exists() else "tmux",
             "agent": {
                 "host": self.agent_host,
                 "port": self.agent_port,
@@ -211,49 +202,42 @@ class BackendController:
                     "log_file": str(BACKEND_LOG_FILE),
                 }
 
-            if self.process is None or self.process.poll() is not None:
-                BACKEND_LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
-                log_handle = open(BACKEND_LOG_FILE, "ab", buffering=0)
-                environment = os.environ.copy()
-                try:
-                    self.process = subprocess.Popen(
-                        self._start_command(),
-                        cwd=str(PROJECT_ROOT),
-                        stdin=subprocess.DEVNULL,
-                        stdout=log_handle,
-                        stderr=subprocess.STDOUT,
-                        start_new_session=True,
-                        env=environment,
-                        close_fds=True,
-                    )
-                finally:
-                    log_handle.close()
+            try:
+                completed = subprocess.run(
+                    self._control_command("start", "web", "--json", "--wait"),
+                    cwd=str(PROJECT_ROOT),
+                    capture_output=True,
+                    text=True,
+                    timeout=240,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired:
+                return {
+                    "status": "timeout",
+                    "running": False,
+                    "detail": "judgmentctl start web 逾時。",
+                    "log_file": str(BACKEND_LOG_FILE),
+                }
+
+            payload: Dict[str, Any] = {}
+            try:
+                payload = json.loads(completed.stdout or "{}")
+            except json.JSONDecodeError:
+                payload = {}
+            running = bool(payload.get("healthy")) or self.is_running()
+            if running:
                 self.started_at = datetime.now(timezone.utc).isoformat()
-                logger.info("started backend pid=%s", self.process.pid)
-
-            deadline = time.monotonic() + 25
-            while time.monotonic() < deadline:
-                if self.is_running():
-                    return {
-                        "status": "started",
-                        "running": True,
-                        "pids": self._pids(),
-                        "log_file": str(BACKEND_LOG_FILE),
-                    }
-                if self.process is not None and self.process.poll() is not None:
-                    return {
-                        "status": "failed",
-                        "running": False,
-                        "returncode": self.process.returncode,
-                        "detail": "後端啟動失敗，請查看電源控制器日誌。",
-                        "log_file": str(BACKEND_LOG_FILE),
-                    }
-                time.sleep(0.25)
-
+                return {
+                    "status": "started",
+                    "running": True,
+                    "pids": self._pids(),
+                    "log_file": str(BACKEND_LOG_FILE),
+                }
+            detail = payload.get("detail") or (completed.stderr or "").strip()
             return {
-                "status": "timeout",
+                "status": payload.get("status") or "failed",
                 "running": False,
-                "detail": "後端啟動逾時，請查看電源控制器日誌。",
+                "detail": detail or "後端啟動失敗，請查看 web service 日誌。",
                 "log_file": str(BACKEND_LOG_FILE),
             }
 
@@ -263,43 +247,24 @@ class BackendController:
             if not pids:
                 return {"status": "already_stopped", "running": False, "pids": []}
 
-            for pid in pids:
-                try:
-                    os.kill(pid, signal.SIGTERM)
-                except ProcessLookupError:
-                    continue
-            logger.info("sent SIGTERM to backend pids=%s", pids)
-
-            deadline = time.monotonic() + 10
-            while time.monotonic() < deadline:
-                if not any(_pid_alive(pid) for pid in pids) and not _port_listening(
-                    self.health_host, self.backend_port
-                ):
-                    break
-                time.sleep(0.2)
-
-            remaining = [pid for pid in pids if _pid_alive(pid)]
-            for pid in remaining:
-                try:
-                    os.kill(pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    continue
-            if remaining:
-                logger.warning("sent SIGKILL to backend pids=%s", remaining)
-
-            if self.process is not None and self.process.pid in pids:
-                try:
-                    self.process.wait(timeout=2)
-                except subprocess.TimeoutExpired:
-                    pass
-            self.process = None
-            running = self.is_running()
+            # The web process may be this agent's parent.  Start the control
+            # command detached and give the HTTP response a moment to flush
+            # before launchd bootout tears the parent down.
+            subprocess.Popen(
+                self._control_command(
+                    "stop", "web", "--json", "--no-wait", "--delay", "1.0"
+                ),
+                cwd=str(PROJECT_ROOT),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+                close_fds=True,
+            )
             return {
-                "status": "stopped" if not running else "stopping",
-                "running": running,
-                "detail": None
-                if not running
-                else "後端仍在停止中，請稍後再試。",
+                "status": "stopping",
+                "running": True,
+                "detail": "web service 正在停止。",
                 "pids": pids,
             }
 

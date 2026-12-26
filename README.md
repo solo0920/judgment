@@ -107,18 +107,52 @@ uv run judgment-backfill-law-articles --data-dir ./data/laws
 # 一鍵啟動 PostgreSQL、Qdrant、後端與本機電源控制器
 ./up.sh
 
-# 停止後端、電源控制器與 Docker 服務（保留 PostgreSQL／Qdrant volume）
+# 只重啟後端（Docker／PostgreSQL／Qdrant／reranker 保持執行；
+# restart.sh 是 judgmentctl restart web 的相容 alias）
+./restart.sh
+
+# 完整停機：停止後端、電源控制器、reranker 與 Docker 服務
+# （保留 PostgreSQL／Qdrant volume；會停止 web service，避免自動拉起）
 ./down.sh
 
 # 或手動啟動後端
 uv run judgment-web --host 127.0.0.1 --port 9200 --data-dir ./data/laws
 ```
 
-`up.sh` 會依序啟動 Docker Compose 的 PostgreSQL 與 Qdrant、等待健康檢查、視設定啟動本機 llama.cpp reranker，接著探測 x570 的 llama-server（chat `11436`、embedding `11437`）；可用時以 x570 llama-server 為主要 API、MBP llama-server 為 fallback；x570 llama-server 未就緒時改用 MBP llama-server。Ollama 不再作為 runtime fallback。之後在 `127.0.0.1:9200` 啟動後端，並確認 `127.0.0.1:9201` 電源控制器可用；重複執行不會啟動第二個後端或 reranker。後端優先以 detached tmux session `judgment-web` 啟動，避免啟動它的終端或 shell process group 結束時一起被終止；tmux 不可用時才回退 `nohup`。`down.sh` 會先停止 `judgment-web` session，再清理 9200 listener 與電源控制器。可用 `tmux attach -t judgment-web` 查看後端輸出；`tmux kill-session -t judgment-web` 只停止該 session。若使用自訂 session 名稱，設定環境變數 `JUDGMENT_WEB_TMUX_SESSION`。查詢 embedding 前會先做 2 秒健康檢查，非本機 llama-server／Ollama 未回應即直接改用 fallback；實際 embedding 若超過 `EMBEDDING_QUERY_TIMEOUT_SECONDS`（預設 2 秒）未回應，也會改用 fallback。若 `frontend/` 尚未建立或來源檔較新，會先重新產生 standalone 前端。日誌位於 `.run/web.log`，啟動完成後會印出系統測試網址。`down.sh` 會先停止後端、控制器與本機 reranker（必要時強制結束），再執行 `docker compose stop`，不會刪除 `judgment_pgdata` 或 `judgment_qdrant` volume。可用 `JUDGMENT_PORT` 與 `JUDGMENT_POWER_PORT` 覆寫連接埠；設定 `JUDGMENT_SKIP_QDRANT=1` 可略過 Qdrant，`JUDGMENT_SKIP_DOCKER=1` 可略過 Docker 啟動／停止，`JUDGMENT_POWER_AGENT=0` 可停用電源控制器，`JUDGMENT_SKIP_UPDATE_CHECK=1` 可略過啟動時的線上更新檢查。
+`up.sh` 會依序啟動 Docker Compose 的 PostgreSQL 與 Qdrant、等待健康檢查、視設定啟動本機 llama.cpp reranker，接著探測 x570 的 llama-server（chat `11436`、embedding `11437`）；可用時以 x570 llama-server 為主要 API、MBP llama-server 為 fallback；x570 未就緒時仍保留為 primary，由 runtime 的 5 秒連線 timeout、背景 alive 快取與 fallback 處理，避免每個 request 等待失敗連線。後端每 10 秒並行探測 LLM／Embedding／Rerank 的 primary／fallback `/health`，request path 只讀 15 秒有效的快取；快取明確顯示 primary down 時三種服務都直接跳過 x570，不再等連線 timeout。Ollama 不再作為 runtime fallback。之後在 `127.0.0.1:9200` 啟動後端，並確認 `127.0.0.1:9201` 電源控制器可用；重複執行不會啟動第二個後端或 reranker。若已安裝 macOS LaunchAgent，後端由 launchd 以 `KeepAlive` 前景服務執行，process 結束後會自動重啟；未安裝時才退回 detached tmux session `judgment-web`。`down.sh` 會先 bootout web service（或停止 tmux session），再清理 9200 listener 與電源控制器。服務模式的日誌在 `.run/web.log`；tmux fallback 可用 `tmux attach -t judgment-web` 查看輸出。若使用自訂 session 名稱，設定環境變數 `JUDGMENT_WEB_TMUX_SESSION`。查詢 embedding 前會先做 2 秒健康檢查，非本機 llama-server／Ollama 未回應即直接改用 fallback；實際 embedding 若超過 `EMBEDDING_QUERY_TIMEOUT_SECONDS`（預設 2 秒）未回應，也會改用 fallback。若 `frontend/` 尚未建立或來源檔較新，會先重新產生 standalone 前端。日誌位於 `.run/web.log`，啟動完成後會印出系統測試網址。`down.sh` 會先停止後端、控制器與本機 reranker（必要時強制結束），再執行 `docker compose stop`，不會刪除 `judgment_pgdata` 或 `judgment_qdrant` volume。可用 `JUDGMENT_PORT` 與 `JUDGMENT_POWER_PORT` 覆寫連接埠；設定 `JUDGMENT_SKIP_QDRANT=1` 可略過 Qdrant，`JUDGMENT_SKIP_DOCKER=1` 可略過 Docker 啟動／停止，`JUDGMENT_POWER_AGENT=0` 可停用電源控制器，`JUDGMENT_SKIP_UPDATE_CHECK=1` 可略過啟動時的線上更新檢查。
+
+macOS 上可安裝真正的背景服務：`bash scripts/deploy_web_macos.sh` 會建立 `com.judgment.web`，plist 使用 `KeepAlive=true`，由 launchd 直接在前景執行 `scripts/mbp_web_autostart.sh`。服務啟動時會等待 Docker、以 `JUDGMENT_DEPS_ONLY=1 ./up.sh` 拉起 PostgreSQL／Qdrant／reranker，再 `exec judgment-web`；web process 若結束，launchd 會在 `ThrottleInterval`（10 秒）後自動重啟，不需要 tmux 或輪詢。`./down.sh` 會先 bootout 這個 job，讓刻意停機不會被自動拉起；`./up.sh`／`./restart.sh` 會重新 bootstrap 或 kickstart。未安裝此 plist 時，`up.sh` 仍會使用原本的 tmux fallback。
+
+服務生命週期統一由 `judgmentctl` 管理，Web UI、電源控制器、CLI 與 menu bar app 不得各自 spawn／kill web process：
+
+```bash
+./judgmentctl status --json
+./judgmentctl start web
+./judgmentctl stop web
+./judgmentctl restart web
+./judgmentctl login web on
+./judgmentctl login web off
+./judgmentctl logs --service web --tail 100
+./judgmentctl diagnostics --json
+```
+
+`start stack`／`stop stack` 走既有 `up.sh`／`down.sh`；web 的 start／stop／restart 在 LaunchAgent 存在時直接使用 `launchctl`。JSON schema 與欄位定義見 [`docs/judgmentctl-schema.md`](docs/judgmentctl-schema.md)。
+
+macOS menu bar app：
+
+```bash
+bash scripts/deploy_menubar_macos.sh
+bash scripts/deploy_menubar_macos.sh --status
+bash scripts/deploy_menubar_macos.sh --uninstall
+```
+
+預設安裝到 `/Applications/JudgmentMenuBar.app`；若該目錄不可寫，才退回 `~/Applications`。可用 `JUDGMENT_MENUBAR_APP_DIR` 覆寫。
+
+App 使用原生 SwiftUI `MenuBarExtra`，選單列圖示沿用網站 `favicon.svg`（綠底天平），狀態異常時在右下角疊加黃／紅點；Applications 裡的 `.app` 圖示則由同一份 SVG 在 build 時產生 `AppIcon.icns`；顯示 Web／PostgreSQL／Qdrant／reranker／Power API 狀態與各自 port、最近錯誤與最後檢查時間；提供 Open Console、Restart Web、View Logs、Copy Diagnostics。選單內有兩個開機啟動開關：「Launch at login」控制 menu bar App，「Start Web at login」透過 `judgmentctl login web on/off` 控制 `com.judgment.web`。兩者關閉後目前執行中的 process 都不受影響，下次登入才生效。冷啟動時 Web 會顯示 `STARTING`（橘色）而不是 `running`，避免把 launchd process 已存在、但 health 尚未就緒誤顯示成正常。Web 停止時 App 仍可開啟，且 App 關閉不影響 web service。第一版刻意不提供 Stop Stack，避免誤停 Docker／DB。
 
 開啟 <http://127.0.0.1:9200/>，預設進入 RAG 提問頁。主控台是純靜態的 Vanilla JS SPA，由 FastAPI 直接服務，原始碼模式不需要 Node.js 建置步驟。若要以 `file://` 直接開啟，或部署到 Cloudflare Pages，請先產生 `frontend/`，見〈靜態前端與部署〉。
 
-`judgment-web` 啟動時會自動在 `127.0.0.1:9201` 建立本機電源控制器，供 `./up.sh`／`./down.sh` 與電源 API 使用。header 右上角有齒輪「設定選項」，介面風格移至設定 sidebar；測試模式與 API 連線設定位於 `#/status` 左側的「系統測試」分類，也可直接開啟 `#/tests`。設定 `JUDGMENT_POWER_AGENT=0` 可停用控制器。
+`judgment-web` 啟動時會自動在 `127.0.0.1:9201` 建立本機電源控制器，供 `./up.sh`／`./down.sh` 與電源 API 使用；電源控制器的 start／stop 會委派 `judgmentctl`，不再直接 spawn／kill web process。header 右上角有齒輪「設定選項」，介面風格移至設定 sidebar；測試模式與 API 連線設定位於 `#/status` 左側的「系統測試」分類，也可直接開啟 `#/tests`。設定 `JUDGMENT_POWER_AGENT=0` 可停用控制器。
 
 ### 完整環境備份與還原
 
@@ -194,6 +228,12 @@ cd /Volumes/USB/judgment-backup-20261108
 | `TRUSTED_HOSTS` | `127.0.0.1,localhost,testserver,::1` | Host header 白名單；正式網域需明確加入，防止 DNS rebinding |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | 只信任本機 cloudflared／反向代理送來的 `X-Forwarded-*`；不要在直接對外時使用 `*` |
 | `JUDGMENT_ADMIN_TOKEN` | 空 | 遠端管理 API 權杖；本機 loopback 可直接使用，非 loopback 請求必須帶 `X-Judgment-Admin-Token` |
+| `JUDGMENT_SITE_URL` | 空 | 展示站網址；設定後管理頁會顯示展示站版本並在啟動時背景檢查 |
+| `JUDGMENT_SITE_DEPLOY_ENABLED` | `0` | 設為 `1` 才允許管理員從 UI 執行 `scripts/deploy_frontend_pages.sh` |
+| `JUDGMENT_SITE_CHECK_ON_STARTUP` | `1` | 後端啟動時背景檢查展示站版本 |
+| `JUDGMENT_SITE_CHECK_TIMEOUT_SECONDS` | `6` | 讀取展示站 `config.js`／首頁的逾時 |
+| `JUDGMENT_SITE_DEPLOY_TIMEOUT_SECONDS` | `600` | UI 發布更新的部署逾時 |
+| `JUDGMENT_SITE_DEPLOY_SCRIPT` | 空 | 選填；覆寫預設 `scripts/deploy_frontend_pages.sh` |
 | `OLLAMA_ALLOWED_HOSTS` | 空 | 可新增／探測的 Ollama `host:port` 清單；設定的 `EMBEDDING_URL`／`LLM_URL`／`RERANK_URL` 會自動加入 |
 | `JUDGMENT_POWER_AGENT` | `1` | 啟動時自動建立 `127.0.0.1:9201` 電源控制器；設為 `0` 可停用 |
 | `PERFORMANCE_RETENTION_DAYS` | `90` | 效能紀錄與 RAG 提問／回答保留天數；每日背景維護＋每 200 次寫入清理 |
@@ -225,7 +265,12 @@ cd /Volumes/USB/judgment-backup-20261108
 | `LLM_FALLBACK_MODEL` | 空 | fallback LLM 模型；空值沿用 `LLM_MODEL` |
 | `LLM_FALLBACK_API` | `ollama` | fallback LLM 的 API 種類；x570／MBP llama-server 用 `openai`，Ollama 用 `ollama` |
 | `LLM_MODEL` | 空 | RAG 回答模型；x570 llama-server 別名為 `gemma3:4b` |
-| `LLM_TIMEOUT_SECONDS` | `180` | LLM 請求逾時 |
+| `LLM_TIMEOUT_SECONDS` | `180` | LLM 生成請求逾時 |
+| `LLM_CONNECT_TIMEOUT_SECONDS` | `5` | LLM 連線逾時；避免 x570 失聯時長時間卡住才 fallback |
+| `LLM_HEALTH_CHECK_ENABLED` | `true` | 啟用 LLM primary／fallback 背景健康檢查 |
+| `LLM_HEALTH_INTERVAL_SECONDS` | `10` | 背景健康檢查間隔 |
+| `LLM_HEALTH_TIMEOUT_SECONDS` | `1` | 單次健康檢查逾時 |
+| `LLM_HEALTH_TTL_SECONDS` | `15` | 健康快取有效期；過期後 request 不會主動 probe |
 | `LLM_NUM_CTX` | `8192` | 單一併發 slot 的 prompt context 預算。llama-server 使用 `--parallel N` 時應設為 `--ctx-size / N`（例：x570 `24576 / 4 = 6144`）；不要設成總池 `24576`，否則併發請求可能超過 slot 上限。Ollama 路徑則直接使用此值 |
 | `LLM_NUM_PREDICT` | `384` | 最多生成 tokens；OpenAI 路徑送 `max_tokens` |
 | `LLM_KEEP_ALIVE` | `30m` | 舊 Ollama 路徑的模型保持載入時間；llama-server 不使用此設定 |
@@ -272,7 +317,7 @@ cd /Volumes/USB/judgment-backup-20261108
 | `RERANK_START_LOCAL` | `auto` | `auto` 表示啟用 reranker 且設定了本機 URL 時由 `up.sh` 啟動；`1` 強制啟動、`0` 不啟動 |
 | `RERANK_OLLAMA_MODEL` | `qllama/bge-reranker-v2-m3:latest` | 由 Ollama 模型庫取出 GGUF 時使用的 tag |
 | `RERANK_TIMEOUT_SECONDS` | `3` | reranker 單次請求逾時 |
-| `RERANK_CONNECT_TIMEOUT_SECONDS` | `0.75` | reranker 連線逾時；避免 x570 離線時拖慢回答 |
+| `RERANK_CONNECT_TIMEOUT_SECONDS` | `2` | reranker 連線逾時；容許 x570 的 Tailscale 延遲尖峰 |
 | `RERANK_MAX_CHARS` | `1200` | 每個候選文件送進 reranker 的最大字元數 |
 | `JUDGMENT_INDEX_MAX_CHARS` | `1600` | 每筆判決 embedded 的頭尾視窗字數 |
 | `JUDGMENT_POINT_ID_VERSION` | `jid-uuid5-v1` | Qdrant point ID 規則版本；變更會使舊向量不相容 |
@@ -483,7 +528,7 @@ WHERE citation_count > 0 AND jid <> ''
 - **題庫新增**：輸入問題後由本機 llama-server 回答並自動產生題型、難度、法規／條文、參考答案與標籤，建立為待審題目；也可貼上 JSON 批次匯入。預期法規、條文與判決 jid 會對現行 PostgreSQL metadata／條文驗證。
 - **題庫管理**：狀態、版本、fingerprint、標籤、stale 標記、soft delete 與 JSON 匯出；草稿、已拒絕或已核准題目可在此重新送審。狀態／題型／難度下拉選單變更會自動套用篩選；標籤支援 fuzzy 搜尋與多標籤（AND）篩選，選擇「已刪除／退役」可列出 soft delete 題目並復原為待審。
 - **Benchmark 題庫**：只允許 accepted、未 stale 的題目；可建立 smoke／core／full suite、凍結版本。
-- **題庫人工驗收批注**：左側題目清單、右側題目內容與核准／退回／拒絕／刪除；待審／退回、已核准、已拒絕、草稿分頁，rubric 分數、批注與審核紀錄。待審為 0 時會提示如何送審或切換到已核准題目重新驗收。
+- **題庫人工驗收**：決策優先、例外才填寫。左側清單分為待審／退回待修／已核准，草稿與已拒絕收在「更多」；右側直接顯示參考答案、標注法規／條文與系統預檢。核准一鍵完成並自動跳下一題；退回才展開原因 chips（題目不清楚／法條標注有誤／參考答案有誤／難度或標籤不對／其他）與一行說明。支援 A 核准、R 退回、J／K 上下題、批次核准預檢通過題目；刪除收在 ⋯ 選單。舊分數資料保留但不寫入、不顯示。
 - 題目修改會建立新版本；法規條文內容變更時，啟動與「重新驗證」會自動標記 stale，提醒人工重新驗收。
 - 題目 fingerprint 以正規化問題文字計算，跨版本保留相同題目身份，供長期同題比較。
 
@@ -561,7 +606,7 @@ RAG 工作區右上工具列的 DOM、視覺、分享給朋友、三點選單、
 | `#/home` | 首頁 | 預設入口。主視覺與可直接輸入問題的提問框；即時資料卡顯示法規／命令、金融判決、裁判年份與判決向量索引；重要數據卡與資料庫、處理總覽、系統狀態使用相同後端定義；RAG 能力區顯示判決／法規索引、Embedding／LLM／Reranker 與判決、法規引用追溯路徑；來源區連結司法院 OpenData、全國法規資料庫與可收合的 99 條金融法規清單（11 欄 × 9 列，可下載原始 `.md`）；下方以共用 `.rag-wf-*` waterfall 顯示本次 `GET /api/home` 的實際階段計時與最慢 bottleneck，並列出七個分頁功能卡與完整頁尾。資料由 `/api/home` 取得，`processing` SSE 更新時自動重新整理。輸入問題按 Enter 會帶著題目前往 `#/rag` 並自動送出。品牌標誌固定返回首頁。 |
 | `#/rag` | RAG 提問 | 問題輸入、Qdrant 判決向量檢索、可選 BGE reranker 精排、LLM 引用回答、索引覆蓋率、判決引用、瀏覽器端提問紀錄，以及可展開的即時後端處理流程。回答完成後，問題泡泡與回答卡會顯示 hover／focus 操作工具列：問題可複製、分享、編輯、重新提問；編輯會直接將原提問泡泡切換為全選編輯模式，Enter 送出、Shift+Enter 換行、Escape／失焦取消並還原；送出後更新原提問與回答，不會在下方新增第二個 turn；回答可複製、分享、重新生成；觸控裝置固定顯示操作按鈕。分享會將目前對話快照寫入 `rag_share_snapshots`，並直接複製專屬公開連結 `#/rag/share?contentId=<token>` 到剪貼簿；不再開啟系統分享面板或複製整段問答文字。開啟連結後直接還原完整對話，不重新呼叫 LLM，快照保留 7 天。分享頁保留一般 RAG 雙欄版面與左側對話庫／歷史記錄，讓被分享者看到與正常 `#/rag` 一致的畫面；只隱藏右上工作區工具列。分享與複製操作完成後會釋放按鈕焦點，不留下外框。成功時顯示「已複製公開連結」與「任何擁有此連結的人都可以查看這段對話。」RAG 工作區右上方另有「分享給朋友」按鈕（點擊以 Web Share API 開啟系統分享選單並帶入 `https://judgment.ragdemo.win`；不支援時複製連結並顯示 toast）、三點對話選單（重新命名、釘選對話、刪除、移至專案）與建立公開連結按鈕；分享檢視會隱藏此工具列。RAG 檢索狀態卡預設收合為單行（綠色勾勾、檢索與回答就緒、3 個模型與展開箭頭），點擊或按 Enter／Space 才展開說明與模型表；模型表文字固定 12px，Chat／Embedding／Rerank 皆以 x570 為使用中、MBP 為 Fallback，優先順序為 x570 > MBP。狀態卡彙整所有可用主機已確認支援 chat 的模型按鈕（以「主機:模型」顯示，例如 `mbp:gemma3:4b`、`x570:gemma3:4b`；綠色可切換，下一次提問生效），並可手動重新檢查所有主機的模型能力；另列 Rerank models，顯示主要與 fallback reranker 的可用狀態，離線或未啟用時以灰色呈現。每次回答完成後，「後端處理流程」收合面板內會嵌入與效能報表相同規格的完整 RAG Pipeline card，標準 LLM 回答依執行順序接續顯示 Parsing／Embedding／Qdrant／Reranker／Context／LLM／Response 的 Token、TTFT、主機／模型與引用數；結構化法規查詢則顯示 Parsing／法規檢索與統計／法條載入／Response，未執行的標準階段不列成「未記錄」。回答底部不再重複第二份相同 card。Embedding／LLM 的 bar 以藍色前段標示 Model Load，後段為推論；展開後分成兩個明細區塊，各自顯示正確的開始／結束時間與耗時，載入結束時間等於推論開始時間；後端處理流程與測試 Flow 也使用同一套 waterfall。 |
 | `#/data` | 資料庫查詢 | 左側 sidebar：查詢法規命令、查詢判決、資料庫 Schema。法規命令與判決查詢支援 fuzzy 多條件（AND）與 suggestion，選取後立即查詢；可展開進階 metadata 條件。Schema 模式可切換法規命令／判決與資料庫，列出資料表，點選後在右側預覽欄位名稱、前 10 筆資料與總筆數，支援分頁與 CSV／JSON 匯出。 |
-| `#/quality` | 資料品質 | 左側 sidebar：品質總覽、題庫新增、題庫管理、Benchmark 題庫、題庫人工驗收批注。品質總覽以 DuckDB 直接掃描最新原始判決 Parquet：案號重複／缺少、全文為空或過短、法院／日期／案由缺漏、引用欄位一致性、重複內容、archive 明細、法院／年份／法規／案由分布，以及 PostgreSQL／向量索引覆蓋。題庫工作區支援法規／條文／判決驗證、版本、JSON 匯入匯出、suite 凍結與人工批注。 |
+| `#/quality` | 資料品質 | 左側 sidebar：品質總覽、題庫新增、題庫管理、Benchmark 題庫、題庫人工驗收。品質總覽以 DuckDB 直接掃描最新原始判決 Parquet：案號重複／缺少、全文為空或過短、法院／日期／案由缺漏、引用欄位一致性、重複內容、archive 明細、法院／年份／法規／案由分布，以及 PostgreSQL／向量索引覆蓋。題庫工作區支援法規／條文／判決驗證、版本、JSON 匯入匯出、suite 凍結與人工批注。 |
 | `#/performance` | 效能報表 | 左側 sidebar：效能總覽、RAG Pipeline、RAG Benchmark。效能總覽保留測試流程、索引效能與完整 Flow；RAG Pipeline 依執行順序接續繪製 Parsing／Embedding／Qdrant／Reranker／Context／LLM／Response waterfall，上一階段結束位置即下一階段開始位置；顯示各 span 的開始／結束時間、Token、TTFT、模型與來源數量，滑鼠移到 bar 上會顯示該 span 的詳細資訊；使用模型的階段會標註「主機:模型」，Embedding／LLM bar 的藍色前段為 Model Load，後段為扣除載入後的推論時間，展開明細會分成兩段並各自顯示開始／結束時間；RAG Benchmark 可選擇題庫、embedding／LLM／judge model、Top K、threshold、重複次數與法規檢索開關，顯示逐題結果、LLM judge、人工評分、同題 fingerprint 歷史與延遲／檢索召回率。 |
 | `#/processing` | 資料處理 | 左側工作流程 sidebar 列出處理總覽與 9 個可執行流程；右側顯示所選流程的 Python 程式、Shell／入口腳本、實際命令、執行按鈕與最近一次結果。含 embedding 的流程（法規／命令索引、判決匯入、Qdrant判決向量索引版本建置）在執行資訊卡片提供「Embedding 主機／模型」按鈕列，與 RAG model strip 使用相同的可點選按鈕；按鈕以「主機:模型」顯示，例如 `x570:bge-m3:latest`、`mbp:bge-m3:latest`，列出線上具備 embedding 能力的模型。選擇後會儲存該主機的 embedding model、把該主機設為第一優先，其餘主機依序作為備援，切換前警告既有索引可能需要重建；不再顯示主機卡片、拖移把手或上下箭頭。處理總覽分為「法規」「命令」「判決」三個時間表卡片，並與 Qdrant 索引檔案時間表使用一致幾何：標頭以 2×3 指標顯示完成月份、未完成月份、有更新月份、總月份、完成率與完成階段，Embedding／Rerank 主機模型顯示於 summary row，目前版本或目前匯入列使用 `index-current-row`，年份×月份表格可水平捲動。每個月份格內有四個 `index-month-block`，由左至右固定使用綠色下載、粉色 Parquet、藍色 PostgreSQL、橘色 Qdrant；完成階段為實心方塊，未完成階段為同色 25% 淺色，Qdrant 已有先前處理進度但未完成時以完成色進度條表示，alias 切換後轉為實心橘色，執行中的階段以與已處理相同的完成色垂直進度條填充，無資料為淡色空心框。不再顯示「處理中」灰階狀態，執行中的活動由小格進度條表示；SSE `index_runtime` 更新時，目前處理月份會立即移動到新月份，前一月份轉為已處理淡橙色，不等待重新整理；表格上方 legend 顯示四階段顏色與實心／25% 淺色／進度條狀態。法規／命令以來源版本月份顯示，判決以 1996-01–2026-09 的 369 個月顯示；判決四階段分別依本機 `.rar`、raw Parquet manifest、PostgreSQL `issue_month` 與 Qdrant 月份覆蓋率判定。完整資料更新仍可由 `judgment.processing_update`／`POST /api/processing/update`／排程腳本執行；頁首僅保留執行中的「停止更新」按鈕。`YYYYMMDDHHMM` 版本編號仍持久化，法規／命令時間表的目前版本列與 tooltip 會顯示版本編號。 |
 | `#/status` | 系統狀態 | 左側分類依序為服務總覽、系統測試、系統資料使用、Model Provider、前後端架構、資料版本、API 端點與最近下載；包含核心與 AI 服務健康（含 Reranker 服務）、判決索引覆蓋率、資料量、CPU／RAM／Swap、Docker 容器與 volume 用量、PostgreSQL／Qdrant 資源、磁碟空間、架構圖與下載執行紀錄。服務總覽在 hero 與服務卡片之間顯示「服務總覽載入 Pipeline」waterfall，將頁面初始化、HTTP 往返、`/api/status` 的 PostgreSQL／Parquet／索引版本／Qdrant／Embedding／LLM／Reranker／RAG／覆蓋率／鮮度／法規索引等後端檢查與回應彙整，依 pipeline-waterfall 規格接續繪製；標頭以 2×3 指標顯示總耗時、Server、HTTP 傳輸、頁面初始化、最慢階段與完成階段，可展開查看每個階段的開始／結束、耗時、占比與說明。「前後端架構」顯示 Client → Application → Pipelines → Data 四層目前專案元件，下方另內嵌 SVG 流程方向示意圖，標示 REST、SSE、RAG、Processing Runtime、資料／模型服務、Scheduler／CLI 與 IndexedDB 的方向。「資料版本」沿用服務總覽的 hero、圓環、2×3 指標與 `index-current-row`／卡片語言，顯示 PostgreSQL 資料版本、IndexedDB 本機資料、Qdrant 判決向量索引、Qdrant 法規／命令向量索引與 Parquet／執行狀態；PostgreSQL 卡列出資料版本總數、下載執行總數與最新版本；IndexedDB 卡列出 `judgment-console` schema 版本、query_history／settings／audit_events 筆數與容量。判決索引落後時以 warning 色顯示待補筆數與覆蓋率，並可對照 alias、collection、版本、模型、points、dimension、fresh／stale 與最近索引時間。「API 端點」由 FastAPI route table 動態產生，以 hero 顯示端點數、分類數、API Base、method 統計與 Swagger／OpenAPI 連結，並依系統／處理／查詢／RAG／索引／模型／測試／題庫／Benchmark 分組列出目前 method、path 與 label。Model Provider 可管理 llama-server 主機與模型、切換使用中的主機；每個模型會顯示 Chat／Embedding／Vision／Tools／Thinking／Speech／Reranker 能力標籤，並可手動「檢查模型能力」更新尚未測試的模型。embedding 主機與模型可在資料處理頁以「主機:模型」按鈕選擇，選取後設為第一優先。 |
@@ -598,7 +643,7 @@ RAG 工作區右上工具列的 DOM、視覺、分享給朋友、三點選單、
 | `GET` / `PATCH` / `DELETE` | `/api/question-bank/items/{id}` | 讀取、修改建立新版本、soft delete（retired）。 |
 | `POST` | `/api/question-bank/items/{id}/submit` | 送交人工驗收；將非 retired 的題目改為 `pending_review`（含 draft、approved、rejected、changes_requested）。 |
 | `POST` | `/api/question-bank/items/{id}/restore` | 復原 soft delete 題目，狀態改為 `pending_review`。 |
-| `POST` | `/api/question-bank/items/{id}/review` | 人工驗收：approved／rejected／changes_requested、rubric 分數與批注。 |
+| `POST` | `/api/question-bank/items/{id}/review` | 人工驗收：approved／rejected／changes_requested、結構化退回原因 `reasons` 與批注；`rubric_scores` 保留相容但新流程不寫入。 |
 | `GET` / `POST` | `/api/llama-server/hosts` | 列出 llama-server 主機（含即時狀態與模型）／新增主機。 |
 | `PATCH` / `DELETE` | `/api/llama-server/hosts/{id}` | 編輯／刪除 llama-server 主機。 |
 | `POST` | `/api/llama-server/hosts/{id}/activate` | 設為目前使用的 llama-server 主機，並移到優先順序第一。 |
@@ -616,6 +661,7 @@ RAG 工作區右上工具列的 DOM、視覺、分享給朋友、三點選單、
 | `PATCH` / `DELETE` | `/api/benchmark/suites/{id}` | 更新題目清單、凍結版本或 soft delete suite。 |
 | `DELETE` | `/api/benchmark/suites/{id}/items/{item_id}` | 從 suite 移除單一題目。 |
 | `GET` | `/api/benchmark/models` | 回傳經過 chat 能力過濾的 benchmark 模型清單與 active index 版本。 |
+| `GET` | `/api/llm/health` | 讀取 LLM primary／fallback 的背景健康快取（不主動探測）。 |
 | `GET` | `/api/llm/models` | 讀取目前 provider 的 llama-server 模型與已記錄的 chat 能力（不重新探測）。 |
 | `POST` | `/api/llm/models/test` | 執行 LLM 服務測試；只探測尚未記錄的新模型並寫入 `ollama_model_capabilities`。 |
 | `POST` | `/api/llm/model` | 切換 RAG 使用的 chat model；可帶 `host_id` 指定 `主機:模型`，並持久化為 LLM override（不影響 embedding 主機優先順序）。 |
@@ -632,6 +678,9 @@ RAG 工作區右上工具列的 DOM、視覺、分享給朋友、三點選單、
 | `POST` | `/api/performance/client` | 接收前端回報的 total／render 時間，合併到同一個 request_id 的 Flow。 |
 | `GET` | `/api/updates/status` | 回傳法規／命令／判決的 current 線上檢查狀態、`update_count` 與 `any_update`。 |
 | `POST` | `/api/updates/check` | 檢查法規、命令、判決三類線上資料並寫入更新紀錄；body 可帶 `{"source_types": ["law"]}` 只檢查指定來源；`up.sh` 啟動後會呼叫。 |
+| `GET` | `/api/admin/site` | 管理員限定。回傳專案版本、本機前端建置、展示站版本、是否有新版與背景部署狀態；快取過期時會觸發版本檢查。 |
+| `POST` | `/api/admin/site/check` | 管理員限定。立即重新讀取 `JUDGMENT_SITE_URL` 的 `config.js`／`index.html` 版本並回傳比較結果。 |
+| `POST` | `/api/admin/site/deploy` | 管理員限定。背景執行 `scripts/deploy_frontend_pages.sh`，從 `src/judgment/web/static` 重建並部署展示站；同一時間只允許一個部署。 |
 | `GET` | `/api/processing` | 資料處理快照：`file_timelines`（法規／命令／判決三張年份×月份時間表，每格四階段狀態與 summary）、處理 summary、branch 流程、workflow catalog 與最近執行、逐檔壓縮檔狀態、階段耗時堆疊、`index_versions` 的 `index_runtime`（llama-server 測試／選用主機、索引月份檔案進度、目前 JID）、外部程序偵測、更新能力與注意事項。 |
 | `GET` | `/api/processing/active` | 只讀 processing state 的目前 import archive／月份／階段；供需要一次性查詢的用戶端使用。 |
 | `GET` | `/api/processing/active/stream` | 相容用 SSE，推送目前 import archive／月份／階段；`#/processing` 已改由 `/api/events/stream` 的 `processing` topic 單一來源取得，不再使用此流。 |
@@ -913,6 +962,7 @@ header 的 `效能報表` 頁面會顯示 PostgreSQL `performance_records` 內�
 | `GET` | `/api/test-runs/current` | 最新執行中或最近一筆測試 Flow |
 | `GET` | `/api/test-runs` | 歷史測試列表（`limit`） |
 | `GET` | `/api/test-runs/{run_id}` | 單一測試的完整 stages／steps |
+| `GET` | `/api/llm/health` | 讀取 LLM primary／fallback 的背景健康快取 |
 | `GET` | `/api/llm/models` | 讀取 llama-server 目前模型與已記錄的 chat 能力（不重新探測） |
 | `POST` | `/api/llm/models/test` | 執行 LLM 服務測試；只探測尚未記錄的新模型 |
 | `GET` | `/api/rerank/status` | 讀取 primary／fallback reranker 健康狀態（不執行 rerank） |
@@ -948,20 +998,21 @@ header 的 `效能報表` 頁面會顯示 PostgreSQL `performance_records` 內�
 
 測試不會修改索引、選取結果或 reranker 設定。測試模式的 Flow 也會在 Qdrant 檢索與 PostgreSQL 取文之間顯示 Reranker 階段，包含「主機:模型」、候選數、選用數、top score、耗時與 fallback 狀態；PostgreSQL 取文階段顯示「主機:DB名稱」，例如 `mbp:judgment`。歷史 run 若沒有 host metadata，只顯示原始模型或 DB 名稱。
 
-「設定選項」→「介面風格」提供十種科技網站風格，對應 <https://getdesign.md/> 的公開設計參考。每個項目直接套用該風格在 header 的底色、文字顏色、品牌線、邊角與陰影，作為即時預覽：
+「設定選項」→「介面風格」提供十一種科技網站風格，對應 <https://getdesign.md/> 的公開設計參考。每個項目直接套用該風格在 header 的底色、文字顏色、品牌線、邊角與陰影，作為即時預覽：
 
 | # | 風格 | 特色 |
 | --- | --- | --- |
-| 01 | Vercel | 黑白精準、Geist 感、幾何留白 |
-| 02 | Apple | SF Pro、大圓角、沉浸留白 |
-| 03 | Meta | Optimistic、明亮藍、膠囊元件 |
-| 04 | NVIDIA（預設） | GPU 綠、黑底、銳利直角 |
-| 05 | IBM | Carbon、Plex Sans、企業藍 |
-| 06 | Stripe | 紫靛漸層、精密金融感 |
-| 07 | Linear | 深空黑、靛紫、極簡線條 |
-| 08 | Figma | 多彩色塊、協作感、藍色焦點 |
-| 09 | Notion | 暖白紙張、襯線標題、知識庫 |
-| 10 | OpenAI | 暖灰畫布、黑色行動、綠色訊號 |
+| 01 | Claude（預設） | 暖白紙張、陶土橘、沉穩對比 |
+| 02 | Vercel | 黑白精準、Geist 感、幾何留白 |
+| 03 | Apple | SF Pro、大圓角、沉浸留白 |
+| 04 | Meta | Optimistic、明亮藍、膠囊元件 |
+| 05 | NVIDIA | GPU 綠、黑底、銳利直角 |
+| 06 | IBM | Carbon、Plex Sans、企業藍 |
+| 07 | Stripe | 紫靛漸層、精密金融感 |
+| 08 | Linear | 深空黑、靛紫、極簡線條 |
+| 09 | Figma | 多彩色塊、協作感、藍色焦點 |
+| 10 | Notion | 暖白紙張、襯線標題、知識庫 |
+| 11 | OpenAI | 暖灰畫布、黑色行動、綠色訊號 |
 
 主題只改變 CSS 設計 token，不會重新載入頁面；選擇會存在 `localStorage` 的 `judgment.theme`，下次開啟時自動套用。選單支援鍵盤操作（方向鍵、Home／End、Esc）。
 
@@ -971,8 +1022,8 @@ header 右上角的齒輪按鈕會開啟右側「設定選項」sidebar，並把
 - 每個區塊都有滑桿、可直接輸入的 px 數值與即時預覽；拉動或輸入後會立即套用到頁面對應 elements。
 - 滑鼠移到某個區塊列或列內控制項取得焦點時，頁面上所有對應的文字 elements 會以固定紅色 `#ef4444` outline 與主題 accent 半透明背景標示，列本身也會顯示預覽中狀態；紅色外框可與各主題 accent 色明顯區別，移出後立即恢復。
 - 「儲存」會寫入 `localStorage` 的 `judgment.fontSizes.v1`，重新載入或切換頁面後仍會套用；「取消」回到上次儲存值；「回復預設值」清除尚未儲存的覆寫。
-- 「介面風格」分類重用同一個 10 種主題清單；每個項目的名稱不變，但底色、文字色、品牌線、邊角與陰影直接採用該主題 header 的樣式，並在名稱與右側色票之間顯示該主題 header 作用中按鈕的迷你預覽（背景色、文字色、pill 圓角與 badge），讓第一個色票能直接對應作用中按鈕。
-- 介面風格標頭右側提供「亮／暗／系統」明暗配置，切換後立即套用至頁面、header、sidebar、卡片、表格與表單；「亮」不覆寫主題顏色，直接使用目前主題的原始設計（例如 Linear 仍是深色），「暗」套用共用暗色 palette；選擇儲存在 `localStorage` 的 `judgment.appearance`，系統模式會跟隨 `prefers-color-scheme` 即時更新。
+- 「介面風格」分類重用同一個 11 種主題清單；每個項目的名稱不變，但底色、文字色、品牌線、邊角與陰影直接採用該主題 header 的樣式，並在名稱與右側色票之間顯示該主題 header 作用中按鈕的迷你預覽（背景色、文字色、pill 圓角與 badge），讓第一個色票能直接對應作用中按鈕。
+- 介面風格標頭右側提供「系統／明亮／暗色」明暗配置，預設跟隨系統；切換後立即套用至頁面、header、sidebar、卡片、表格與表單；「明亮」不覆寫主題顏色，直接使用目前主題的原始設計（例如 Linear 仍是深色），「暗色」套用暗色 palette；選擇儲存在 `localStorage` 的 `judgment.appearance`，系統模式會跟隨 `prefers-color-scheme` 即時更新。
 - 390px 行動版 sidebar 改為全寬，避免水平溢出。
 
 ### Phase 4：資料生命週期與 RAG 品質 gate
@@ -1004,7 +1055,7 @@ Phase 4 將資料更新、索引重建、狀態與品質檢查串成閉環：
 
 ### 靜態前端與部署
 
-`src/judgment/web/static/` 的原始碼使用 ES modules，由 FastAPI 直接服務。`scripts/build_frontend.py` 會用 esbuild 將同一份前端打包成 IIFE，產生可獨立開啟、也可直接上傳到 Cloudflare Pages 的 `frontend/`：
+`src/judgment/web/static/` 的原始碼使用 ES modules，由 FastAPI 直接服務，也是展示站唯一的前端來源。`scripts/build_frontend.py` 會用 esbuild 將同一份前端打包成 IIFE，產生可獨立開啟、也可直接上傳到 Cloudflare Pages 的 `frontend/`。展示站與管理者主控台因此共用相同頁面、元件與樣式，差別只在後端依 principal 套用的功能權限。
 
 ```bash
 uv run python scripts/build_frontend.py
@@ -1013,7 +1064,9 @@ uv run python scripts/build_frontend.py
 uv run python scripts/build_frontend.py --api-base https://api.example.com
 ```
 
-建置需要 Node.js：腳本優先使用 PATH 中的 `esbuild`，找不到時透過 `npx` 取得。修改前端原始碼後需重新執行才會更新 `frontend/`。
+未指定 `--api-base` 時會沿用既有 `frontend/config.js` 的 `apiBase`；若刻意要改成同源，請明確傳入 `--api-base ""`。
+
+建置需要 Node.js：腳本優先使用 PATH 中的 `esbuild`，找不到時透過 `npx` 取得。修改前端原始碼後需重新執行才會更新 `frontend/`。部署展示站請使用 `scripts/deploy_frontend_pages.sh`，它會先從 `src/judgment/web/static/` 重建再上傳，避免展示站停留在舊版畫面。
 
 `./up.sh` 在偵測到前端原始碼較新時也會自動重建 `frontend/`。為避免把 Cloudflare Pages 使用的 API base 覆蓋成空字串，請在 `.env` 設定：
 
@@ -1053,11 +1106,35 @@ API 位址的優先順序：
 
 #### 部署到 Cloudflare Pages
 
-`frontend/` 沒有建置步驟，直接將整個目錄部署即可：
+展示站與管理者主控台共用 `src/judgment/web/static/`，部署時一律先重建再上傳：
 
 ```bash
-npx wrangler pages deploy frontend --project-name judgment
+scripts/deploy_frontend_pages.sh
 ```
+
+腳本會讀取 `.env` 的 `FRONTEND_API_BASE`（或沿用既有 `frontend/config.js`），用同一份來源重建 `frontend/`，再部署到 Pages 專案 `judgment` 的 `main` 分支。不要直接上傳未重建的 `frontend/`，否則展示站可能仍是舊版畫面。
+
+#### 版本顯示與一鍵發布網站
+
+管理者登入後，側邊欄左下角會顯示專案版本與展示站狀態；`#/admin` 頂部另有「專案與網站版本」卡片，以單一表格呈現「部署項目／版本／時間／更新選項」四欄：
+
+- 後端：`src/judgment/__init__.py` 的版本、目前 Git commit 與後端程序啟動時間。
+- 本機前端：`frontend/config.js` 的 asset version、建置時間與來源 hash 狀態。
+- Cloudflare 前端：`JUDGMENT_SITE_URL` 目前部署的 asset version、建置時間與最後檢查時間。
+- 更新選項：有新版本且部署啟用時，Cloudflare 前端列的「發布更新」按鈕會轉為主題主要動作色（`btn-primary`）可用；其餘狀態下按鈕維持灰色停用。
+- 發布狀態與輸出：背景執行 `scripts/deploy_frontend_pages.sh` 的進度、結果與錯誤輸出。
+
+後端啟動時會在背景檢查展示站版本；若本機前端較新，表格會顯示「有新版本」。按鈕只會重建並上傳 `frontend/`，不會重啟後端。相關設定：
+
+```dotenv
+JUDGMENT_SITE_URL=https://judgment.ragdemo.win
+JUDGMENT_SITE_DEPLOY_ENABLED=1
+JUDGMENT_SITE_CHECK_ON_STARTUP=1
+JUDGMENT_SITE_CHECK_TIMEOUT_SECONDS=6
+JUDGMENT_SITE_DEPLOY_TIMEOUT_SECONDS=600
+```
+
+`JUDGMENT_SITE_DEPLOY_ENABLED=0` 時仍可檢查版本，但「發布更新」會停用。部署端點只允許管理者權杖或 Google 管理員工作階段；回傳內容不會包含部署腳本路徑或權杖。
 
 也可在 Cloudflare Pages 以 Git 整合設定：Framework preset 選 `None`、Build command 留空、Build output directory 填 `frontend`。`_headers` 會一併套用。部署後開啟 Pages 網址，若尚未設定 API，前端會自動導向 `#/tests` 要求填入後端位址。
 
@@ -1098,11 +1175,17 @@ Google    https://api-mbp.ragdemo.win/api/auth/google/callback
 建置與部署 Pages：
 
 ```bash
+scripts/deploy_frontend_pages.sh
+```
+
+等價的手動指令是：
+
+```bash
 uv run python scripts/build_frontend.py --api-base https://api-mbp.ragdemo.win
 npx wrangler pages deploy frontend --project-name judgment --branch main
 ```
 
-Pages 專案的 production branch 是 `main`；手動部署會立即上線，但之後 main 的 Git 部署可能覆蓋。要讓變更長期生效，應把部署分支合併到 main，或調整 Pages 的 production branch。
+腳本每次都從 `src/judgment/web/static/` 重建，確保展示站與管理者畫面同源、只差功能權限。Pages 專案的 production branch 是 `main`；手動部署會立即上線，但之後 main 的 Git 部署可能覆蓋。要讓變更長期生效，應把部署分支合併到 main，或調整 Pages 的 production branch。
 
 若 `api-mbp.ragdemo.win` 另外套用了 Cloudflare Access，瀏覽器從 Pages 發出的 fetch 會在 edge 先收到 403，永遠到不了 FastAPI。要走應用層 Google 登入時，應移除該 hostname 的 Access application，或至少對 `/api/*` 設 Bypass；不要在前端放置 Access service token。
 
@@ -1208,7 +1291,7 @@ RAG 的資料流如下：
 9. 將法規／命令條文、判決片段與嚴格系統提示交給 Ollama LLM（快速預設 `gemma3:4b`，可改 `gemma3:27b`）。回答必須標註 `[1]`、`[2]` 等來源編號；若缺少有效引用、引用越界或模型回傳空回答，系統會先以嚴格提示重試一次；仍失敗則降級為只顯示檢索結果，不保留推測內容。
 10. 若問題與檢索資料無關，模型可明確回答「檢索到的資料不足以回答」；此類拒絕回答不要求引用編號，但不得憑空產生案號。
 
-回饋轉題庫：管理者在 `#/quality` 的「使用者回饋」將不滿意回饋標記為可行動，並填寫「人工建議 Agent 修正的方向 prompt」（資料欄位 `expected_behavior`）後，可按「建立題庫 draft」。題目固定為 `pending_review`、`visibility=shared`、`source=user_feedback`；相同題目若已存在 holdout 會拒絕自動連結。代理匯出只包含已 triage 的 actionable 回饋，不含原始留言；可用 `uv run python scripts/export_rag_feedback.py --output .run/rag-feedback-agent.jsonl` 產生 JSONL，再用 `scripts/prepare_feedback_worktree.sh` 建立隔離 worktree 與 TASK.md。資料品質頁的「審查備註」是 admin-only 內部備忘，用於記錄重現、判斷、處理、連結與後續追蹤；不會進入 Agent JSONL、題庫 notes 或使用者畫面，也不影響 promote／export 資格。Triage 另支援結構化歸因：主要錯誤階段、答案判定（正確／部分正確／錯誤）、預期回答模式、預期拒答、預期日期範圍，以及每個判決／法規來源的支持度判定；這些欄位會進入 Agent JSONL。明細可按「用目前系統重跑」，以原始 snapshot 的問題重跑目前 pipeline，並顯示 answer／answer_source／retrieval mode／判決與法規來源的 before-after diff；重跑不會覆寫原始快照。使用者回饋頁另有「問題群組（Issue）」，可把相同 root cause 的回饋連到同一組、查看每組筆數／狀態與 linked PR，並以群組篩選回饋；點選群組會顯示 Issue 詳情、每日趨勢、原因分布與關聯回饋，並可直接編輯 status／severity／linked PR。Agent JSONL 會帶 issue metadata，但仍不含原始留言與審查備註。另提供「批次重跑評估」：對目前篩選最多 20 筆回饋用現在 pipeline 重跑，統計 answer／answer_source／retrieval mode／引用與法規來源的 before-after 變化，報告保存於 `rag_feedback_evaluations`；這是差異評估，不是自動判定哪個答案正確。尚未收到回饋的回答會進入「主動學習抽樣」佇列，依降級、零命中、引用異常、rerank 異常與低分數邊界排序；管理者可查看完整 snapshot 並標記已檢視或略過。另提供「A/B 參數實驗」：在同一批回饋上比較 Baseline、Top K、rerank on/off、context 大小等允許參數，報告保存於 `rag_feedback_experiments`；這是離線差異比較，不會修改 production 設定或自動部署。使用者回饋頁也可產生「品質週報」，彙整最近 7／30 天的回饋、Issue、抽樣佇列、批次評估與 A/B 實驗，包含小樣本、高不滿意率、未處理 actionable、Issue 過多、抽樣待審過多與評估失敗警示，並可下載 Markdown。對話回饋可選「這一輪回答」或「整段對話」；前端只送隨機 UUID `conversation_id`，伺服器再以 `(conversation_id, client_key_hash)` 綁定每輪順序與上限，管理者只會看到同一訪客的時間線，且該 ID 不能當成授權憑證。client hash 使用與 feedback token 分離的 HMAC 子鑰；訪客換網路或 IP 前綴改變時，對話可能被拆開，這是安全取捨，不是 bug；輪替 feedback secret 也會讓舊分組失效。問題群組支援批次「標記已排入／全部解決／全部忽略」，批次在同一個交易完成、重送不會重複寫事件，並以 Issue `version` 做樂觀鎖；已解決回饋不再進入 Agent JSONL。
+使用者可在 RAG 回答底部按「納入人工測試題目」，以該輪 `request_id`＋feedback token 建立 `pending_review`、`visibility=shared` 的人工題庫 draft；若已有同題則回傳既有題目並連結回饋。不滿意回饋另可填寫「你認為正確的答案或想法」（`user_answer`），管理者在 `#/quality` 回饋明細可直接查看並據此批注。回饋轉題庫：管理者在 `#/quality` 的「使用者回饋」將不滿意回饋標記為可行動，並填寫「人工建議 Agent 修正的方向 prompt」（資料欄位 `expected_behavior`）後，可按「建立題庫 draft」。題目固定為 `pending_review`、`visibility=shared`、`source=user_feedback`；相同題目若已存在 holdout 會拒絕自動連結。代理匯出只包含已 triage 的 actionable 回饋，不含原始留言；可用 `uv run python scripts/export_rag_feedback.py --output .run/rag-feedback-agent.jsonl` 產生 JSONL，再用 `scripts/prepare_feedback_worktree.sh` 建立隔離 worktree 與 TASK.md。資料品質頁的「審查備註」是 admin-only 內部備忘，用於記錄重現、判斷、處理、連結與後續追蹤；不會進入 Agent JSONL、題庫 notes 或使用者畫面，也不影響 promote／export 資格。Triage 另支援結構化歸因：主要錯誤階段、答案判定（正確／部分正確／錯誤）、預期回答模式、預期拒答、預期日期範圍，以及每個判決／法規來源的支持度判定；這些欄位會進入 Agent JSONL。明細可按「用目前系統重跑」，以原始 snapshot 的問題重跑目前 pipeline，並顯示 answer／answer_source／retrieval mode／判決與法規來源的 before-after diff；重跑不會覆寫原始快照。使用者回饋頁另有「問題群組（Issue）」，可把相同 root cause 的回饋連到同一組、查看每組筆數／狀態與 linked PR，並以群組篩選回饋；點選群組會顯示 Issue 詳情、每日趨勢、原因分布與關聯回饋，並可直接編輯 status／severity／linked PR。Agent JSONL 會帶 issue metadata，但仍不含原始留言與審查備註。另提供「批次重跑評估」：對目前篩選最多 20 筆回饋用現在 pipeline 重跑，統計 answer／answer_source／retrieval mode／引用與法規來源的 before-after 變化，報告保存於 `rag_feedback_evaluations`；這是差異評估，不是自動判定哪個答案正確。尚未收到回饋的回答會進入「主動學習抽樣」佇列，依降級、零命中、引用異常、rerank 異常與低分數邊界排序；管理者可查看完整 snapshot 並標記已檢視或略過。另提供「A/B 參數實驗」：在同一批回饋上比較 Baseline、Top K、rerank on/off、context 大小等允許參數，報告保存於 `rag_feedback_experiments`；這是離線差異比較，不會修改 production 設定或自動部署。使用者回饋頁也可產生「品質週報」，彙整最近 7／30 天的回饋、Issue、抽樣佇列、批次評估與 A/B 實驗，包含小樣本、高不滿意率、未處理 actionable、Issue 過多、抽樣待審過多與評估失敗警示，並可下載 Markdown。對話回饋可選「這一輪回答」或「整段對話」；前端只送隨機 UUID `conversation_id`，伺服器再以 `(conversation_id, client_key_hash)` 綁定每輪順序與上限，管理者只會看到同一訪客的時間線，且該 ID 不能當成授權憑證。client hash 使用與 feedback token 分離的 HMAC 子鑰；訪客換網路或 IP 前綴改變時，對話可能被拆開，這是安全取捨，不是 bug；輪替 feedback secret 也會讓舊分組失效。問題群組支援批次「標記已排入／全部解決／全部忽略」，批次在同一個交易完成、重送不會重複寫事件，並以 Issue `version` 做樂觀鎖；已解決回饋不再進入 Agent JSONL。
 
 品質週報可用 `scripts/run_quality_report.sh` 排程（預設每週一 09:00）並透過 Slack 或 email 通知；設定 `RAG_QUALITY_REPORT_SLACK_WEBHOOK`、`RAG_QUALITY_REPORT_EMAIL_TO`、`RAG_QUALITY_REPORT_SMTP_HOST`、`RAG_QUALITY_REPORT_SMTP_PORT`、`RAG_QUALITY_REPORT_SMTP_USER`、`RAG_QUALITY_REPORT_SMTP_PASSWORD`、`RAG_QUALITY_REPORT_EMAIL_FROM` 與選填的 `RAG_QUALITY_REPORT_CONSOLE_URL`。`--only-alerts` 只在有 warn／danger 警示時傳送；排程與 `send_quality_report.py` 都預設 dry-run，必須明確設定 `QUALITY_REPORT_SEND=1`（或手動加 `--send`）才會真的送出；通知只含聚合數字與警示，不含留言、審查備註、prompt、路徑或 host。排程建議排在展示關閉、沒有匯入作業的時段；報告使用 `RAG_QUALITY_REPORT_DATABASE_URL` 指向唯讀角色，輪替使用 `RAG_HOLDOUT_ROTATION_DATABASE_URL` 指向只能寫提案表的角色，兩者都不用 admin token 呼叫 API，並受 `RAG_QUALITY_REPORT_STATEMENT_TIMEOUT_MS` 限制。Holdout 不自動從 shared 晉升；shared 題目已出現在開發流程、benchmark 報告與代理匯出，必須由人工撰寫與驗收新題目來補充。`scripts/run_holdout_rotation.sh` 每月只產生「退休」待審提案：holdout 題目需至少有 2 次成功 benchmark 使用且超過 180 天未使用；從未使用或 benchmark 正在執行時不提案。題庫管理另顯示題型／難度／法規／標籤／拒答的覆蓋缺口供人工出題；套用退休只標記 stale，不刪除題目或歷史結果。代理預設只準備、不自動執行；`--run` 是人工明示 opt-in，且仍只能開 PR、不得 merge／deploy。`.github/CODEOWNERS` 保護認證、路由／demo policy、CI、DB schema、備份與 tests；分支保護需啟用 Require review from Code Owners 才會真正阻擋。
 
@@ -1826,7 +1909,7 @@ RERANK_LOCAL_HOST=127.0.0.1
 RERANK_START_LOCAL=auto
 RERANK_OLLAMA_MODEL=qllama/bge-reranker-v2-m3:latest
 RERANK_TIMEOUT_SECONDS=3
-RERANK_CONNECT_TIMEOUT_SECONDS=0.75
+RERANK_CONNECT_TIMEOUT_SECONDS=2.0
 RERANK_MAX_CHARS=1200
 ```
 
@@ -2040,12 +2123,12 @@ bash scripts/deploy_llama_services_macos.sh --uninstall
 
 `scripts/deploy_web_macos.sh` 會建立 `com.judgment.web`，讓 MBP 重新登入後不必手動執行 `./up.sh`，Cloudflare tunnel 才不會在重開機後失去 origin：
 
-- 登入後執行 `scripts/mbp_web_autostart.sh`
-- 先等待 Docker daemon（OrbStack／Docker Desktop 可能還在啟動）最多 180 秒
-- 再執行 idempotent 的 `./up.sh`：已在執行的後端、reranker、容器不會重複啟動
-- `up.sh` 會依序確認 PostgreSQL／Qdrant、探測 x570 與 MBP llama-server、啟動 `127.0.0.1:9200` 後端
-- 只在登入時執行一次，沒有 `KeepAlive`；`up.sh` 失敗時不會每 30 秒重試
-- 日誌：`~/Library/Logs/judgment-web-autostart.log` 與 `.run/web.log`
+- plist 使用 `KeepAlive=true`，launchd 直接管理 foreground `judgment-web` process
+- 服務啟動時先等待 Docker daemon（OrbStack／Docker Desktop 可能還在啟動）最多 300 秒
+- 再以 `JUDGMENT_DEPS_ONLY=1 ./up.sh` 拉起 PostgreSQL／Qdrant／reranker，不啟動第二個 web process
+- 最後 `exec uv run judgment-web --host 127.0.0.1 --port 9200`
+- process 結束後 launchd 會在 10 秒後自動重啟；不需要 tmux，也不需要每 15 秒輪詢
+- 日誌：`.run/web.log`
 
 安裝與驗證：
 
@@ -2053,9 +2136,9 @@ bash scripts/deploy_llama_services_macos.sh --uninstall
 bash scripts/deploy_web_macos.sh
 bash scripts/deploy_web_macos.sh --status
 
-# 冷啟動測試：停掉後端，確認 LaunchAgent 會把它拉回來
-tmux kill-session -t judgment-web
-launchctl kickstart -k gui/$(id -u)/com.judgment.web
+# 冷啟動測試：殺掉 web process，確認 launchd 會把它拉回來
+kill "$(lsof -tiTCP:9200 -sTCP:LISTEN)"
+sleep 12
 curl -s http://127.0.0.1:9200/api/health
 ```
 
@@ -2064,13 +2147,13 @@ curl -s http://127.0.0.1:9200/api/health
 ```bash
 bash scripts/deploy_web_macos.sh --restart
 launchctl print gui/$(id -u)/com.judgment.web
-tail -f ~/Library/Logs/judgment-web-autostart.log
+tail -f .run/web.log
 bash scripts/deploy_web_macos.sh --uninstall
 ```
 
-`--restart` 會先停止現有的 `judgment-web` session，再讓 LaunchAgent 重新執行 `./up.sh`，所以可用來套用 `.env` 變更；單純 kickstart 會因為 `up.sh` 的 idempotent 檢查而保留舊後端。
+`--restart` 會 bootout KeepAlive job、停止舊的 web process，再 bootstrap，所以可用來套用 `.env` 變更。`--uninstall` 會停止 web service 並移除 plist，但不會停止 Docker 容器。
 
-`com.judgment.web` 只負責後端與容器；Cloudflare tunnel 由另一個 LaunchAgent `com.cloudflare.cloudflared` 管理，tunnel ingress 指向 `http://127.0.0.1:9200`。
+`com.judgment.web` 只負責 web process 與電源控制器；PostgreSQL／Qdrant／reranker 由服務啟動時的 deps-only `up.sh` 管理。Cloudflare tunnel 由另一個 LaunchAgent `com.cloudflare.cloudflared` 管理，tunnel ingress 指向 `http://127.0.0.1:9200`。
 
 ### 本階段驗證
 
@@ -2106,8 +2189,8 @@ bash scripts/deploy_web_macos.sh --uninstall
 - 以 Playwright 驗證狀態頁 sidebar：8 個分類切換（服務總覽、系統測試、系統資料使用、Model Provider、前後端架構、資料版本、API 端點、最近下載）；服務總覽顯示「服務總覽載入 Pipeline」waterfall，包含頁面初始化、HTTP 往返、`/api/status` 後端 11 個檢查階段與彙整階段，索引鮮度約 3.3 秒為最慢階段；展開狀態在重新整理後保留；前後端架構顯示 Client、Application、Pipelines、Data 四層目前元件與 SVG 流程方向示意圖，REST／SSE／RAG／workflow／資料讀寫／排程／IndexedDB 方向與圖例可見；資料版本顯示 hero、100% 覆蓋圓環、判決索引待補 0 筆、PostgreSQL 資料版本、IndexedDB 本機資料、判決／法規索引與 Parquet 五張卡片與目前 alias／collection／模型資訊；API 端點由 FastAPI route table 載入 100 個端點、9 個分類，GET／POST／PATCH／DELETE 統計與 Swagger／OpenAPI 連結正常；`file:///…/frontend/index.html#/status` standalone frontend 亦顯示相同內容；系統資料使用顯示 CPU／RAM／Swap、Docker 2 個容器、PostgreSQL／Qdrant 資源與磁碟空間；390px 無水平溢出、無 console error。
 - 效能 Flow 實測：快速 profile 的 RAG 請求產生約 20 段 Flow，包含 `http.request`、`rag.answer_question`、`rag.embed_query`、`rag.qdrant_search`、`rag.fetch_documents`、`rag.llm`、`rag.validate_citations` 與 `client.render`；`summary.models` 為 `bge-m3`、`gemma3:4b`。伺服器端 LLM 區段約 1–4 秒，前端 client 全流程與伺服器總耗時接近。時間軸以每個點位的 `started_at` 顯示開始時間，主要數字為「本點到下一點」區間；「累計」採流水線累加，例如 `http.request` 顯示 1 ms 並累計 1 ms，`rag.coverage` 顯示 30 ms 並累計 32 ms，`rag.llm_request` 顯示 2.9 s，最後 `client.render` 才累計到整體 3.9–4.0 秒。
 - 以 Playwright 驗證效能 Flow 頁：模型篩選、21 段巢狀時間軸、每點實際開始時間、點到點區間、流水線累計、module／function／params、時間軸比例條、模型統計、最慢區段、Flow JSON 展開、390px 無水平溢出與 0 console error。
-- 以 Playwright 驗證設定選項 sidebar：桌機開啟後 sidebar 寬 380px，header／main／footer 右緣同步內縮；「字型大小」只列出目前頁面出現的區塊，滑桿與數字輸入會即時改變頁面 font size；滑鼠移到「表格內容」時所有表格 cell 出現紅色 `#ef4444` outline 與半透明背景，移出後完全移除；儲存後重新載入仍保留，取消與直接關閉會回到上次儲存值，回復預設值後儲存會清除本機覆寫；切換「暗」後 body 背景為 `#0b0f14`、文字為 `#eef3f8`，切換「亮」後 NVIDIA 回到 `#ffffff`、Linear 回到主題原始的 `#010102`，切換「系統」在 dark color scheme 下解析為 dark 並保留 `system`；390px 開啟 sidebar 無水平溢出、無 console error。
-- 以 Playwright 驗證十種主題切換與持久化、介面風格項目以各主題 header 樣式呈現、每個項目包含對應的作用中按鈕預覽（NVIDIA 綠底黑字、IBM 藍底白字、Linear 深灰底白字）、header 無獨立調色盤按鈕、四個頁面、法規／判決類別切換、判決命中法規查詢、匯入紀錄查詢、查詢報表、法規明細、判決原文與返回流程、服務狀態與 390px 行動版；無 console error、無失敗請求、無水平溢出。
+- 以 Playwright 驗證設定選項 sidebar：桌機開啟後 sidebar 寬 380px，header／main／footer 右緣同步內縮；「字型大小」只列出目前頁面出現的區塊，滑桿與數字輸入會即時改變頁面 font size；滑鼠移到「表格內容」時所有表格 cell 出現紅色 `#ef4444` outline 與半透明背景，移出後完全移除；儲存後重新載入仍保留，取消與直接關閉會回到上次儲存值，回復預設值後儲存會清除本機覆寫；首次載入在未儲存偏好時預設「系統」；切換「暗色」後 Claude 主題 body 背景為 `#262624`、文字為 `#f5f4ef`，切換「明亮」後 Claude 回到 `#faf9f5`、NVIDIA 回到 `#ffffff`、Linear 回到主題原始的 `#010102`，切換「系統」在 dark color scheme 下解析為 dark 並保留 `system`；390px 開啟 sidebar 無水平溢出、無 console error。
+- 以 Playwright 驗證十一個主題切換與持久化、介面風格項目以各主題 header 樣式呈現、每個項目包含對應的作用中按鈕預覽（Claude 暖白底陶土橘、NVIDIA 綠底黑字、IBM 藍底白字、Linear 深灰底白字）、header 無獨立調色盤按鈕、四個頁面、法規／判決類別切換、判決命中法規查詢、匯入紀錄查詢、查詢報表、法規明細、判決原文與返回流程、服務狀態與 390px 行動版；無 console error、無失敗請求、無水平溢出。
 - 以 Playwright 驗證資料處理頁工作流程 sidebar：10 個項目（總覽＋9 個流程，含法規／命令索引）、不再顯示重複的「資料更新（完整）」、選取「判決下載」顯示程式 `judgment-download`、Shell／入口 `src/judgment/judgment_download.py`、實際命令與執行按鈕；桌面 1300px 與行動版 390px 均無水平溢出、0 console error。
 - 以 Playwright 驗證處理總覽：三張時間表（法規、命令、判決）、法規／命令顯示 2026-10 與 2026-11 的四階段狀態、判決顯示 369 個月與四段格子、綠／紅／灰／空白語意、目前版本與目前匯入列、390px 無水平溢出、0 console error；「判決匯入」面板月份表顯示四階段方格（RAR 檢查／解壓縮、原始資料檢查／Parquet 備份、金融法規篩選、PostgreSQL metadata）、目前月份灰色階段與 summary；「法規／命令索引」「判決匯入」「Qdrant判決向量索引版本建置」面板的 Embedding 主機／模型按鈕列列出 `x570:bge-m3:latest`、`mbp:bge-m3:latest`，且不再顯示主機卡片或拖移箭頭。
 - 以 Playwright 驗證判決法院正規化：下拉選單只有 44 個標準法院＋全部、無重複或髒值，以標準名稱篩選／排序／開啟原文皆一致，返回查詢結果後條件與資料列保留。

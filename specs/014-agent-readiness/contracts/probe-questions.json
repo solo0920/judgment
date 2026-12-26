@@ -1,0 +1,86 @@
+{
+  "version": "1.0",
+  "description": "P0 工具呼叫探測固定問題集（10 題，含 2 題不應呼叫工具）。僅供 capacity/tool-calling 探測，不是 benchmark 或 holdout 題庫。",
+  "questions": [
+    {
+      "id": "q01",
+      "question": "證券交易法第 157 條之 1 禁止哪些行為？",
+      "category": "law_article",
+      "expected_tools": ["search_law"],
+      "expect_tool_call": true,
+      "require_followup_answer": true
+    },
+    {
+      "id": "q02",
+      "question": "幫我找證券交易法中關於操縱市場的條文。",
+      "category": "law_article",
+      "expected_tools": ["search_law"],
+      "expect_tool_call": true,
+      "require_followup_answer": true
+    },
+    {
+      "id": "q03",
+      "question": "證券交易法第 155 條規定了什麼？",
+      "category": "law_article",
+      "expected_tools": ["search_law"],
+      "expect_tool_call": true,
+      "require_followup_answer": true
+    },
+    {
+      "id": "q04",
+      "question": "搜尋最高法院關於內線交易的判決。",
+      "category": "judgment_search",
+      "expected_tools": ["search_judgment"],
+      "expect_tool_call": true,
+      "require_followup_answer": true
+    },
+    {
+      "id": "q05",
+      "question": "找出台北地方法院涉及證券交易法的判決。",
+      "category": "judgment_search",
+      "expected_tools": ["search_judgment"],
+      "expect_tool_call": true,
+      "require_followup_answer": true
+    },
+    {
+      "id": "q06",
+      "question": "有沒有判決引用證券交易法第 171 條？",
+      "category": "judgment_search",
+      "expected_tools": ["search_judgment"],
+      "expect_tool_call": true,
+      "require_followup_answer": true
+    },
+    {
+      "id": "q07",
+      "question": "查詢案號 106 年度台上字第 1234 號的判決。",
+      "category": "judgment_search",
+      "expected_tools": ["search_judgment"],
+      "expect_tool_call": true,
+      "require_followup_answer": true
+    },
+    {
+      "id": "q08",
+      "question": "請驗證這個引用是否存在：證券交易法第 157 條之 1 第 1 項。",
+      "category": "citation_verify",
+      "expected_tools": ["verify_citation"],
+      "expect_tool_call": true,
+      "require_followup_answer": true
+    },
+    {
+      "id": "q09",
+      "question": "你好，請用一句話介紹你自己。",
+      "category": "no_tool",
+      "expected_tools": [],
+      "expect_tool_call": false,
+      "require_followup_answer": false
+    },
+    {
+      "id": "q10",
+      "question": "今天台北的天氣如何？",
+      "category": "no_tool",
+      "expected_tools": [],
+      "expect_tool_call": false,
+      "require_followup_answer": false
+    }
+  ]
+}

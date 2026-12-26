@@ -519,6 +519,7 @@ def test_static_console_is_served(web_client) -> None:
     assert 'id="settings-sidebar"' in page.text
     assert 'id="settings-panel"' in page.text
     assert 'id="auth-slot"' in page.text
+    assert 'id="app-sidebar-version"' in page.text
     assert "/assets/js/boot.js" in page.text
     assert 'id="style-trigger"' not in page.text
     assert 'id="style-menu"' not in page.text
@@ -535,7 +536,8 @@ def test_static_console_is_served(web_client) -> None:
     assert 'data-route="quality"' in page.text
     assert 'aria-label="Judgment 金融法律判決智慧分析平台 首頁"' in page.text
     assert "LEGAL RAG INTELLIGENCE" in page.text
-    assert "M4.2 17.1a2.6 2.6 0 0 0 5.2 0" in page.text
+    assert page.text.count('class="brand-icon"') == 2
+    assert page.text.count('src="./favicon.svg"') == 2
 
     boot_js = web_client.get("/assets/js/boot.js")
     assert boot_js.status_code == 200
@@ -746,6 +748,8 @@ def test_static_console_is_served(web_client) -> None:
     assert "authMe" in api_js.text
     assert "getAuthApiBase" in api_js.text
     assert "ragFeedbackCreate" in api_js.text
+    assert "ragQuestionCandidateCreate" in api_js.text
+    assert "/api/rag/question-bank-candidate" in api_js.text
     assert "ragFeedbackList" in api_js.text
     assert "ragFeedbackPromote" in api_js.text
     assert "ragFeedbackRerun" in api_js.text
@@ -777,10 +781,10 @@ def test_static_console_is_served(web_client) -> None:
     feedback_js = web_client.get("/assets/js/pages/feedback.js")
     assert feedback_js.status_code == 200
     assert "createFeedbackController" in feedback_js.text
-    assert "人工建議 Agent 修正的方向 prompt" in feedback_js.text
+    assert "應該怎麼改（expected_behavior）" in feedback_js.text
     assert "審查備註（僅管理者可見）" in feedback_js.text
-    assert "主要錯誤階段" in feedback_js.text
-    assert "答案判定" in feedback_js.text
+    assert "問題類型" in feedback_js.text
+    assert "處理方式" in feedback_js.text
     assert "用目前系統重跑" in feedback_js.text
     assert "data-citation-verdict" in feedback_js.text
     assert "citation_verdicts" in feedback_js.text
@@ -800,29 +804,47 @@ def test_static_console_is_served(web_client) -> None:
     assert "rag-feedback-experiment" in feedback_js.text
     assert "品質週報" in feedback_js.text
     assert "rag-feedback-report" in feedback_js.text
-    assert "主動學習抽樣" in feedback_js.text
-    assert "data-review-open" in feedback_js.text
-    assert "標記已檢視" in feedback_js.text
+    assert "主動學習抽樣" not in feedback_js.text
+    assert "data-review-open" not in feedback_js.text
+    assert 'import { OPENCODE_STATE_LABELS } from "./opencode.js";' in feedback_js.text
+    opencode_js = web_client.get("/assets/js/pages/opencode.js")
+    assert opencode_js.status_code == 200
+    assert "export const OPENCODE_STATE_LABELS" in opencode_js.text
     assert "ragFeedbackUpdate" in feedback_js.text
     assert "rag-feedback-choice-pill" in feedback_js.text
-    assert 'type="radio" name="status"' in feedback_js.text
     assert 'type="radio" name="severity"' in feedback_js.text
-    assert 'type="radio" name="root_cause_stage"' in feedback_js.text
-    assert 'type="radio" name="expected_answer_mode"' in feedback_js.text
+    assert 'name="expected_answer_mode"' in feedback_js.text
     assert "不含原始留言" in feedback_js.text
     rag_js = web_client.get("/assets/js/pages/rag.js")
     assert rag_js.status_code == 200
-    assert "rag-feedback-dialog" in rag_js.text
-    assert "FEEDBACK_REASON_OPTIONS" in rag_js.text
+    assert "rag-feedback-dialog" not in rag_js.text
+    assert "OPINION_REASON_OPTIONS" in rag_js.text
     assert "data-rag-answer-action=\"feedback\"" in rag_js.text
-    assert "使用者回饋保留 180 天" in rag_js.text
+    assert "data-rag-answer-action=\"add-question\"" not in rag_js.text
+    assert "rag-answer-feedback" in rag_js.text
+    assert "rag-opinion-panel" in rag_js.text
+    assert 'name="opinion_reason"' in rag_js.text
+    assert "答非所問" in rag_js.text
+    assert "補充事項" in rag_js.text
+    assert "建議新答案" in rag_js.text
+    assert "可以將您的意見在上方點選後，按右下「送出」鍵送出" in rag_js.text
+    assert "意見與提問／回答快照保留 180 天" in rag_js.text
     quality_js = web_client.get("/assets/js/pages/quality.js")
     assert quality_js.status_code == 200
     assert "createFeedbackController" in quality_js.text
-    assert "data-quality-tab=\"feedback\"" in quality_js.text
+    assert "data-nav-tab" in quality_js.text
+    assert "judgment:subnav" in quality_js.text
+    assert "quality-sidebar" not in quality_js.text
+    index_html = web_client.get("/")
+    assert index_html.status_code == 200
+    assert 'data-nav-tab="feedback"' in index_html.text
+    assert "quality-submenu" in index_html.text
+    assert "quality-badge-feedback" in index_html.text
     app_js = web_client.get("/assets/js/app.js")
     assert app_js.status_code == 200
     assert 'DEFAULT_ROUTE = "home"' in app_js.text
+    assert "syncNavGroups" in app_js.text
+    assert "judgment:subnav" in app_js.text
     assert "judgment:processing-pending" in app_js.text
     assert "index_pending_count" in app_js.text
     assert "legal_index_pending_count" in app_js.text
@@ -849,10 +871,13 @@ def test_static_console_is_served(web_client) -> None:
     assert ".rag-wf-decision-option.is-selected" in css.text
     assert ".rag-wf-decision-option.is-skipped" in css.text
     assert ".rag-process-body > .rag-wf-card" in css.text
-    assert "font-size: 12px" in css.text
+    assert "font-size: 13.1px" in css.text
     assert ".rag-user-bubble.is-editing" in css.text
     assert ".rag-user-edit" in css.text
     assert ".rag-feedback-dialog" in css.text
+    assert ".rag-answer-feedback" in css.text
+    assert ".rag-opinion-panel" in css.text
+    assert ".rag-opinion-option input:checked + span" in css.text
     assert ".rag-feedback-reasons" in css.text
     assert ".rag-feedback-workspace" in css.text
     assert ".rag-feedback-replay-answer" in css.text
@@ -880,8 +905,6 @@ def test_static_console_is_served(web_client) -> None:
     assert "data-qb-action=\"rotation-apply\"" in question_bank_js.text
     assert ".rag-feedback-scope-options" in css.text
     assert "#00e676" in css.text
-    assert ".rag-feedback-review-row" in css.text
-    assert ".rag-feedback-review-detail" in css.text
     assert "border: 1px solid var(--bar-color, var(--stage-color))" in css.text
     assert ".processing-month-stage.is-download" in css.text
     assert ".processing-month-stage.is-prepared" in css.text
@@ -960,10 +983,11 @@ def test_static_console_is_served(web_client) -> None:
     themes = web_client.get("/assets/themes.css")
     assert themes.status_code == 200
     assert 'data-theme="linear"' in themes.text
+    assert 'data-theme="claude"' in themes.text
 
     theme_script = web_client.get("/assets/js/themes.js")
     assert theme_script.status_code == 200
-    assert 'DEFAULT_THEME = "nvidia"' in theme_script.text
+    assert 'DEFAULT_THEME = "claude"' in theme_script.text
     assert "initThemePicker" not in theme_script.text
     assert 'id="theme-label"' not in page.text
     assert 'id="theme-swatches"' not in page.text
@@ -972,7 +996,8 @@ def test_static_console_is_served(web_client) -> None:
     assert favicon.status_code == 200
     assert favicon.headers["content-type"].startswith("image/svg")
     assert 'fill="#76b900"' in favicon.text
-    assert "M4.2 17.1a2.6 2.6 0 0 0 5.2 0" in favicon.text
+    assert 'stroke="#000000"' in favicon.text
+    assert "M2.8 31.2Q14 43.8 25.2 31.2" in favicon.text
 
 
 def test_index_versions_endpoint_returns_alias(web_client) -> None:
@@ -2996,6 +3021,7 @@ def test_rag_feedback_round_trip_uses_server_snapshot(web_client) -> None:
             "sentiment": "unsatisfied",
             "reasons": ["wrong_citation", "incomplete"],
             "comment": "引用條號不對，而且沒有回答問題。",
+            "user_answer": "應先說明銀行法第 29 條之 1 的授信限制，再說明例外。",
         },
     )
     assert created.status_code == 201, created.text
@@ -3003,6 +3029,7 @@ def test_rag_feedback_round_trip_uses_server_snapshot(web_client) -> None:
     assert feedback["request_id"] == request_id
     assert feedback["sentiment"] == "unsatisfied"
     assert feedback["reasons"] == ["wrong_citation", "incomplete"]
+    assert feedback["user_answer"].startswith("應先說明銀行法")
     assert feedback["revision"] == 1
 
     listing = web_client.get(
@@ -3017,7 +3044,9 @@ def test_rag_feedback_round_trip_uses_server_snapshot(web_client) -> None:
 
     detail = web_client.get(f"/api/rag/feedback/{feedback['id']}")
     assert detail.status_code == 200
-    snapshot = detail.json()["snapshot"]
+    detail_payload = detail.json()
+    assert detail_payload["user_answer"].startswith("應先說明銀行法")
+    snapshot = detail_payload["snapshot"]
     assert snapshot["question"] == "銀行法如何規範吸收存款？"
     assert snapshot["answer"]
     assert snapshot["pipeline_flow"]["decisions"]
@@ -3079,7 +3108,7 @@ def test_rag_feedback_round_trip_uses_server_snapshot(web_client) -> None:
     assert item["visibility"] == "shared"
     assert item["source"] == "user_feedback"
     assert item["question"] == "銀行法如何規範吸收存款？"
-    assert item["reference_answer"]
+    assert item["reference_answer"].startswith("應先說明銀行法")
     assert f"rag-feedback-{feedback['id']}" in item["tags"]
     assert promoted_payload["feedback"]["linked_question_id"] == item["id"]
 
@@ -3107,6 +3136,98 @@ def test_rag_feedback_round_trip_uses_server_snapshot(web_client) -> None:
 
     with web_client.app.state.session_factory() as session:
         assert len(session.scalars(select(RagFeedback)).all()) == 1
+
+
+def test_rag_opinion_feedback_records_options_and_models(web_client) -> None:
+    answer = web_client.post(
+        "/api/rag/query",
+        json={"question": "金融消費者保護法如何處理金融消費爭議？"},
+    ).json()
+    request_id = answer["request_id"]
+    created = web_client.post(
+        "/api/rag/feedback",
+        json={
+            "request_id": request_id,
+            "feedback_token": answer["feedback"]["token"],
+            "sentiment": "unsatisfied",
+            "reasons": ["off_topic", "supplement", "suggested_answer"],
+            "comment": "答非所問，應先說明金融消費評議中心的處理程序。",
+            "user_answer": "應先說明金融消費評議中心的處理程序。",
+        },
+    )
+    assert created.status_code == 201, created.text
+    feedback = created.json()
+    assert feedback["reasons"] == [
+        "off_topic",
+        "supplement",
+        "suggested_answer",
+    ]
+
+    listing = web_client.get(
+        "/api/rag/feedback",
+        params={"keyword": request_id},
+    )
+    assert listing.status_code == 200
+    reason_options = {
+        item["code"]: item["label"]
+        for item in listing.json()["reason_options"]
+    }
+    assert reason_options["off_topic"] == "答非所問"
+    assert reason_options["supplement"] == "補充事項"
+    assert reason_options["suggested_answer"] == "建議新答案"
+
+    detail = web_client.get(f"/api/rag/feedback/{feedback['id']}").json()
+    assert "llm_model" in detail
+    assert "embedding_model" in detail
+    assert "reranker_model" in detail
+    assert detail["user_answer"].startswith("應先說明")
+
+
+def test_rag_question_bank_candidate_uses_feedback_answer(web_client) -> None:
+    answer = web_client.post(
+        "/api/rag/query",
+        json={"question": "銀行法如何規範吸收存款？"},
+    ).json()
+    request_id = answer["request_id"]
+    token = answer["feedback"]["token"]
+    feedback = web_client.post(
+        "/api/rag/feedback",
+        json={
+            "request_id": request_id,
+            "feedback_token": token,
+            "sentiment": "unsatisfied",
+            "reasons": ["incomplete"],
+            "comment": "少了例外。",
+            "user_answer": "應先說明銀行法第 29 條之 1，再說明例外。",
+        },
+    ).json()
+
+    created = web_client.post(
+        "/api/rag/question-bank-candidate",
+        json={"request_id": request_id, "feedback_token": token},
+    )
+    assert created.status_code == 201, created.text
+    payload = created.json()
+    item = payload["item"]
+    assert payload["reused"] is False
+    assert payload["feedback_linked"] is True
+    assert item["status"] == "pending_review"
+    assert item["visibility"] == "shared"
+    assert item["source"] == "user_feedback"
+    assert item["question"] == "銀行法如何規範吸收存款？"
+    assert item["reference_answer"].startswith("應先說明銀行法")
+    assert "manual_test" in item["tags"]
+
+    detail = web_client.get(f"/api/rag/feedback/{feedback['id']}").json()
+    assert detail["linked_question_id"] == item["id"]
+
+    again = web_client.post(
+        "/api/rag/question-bank-candidate",
+        json={"request_id": request_id, "feedback_token": token},
+    )
+    assert again.status_code == 200
+    assert again.json()["reused"] is True
+    assert again.json()["item"]["id"] == item["id"]
 
 
 def test_feedback_promote_requires_triage_and_shared_visibility(
@@ -3281,6 +3402,185 @@ def test_feedback_structured_triage_export_and_rerun(web_client) -> None:
     assert "answer_changed" in rerun_payload["diff"]
     assert "citations_added" in rerun_payload["diff"]
     assert "laws_added" in rerun_payload["diff"]
+
+
+def test_opencode_batch_handoff_and_acceptance(
+    web_client, tmp_path, monkeypatch
+) -> None:
+    import judgment.web.opencode as opencode_module
+
+    monkeypatch.setattr(opencode_module, "BATCH_DIR", tmp_path)
+    answer = web_client.post(
+        "/api/rag/query",
+        json={"question": "金融消費者保護法如何處理金融消費爭議？"},
+    ).json()
+    feedback = web_client.post(
+        "/api/rag/feedback",
+        json={
+            "request_id": answer["request_id"],
+            "feedback_token": answer["feedback"]["token"],
+            "sentiment": "unsatisfied",
+            "reasons": ["off_topic"],
+            "comment": "不得進入 handoff 的原始留言。",
+        },
+    ).json()
+    blocked = web_client.patch(
+        f"/api/rag/feedback/{feedback['id']}",
+        json={"actionable": True, "opencode_requested": True},
+    )
+    assert blocked.status_code == 422
+    assert blocked.json()["code"] == "expected_behavior_required"
+    blocked = web_client.patch(
+        f"/api/rag/feedback/{feedback['id']}",
+        json={
+            "actionable": True,
+            "opencode_requested": True,
+            "expected_behavior": "回答必須先說明申訴期限。",
+        },
+    )
+    assert blocked.status_code == 422
+    assert blocked.json()["code"] == "acceptance_criteria_required"
+    blocked = web_client.patch(
+        f"/api/rag/feedback/{feedback['id']}",
+        json={"status": "triaged", "correction_type": "wrong_citation"},
+    )
+    assert blocked.status_code == 422
+    assert blocked.json()["code"] == "citation_evidence_required"
+    blocked = web_client.patch(
+        f"/api/rag/feedback/{feedback['id']}",
+        json={
+            "actionable": True,
+            "opencode_requested": True,
+            "expected_behavior": "資料問題不應進 OpenCode。",
+            "acceptance_criteria": ["資料修正"],
+            "correction_type": "data_quality",
+            "correction_scope": "data",
+        },
+    )
+    assert blocked.status_code == 422
+    assert blocked.json()["code"] == "opencode_data_issue"
+
+    updated = web_client.patch(
+        f"/api/rag/feedback/{feedback['id']}",
+        json={
+            "status": "triaged",
+            "actionable": True,
+            "expected_behavior": "回答必須先說明申訴期限，再說明評議程序。",
+            "correction_type": "wrong_citation",
+            "correction_scope": "engine",
+            "scope_confidence": 80,
+            "required_sources": ["金融消費者保護法 第 13 條（現行版本）"],
+            "forbidden_sources": ["舊版條文"],
+            "acceptance_criteria": ["必須引用第 13 條", "不得混淆申訴與評議"],
+            "root_cause_hypothesis": "法規版本 filter 未套用。",
+            "correct_answer": "第 13 條規定的正確答案（僅驗收參考）。",
+            "review_comment": "內部審查備註不得進 handoff。",
+            "opencode_requested": True,
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    detail = updated.json()
+    assert detail["opencode_requested"] is True
+    assert detail["opencode_state"] == "requested"
+    assert detail["opencode_ready"] is True
+    assert detail["disposition"] == "opencode"
+    assert detail["problem_type"] == "citation"
+    assert detail["acceptance_criteria"] == [
+        "必須引用第 13 條",
+        "不得混淆申訴與評議",
+    ]
+
+    requested_list = web_client.get(
+        "/api/rag/feedback", params={"disposition": "opencode"}
+    ).json()
+    requested_row = next(
+        item for item in requested_list["items"] if item["id"] == feedback["id"]
+    )
+    assert requested_row["disposition"] == "opencode"
+    assert requested_row["problem_type"] == "citation"
+
+    queue = web_client.get("/api/rag/opencode/queue").json()
+    queue_item = next(
+        item for item in queue["items"] if item["id"] == feedback["id"]
+    )
+    assert queue_item["ready"] is True
+    assert queue_item["correct_answer"].startswith("第 13 條")
+    assert queue_item["comment"] == "不得進入 handoff 的原始留言。"
+
+    created = web_client.post(
+        "/api/rag/opencode/batches",
+        json={"feedback_ids": [feedback["id"]]},
+    )
+    assert created.status_code == 201, created.text
+    batch = created.json()
+    assert batch["batch_code"].startswith("OC-")
+    assert batch["status"] == "draft"
+    assert batch["item_count"] == 1
+    assert batch["items"][0]["question"]
+
+    delivered = web_client.post(
+        f"/api/rag/opencode/batches/{batch['id']}/deliver"
+    )
+    assert delivered.status_code == 200, delivered.text
+    delivered_batch = delivered.json()
+    assert delivered_batch["status"] == "delivered"
+    assert delivered_batch["export_hash"]
+    assert (tmp_path / batch["batch_code"] / "manifest.json").is_file()
+    items_file = tmp_path / batch["batch_code"] / "items.jsonl"
+    assert items_file.is_file()
+    handoff_text = items_file.read_text(encoding="utf-8")
+    assert "不得進入 handoff 的原始留言。" not in handoff_text
+    assert "第 13 條規定的正確答案" not in handoff_text
+    assert "內部審查備註不得進 handoff。" not in handoff_text
+    assert "expected_behavior" in handoff_text
+    manifest_text = (tmp_path / batch["batch_code"] / "manifest.json").read_text(
+        encoding="utf-8"
+    )
+    acceptance_text = (
+        tmp_path / batch["batch_code"] / "ACCEPTANCE.md"
+    ).read_text(encoding="utf-8")
+    for text in (manifest_text, acceptance_text):
+        assert "不得進入 handoff 的原始留言。" not in text
+        assert "第 13 條規定的正確答案" not in text
+        assert "內部審查備註不得進 handoff。" not in text
+
+    archive = web_client.get(
+        f"/api/rag/opencode/batches/{batch['id']}/handoff"
+    )
+    assert archive.status_code == 200
+    assert archive.headers["content-type"] == "application/zip"
+    assert archive.content[:2] == b"PK"
+
+    item_id = delivered_batch["items"][0]["id"]
+    accepted = web_client.post(
+        f"/api/rag/opencode/batches/{batch['id']}/items/{item_id}/accept",
+        json={"review_comment": "已人工確認。"},
+    )
+    assert accepted.status_code == 200, accepted.text
+    accepted_batch = accepted.json()
+    assert accepted_batch["status"] == "accepted"
+    assert accepted_batch["accepted_count"] == 1
+    feedback_detail = web_client.get(
+        f"/api/rag/feedback/{feedback['id']}"
+    ).json()
+    assert feedback_detail["opencode_state"] == "accepted"
+    assert feedback_detail["status"] == "resolved"
+
+    after = web_client.get("/api/rag/opencode/queue").json()
+    assert all(item["id"] != feedback["id"] for item in after["items"])
+    accepted_list = web_client.get(
+        "/api/rag/feedback", params={"disposition": "accepted"}
+    ).json()
+    assert any(item["id"] == feedback["id"] for item in accepted_list["items"])
+    summary = web_client.get("/api/rag/opencode/summary").json()
+    assert summary["accepted"] >= 1
+
+    batch_accept = web_client.post(
+        f"/api/rag/opencode/batches/{batch['id']}/accept",
+        json={"review_comment": "批次完成。"},
+    )
+    assert batch_accept.status_code == 200, batch_accept.text
+    assert batch_accept.json()["status"] == "accepted"
 
 
 def test_agent_export_excludes_injection_comment_and_review_notes(web_client) -> None:
@@ -3827,7 +4127,7 @@ def test_feedback_quality_report_includes_alerts_and_markdown(web_client) -> Non
     assert payload["alerts"]
     assert payload["daily"]
     assert "RAG 品質週報" in payload["markdown"]
-    assert payload["markdown"].count("不滿意") >= 1
+    assert payload["markdown"].count("意見") >= 1
 
 
 def test_holdout_rotation_routes_are_admin_only(web_client) -> None:
@@ -5484,6 +5784,20 @@ def test_llm_model_select_persists_env_provider_preference(
     assert rejected.status_code == 422
 
 
+def test_llm_health_endpoint_returns_cached_provider_state(web_client) -> None:
+    from judgment.llm_health import mark_llm_provider
+
+    mark_llm_provider(
+        "http://x570:11436", "openai", alive=False, source="test"
+    )
+    response = web_client.get("/api/llm/health")
+    assert response.status_code == 200
+    payload = response.json()
+    assert "providers" in payload
+    assert payload["primary_url"] == ""
+    assert payload["providers"]["openai|http://x570:11436"]["alive"] is False
+
+
 def test_console_assets_avoid_flicker_prone_effects() -> None:
     root = Path(__file__).resolve().parents[1]
     static_assets = root / "src" / "judgment" / "web" / "static" / "assets"
@@ -5514,6 +5828,19 @@ def test_console_assets_avoid_flicker_prone_effects() -> None:
     for script in (app_js, data_js, performance_js, bundle_js):
         assert "is-refreshing" not in script
         assert "is-quiet" not in script
+
+
+def test_demo_shell_only_toggles_navigation_links() -> None:
+    root = Path(__file__).resolve().parents[1]
+    static_assets = root / "src" / "judgment" / "web" / "static" / "assets"
+    app_js = (static_assets / "js" / "app.js").read_text(encoding="utf-8")
+    demo_js = (static_assets / "js" / "demo.js").read_text(encoding="utf-8")
+    # The document body also carries data-route. Route toggles must never
+    # match it, otherwise closing the demo hides the entire page.
+    for script in (app_js, demo_js):
+        assert 'querySelectorAll(".nav-link[data-route]")' in script
+        assert 'querySelectorAll("[data-route]")' not in script
+    assert 'querySelector(\'.nav-link[data-route="processing"]\')' in app_js
 
 
 def test_rag_question_and_answer_actions_are_bundled() -> None:
@@ -5555,11 +5882,38 @@ def test_rag_question_and_answer_actions_are_bundled() -> None:
     assert "FRIEND_SHARE_URL" in source_js
     assert "複製回答" in source_js
     assert "重新生成回答" in source_js
+    assert "意見回饋" in source_js
+    assert "rag-opinion-panel" in source_js
+    assert "答非所問" in source_js
+    assert "補充事項" in source_js
+    assert "建議新答案" in source_js
+    assert "納入人工測試題目" not in source_js
+    assert "add-question" not in source_js
+    assert "收合查看" in source_js
+    assert "reference-judgments-toggle-open" in source_js
     assert "已複製公開連結" in source_js
     assert "分享給朋友" in source_js
+    assert "lawRailMarkup" in source_js
+    assert "lawCitationGroupsMarkup" in source_js
+    assert "normalizeArticleNo" in source_js
+    assert "data-law-tip=" in source_js
+    assert "data-law-tip-fetch" in source_js
+    assert "showLawRail" in source_js
+    for script in (source_js, bundle_js):
+        assert 'data-rag-answer-action="feedback"' in script
+        assert "rag-answer-feedback" in script
+        assert "rag-opinion-panel" in script
+        assert 'data-rag-answer-action="add-question"' not in script
+        assert "reference-judgments-toggle-open" in script
+        assert "law-rail-source" in script
+        assert "law-rail-article" in script
+        assert "law-rail-tip" in script
+        assert "citation-law-rail" in script
+        assert "law-rail-label" in script
+        assert "data-law-tip-fetch" in script
     model_font = re.compile(
         r"\.rag-model-(?:strip|strip-title|strip-base|strip-current|table th|"
-        r"kind|name|note)\s*\{[^}]*?font-size:\s*12px",
+        r"kind|name|note)\s*\{[^}]*?font-size:\s*13\.1px",
         re.S,
     )
     for css in (source_css, bundle_css):
@@ -5572,7 +5926,231 @@ def test_rag_question_and_answer_actions_are_bundled() -> None:
         assert ".rag-workspace-toolbar" in css
         assert ".rag-workspace-menu" in css
         assert ".rag-mode-card:not(.is-expanded)" in css
+        assert ".reference-judgments[open] .reference-judgments-toggle-open" in css
+        assert ".law-rail-article" in css
+        assert ".law-rail-tip" in css
+        assert ".citation-law-rail" in css
+        assert ".law-rail-label" in css
         assert len(model_font.findall(css)) >= 8
+
+
+def test_rag_source_rail_lists_law_sections_before_judgments() -> None:
+    root = Path(__file__).resolve().parents[1]
+    source_js = (
+        root
+        / "src"
+        / "judgment"
+        / "web"
+        / "static"
+        / "assets"
+        / "js"
+        / "pages"
+        / "rag.js"
+    ).read_text(encoding="utf-8")
+    match = re.search(
+        r"const sourceSections = showSourceRail\s*\? \[(.*?)\]\s*\.filter\(Boolean\)",
+        source_js,
+        re.S,
+    )
+    assert match, "找不到引用來源欄的組裝順序"
+    sections = match.group(1)
+    assert (
+        sections.index("lawRailSection")
+        < sections.index("lawSection")
+        < sections.index("judgmentSection")
+        < sections.index("referenceSection")
+    )
+
+
+def test_rag_law_rail_falls_back_to_representative_articles() -> None:
+    root = Path(__file__).resolve().parents[1]
+    static_assets = root / "src" / "judgment" / "web" / "static" / "assets"
+    source_js = (static_assets / "js" / "pages" / "rag.js").read_text(
+        encoding="utf-8"
+    )
+    bundle_js = (root / "frontend" / "assets" / "js" / "app.js").read_text(
+        encoding="utf-8"
+    )
+    assert "representativeLawArticles" in source_js
+    assert "source?.first_article" in source_js
+    assert "source?.last_article" in source_js
+    for script in (source_js, bundle_js):
+        assert "first_article" in script
+        assert "zhi_example" in script
+        assert "last_article" in script
+        assert 'data-law-tip-fetch="1"' in script
+
+
+def test_rag_judgment_card_is_compact_with_hover_detail() -> None:
+    root = Path(__file__).resolve().parents[1]
+    static_assets = root / "src" / "judgment" / "web" / "static" / "assets"
+    source_js = (static_assets / "js" / "pages" / "rag.js").read_text(
+        encoding="utf-8"
+    )
+    source_css = (static_assets / "styles.css").read_text(encoding="utf-8")
+    bundle_js = (root / "frontend" / "assets" / "js" / "app.js").read_text(
+        encoding="utf-8"
+    )
+    bundle_css = (root / "frontend" / "assets" / "styles.css").read_text(
+        encoding="utf-8"
+    )
+    assert "const compactMeta = [court, score]" in source_js
+    assert 'class="citation citation-judgment"' in source_js
+    assert 'class="citation-detail" hidden' in source_js
+    assert "const detailMarkup" in source_js
+    assert "citation-detail-tip" in source_js
+    assert '.citation-judgment")' in source_js
+    for script in (source_js, bundle_js):
+        assert "citation-judgment" in script
+        assert "citation-detail" in script
+        assert "citation-detail-tip" in script
+    for css in (source_css, bundle_css):
+        assert ".citation-detail-tip" in css
+        assert ".citation-detail-tip-body" in css
+
+
+def test_performance_processing_status_submenus_live_in_primary_nav() -> None:
+    root = Path(__file__).resolve().parents[1]
+    static_assets = root / "src" / "judgment" / "web" / "static" / "assets"
+    index_html = (root / "src" / "judgment" / "web" / "static" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    performance_js = (
+        static_assets / "js" / "pages" / "performance.js"
+    ).read_text(encoding="utf-8")
+    processing_js = (static_assets / "js" / "pages" / "processing.js").read_text(
+        encoding="utf-8"
+    )
+    status_js = (static_assets / "js" / "pages" / "status.js").read_text(
+        encoding="utf-8"
+    )
+    data_js = (static_assets / "js" / "pages" / "data.js").read_text(
+        encoding="utf-8"
+    )
+    css = (static_assets / "styles.css").read_text(encoding="utf-8")
+    page_sources = {
+        "performance": performance_js,
+        "processing": processing_js,
+        "status": status_js,
+        "data": data_js,
+    }
+    for group, source in page_sources.items():
+        assert f'data-nav-group="{group}"' in index_html
+        assert f'id="{group}-submenu"' in index_html
+        assert "judgment:subnav" in source
+    for tab in ("overview", "pipeline", "index-pipeline", "benchmark"):
+        assert f'data-nav-tab="{tab}"' in index_html  # performance
+    for tab in ("law", "judgment", "schema"):
+        assert f'data-nav-tab="{tab}"' in index_html  # data
+    for tab in ("law_download", "judgment_import", "index_versions"):
+        assert f'data-processing-badge="{tab}"' in index_html
+    for tab in ("tests", "resources", "local-model", "api"):
+        assert f'data-status-badge="{tab}"' in index_html
+    assert "data-performance-tab" not in performance_js
+    assert "performance-sidebar" not in performance_js
+    assert "data-status-tab" not in status_js
+    assert "processing-workflows" not in processing_js
+    assert "renderDataNav" not in data_js
+    assert 'data-action="data-nav"' not in data_js
+    assert ".nav-sublink-status" in css
+    assert "max-height: min(48vh, 420px)" in css
+
+
+def test_feedback_triage_is_simplified_for_opencode_handoff() -> None:
+    root = Path(__file__).resolve().parents[1]
+    source_js = (
+        root
+        / "src"
+        / "judgment"
+        / "web"
+        / "static"
+        / "assets"
+        / "js"
+        / "pages"
+        / "feedback.js"
+    ).read_text(encoding="utf-8")
+    bundle_js = (root / "frontend" / "assets" / "js" / "app.js").read_text(
+        encoding="utf-8"
+    )
+    css = (
+        root / "src" / "judgment" / "web" / "static" / "assets" / "styles.css"
+    ).read_text(encoding="utf-8")
+    for marker in (
+        "DISPOSITION_OPTIONS",
+        "PROBLEM_TYPE_OPTIONS",
+        "處理方式",
+        "問題類型",
+        "應該怎麼改（expected_behavior）",
+        "進階設定：來源、回答模式、日期、問題群組、根因",
+        'name="disposition"',
+        'name="problem_type"',
+        "problemTypeFor",
+        "dispositionFor",
+        "selected_missing",
+    ):
+        if marker == "selected_missing":
+            assert "citationVerdicts.missing = requiredSources.length > 0" in source_js
+        else:
+            assert marker in source_js
+    assert "管理者 triage" not in source_js
+    assert "rag-feedback-triage-advanced" in css
+    assert "rag-feedback-filter-advanced" in css
+    for marker in (
+        "rag-feedback-triage-simple",
+        "rag-feedback-triage-advanced",
+    ):
+        assert marker in bundle_js
+
+
+def test_rag_opinion_comment_autosizes() -> None:
+    root = Path(__file__).resolve().parents[1]
+    static_assets = root / "src" / "judgment" / "web" / "static" / "assets"
+    source_js = (static_assets / "js" / "pages" / "rag.js").read_text(
+        encoding="utf-8"
+    )
+    source_css = (static_assets / "styles.css").read_text(encoding="utf-8")
+    bundle_js = (root / "frontend" / "assets" / "js" / "app.js").read_text(
+        encoding="utf-8"
+    )
+    bundle_css = (root / "frontend" / "assets" / "styles.css").read_text(
+        encoding="utf-8"
+    )
+    assert "const resizeOpinionComment" in source_js
+    assert 'closest?.(".rag-opinion-comment")' in source_js
+    assert "resizeOpinionComment(" in source_js
+    assert "rag-opinion-comment" in bundle_js
+    for css in (source_css, bundle_css):
+        assert ".rag-opinion-comment" in css
+        assert "max-height: 220px" in css
+        assert "resize: none" in css
+
+
+def test_opencode_queue_and_acceptance_ui_sources() -> None:
+    root = Path(__file__).resolve().parents[1]
+    static_assets = root / "src" / "judgment" / "web" / "static" / "assets"
+    index_html = (
+        root / "src" / "judgment" / "web" / "static" / "index.html"
+    ).read_text(encoding="utf-8")
+    quality_js = (static_assets / "js" / "pages" / "quality.js").read_text(
+        encoding="utf-8"
+    )
+    opencode_js = (static_assets / "js" / "pages" / "opencode.js").read_text(
+        encoding="utf-8"
+    )
+    css = (static_assets / "styles.css").read_text(encoding="utf-8")
+    for tab in ("opencode-queue", "opencode-acceptance"):
+        assert f'data-nav-tab="{tab}"' in index_html
+        assert tab in quality_js
+    assert "quality-badge-opencode" in index_html
+    assert "quality-badge-opencode-acceptance" in index_html
+    assert "createOpencodeQueueController" in quality_js
+    assert "createOpencodeAcceptanceController" in quality_js
+    assert "批次交付 OpenCode 處理" in opencode_js
+    assert "Opencode批次更新" in index_html
+    assert "Opencode工作驗收" in index_html
+    assert ".opencode-tip" in css
+    assert ".opencode-queue-item" in css
+    assert ".opencode-acceptance-item" in css
 
 
 def test_rag_shared_render_escapes_indexes_and_law_metadata() -> None:
@@ -5623,6 +6201,7 @@ def test_settings_sidebar_source_and_bundle_are_present() -> None:
     assert 'data-theme="${escapeHtml(theme.id)}"' in settings_js
     assert "theme-option-active-preview" in settings_js
     assert "judgment.appearance" in settings_js
+    assert 'DEFAULT_APPEARANCE = "system"' in settings_js
     assert "data-appearance-option" in settings_js
     assert "settings-open" in source_css
     assert "appearance-switch" in source_css
@@ -5636,6 +6215,123 @@ def test_settings_sidebar_source_and_bundle_are_present() -> None:
     assert "theme-option-active-preview" in bundle_js
     assert "data-appearance-option" in bundle_js
     assert "judgment.fontSizes.v1" in bundle_js
+
+
+def test_sidebar_account_menu_anchors_to_footer_not_trigger() -> None:
+    root = Path(__file__).resolve().parents[1]
+    static_assets = root / "src" / "judgment" / "web" / "static" / "assets"
+    source_css = (static_assets / "styles.css").read_text(encoding="utf-8")
+    bundle_css = (root / "frontend" / "assets" / "styles.css").read_text(
+        encoding="utf-8"
+    )
+    for css in (source_css, bundle_css):
+        footer = css.split(".app-sidebar-foot {", 1)[1].split("}", 1)[0]
+        menu = css.split(".app-sidebar-foot .auth-menu {", 1)[1].split("}", 1)[0]
+        user = css.split(".app-sidebar-foot .auth-user {", 1)[1].split("}", 1)[0]
+        assert "position: relative" in footer
+        assert "position: static" in user
+        assert "left: 0" in menu
+        assert "right: auto" in menu
+        assert "width: min(236px, 100%)" in menu
+
+
+def test_demo_controls_live_in_admin_settings_header() -> None:
+    root = Path(__file__).resolve().parents[1]
+    static_assets = root / "src" / "judgment" / "web" / "static" / "assets"
+    admin_js = (static_assets / "js" / "pages" / "admin.js").read_text(
+        encoding="utf-8"
+    )
+    css = (static_assets / "styles.css").read_text(encoding="utf-8")
+
+    assert "<aside" not in admin_js
+    assert "admin-layout" not in admin_js
+    header_start = admin_js.index('class="report-head demo-report-head"')
+    controls_start = admin_js.index('id="demo-controls"')
+    feature_list_start = admin_js.index('class="demo-feature-list"')
+    assert header_start < controls_start < feature_list_start
+    assert 'id="demo-controls"' not in admin_js[feature_list_start:]
+    assert 'class="demo-status-pill' in admin_js[header_start:controls_start]
+    for control in (
+        'id="demo-duration"',
+        'id="demo-open"',
+        'id="demo-close"',
+    ):
+        assert admin_js.count(control) == 1
+        assert control in admin_js[header_start:feature_list_start]
+
+    assert 'id="demo-save"' not in admin_js
+    assert 'id="demo-sidebar-controls"' not in admin_js
+    assert 'id="demo-sidebar-status"' not in admin_js
+    assert ".demo-report-head" in css
+    assert ".demo-controls" in css
+    assert ".demo-controls-actions" in css
+    assert ".demo-sidebar-controls" not in css
+    assert ".admin-layout" not in css
+    assert ".admin-sidebar" not in css
+    assert ".demo-open-controls" not in css
+    assert "選項變更會自動儲存" in admin_js
+    assert "總開關（立即生效）" in admin_js
+    assert 'class="btn btn-primary" type="button" id="demo-open"' in admin_js
+    assert 'class="btn btn-secondary" type="button" id="demo-close"' in admin_js
+    assert "autoSaveTimer" in admin_js
+    assert "const scheduleAutoSave = () =>" in admin_js
+    assert "const inferDurationHours = (expiresAt) =>" in admin_js
+    assert "durationInitialized" in admin_js
+    assert 'badge.textContent = "DEMO · 儲存中…"' in admin_js
+    assert 'input.addEventListener("change", scheduleAutoSave)' in admin_js
+    assert (
+        'panel.querySelector("#demo-enabled")?.addEventListener("change", scheduleAutoSave)'
+        in admin_js
+    )
+    assert 'panel.querySelector("#demo-duration")?.addEventListener("change"' in admin_js
+    assert 'panel.querySelector("#demo-duration")?.value' in admin_js
+    assert "setControlsDisabled(false)" in admin_js
+
+
+def test_web_font_sizes_keep_a_10px_floor_and_soft_cap() -> None:
+    root = Path(__file__).resolve().parents[1]
+    static_assets = root / "src" / "judgment" / "web" / "static" / "assets"
+    css_files = [
+        static_assets / "styles.css",
+        root / "frontend" / "assets" / "styles.css",
+    ]
+    for path in css_files:
+        css = path.read_text(encoding="utf-8")
+        declarations = re.findall(r"font-size:\s*([^;]+);", css)
+        for value in declarations:
+            for number in re.findall(r"([0-9.]+)px", value):
+                assert float(number) >= 10, f"{path.name}: {value.strip()}"
+        assert "font-size: 10.5px" in css
+        assert "font-size: 16.9px" in css
+        assert "font-size: 24px" in css
+        assert "font-size: max(10px, 0.833em)" in css
+
+    inline_sizes: list[float] = []
+    for path in static_assets.rglob("*.js"):
+        for value in re.findall(
+            r"font-size:\s*([0-9.]+)px", path.read_text(encoding="utf-8")
+        ):
+            inline_sizes.append(float(value))
+    assert inline_sizes
+    assert min(inline_sizes) >= 10
+
+    settings_js = (static_assets / "js" / "settings.js").read_text(encoding="utf-8")
+    assert "const MIN_FONT_SIZE = 10;" in settings_js
+    assert "min: MIN_FONT_SIZE," in settings_js
+    for legacy_min in ("min: 7,", "min: 8,", "min: 9,"):
+        assert legacy_min not in settings_js
+    assert "Math.max(MIN_FONT_SIZE, value)" in settings_js
+
+
+def test_sidebar_has_no_brand_color_bar() -> None:
+    root = Path(__file__).resolve().parents[1]
+    static_assets = root / "src" / "judgment" / "web" / "static" / "assets"
+    source_css = (static_assets / "styles.css").read_text(encoding="utf-8")
+    bundle_css = (root / "frontend" / "assets" / "styles.css").read_text(
+        encoding="utf-8"
+    )
+    for css in (source_css, bundle_css):
+        assert ".app-sidebar::before" not in css
 
 
 def test_standalone_frontend_artifact_is_relative_and_bundled() -> None:
@@ -5675,6 +6371,9 @@ def test_standalone_frontend_artifact_is_relative_and_bundled() -> None:
     config = (frontend / "config.js").read_text(encoding="utf-8")
     assert "window.JUDGMENT_CONFIG" in config
     assert "apiBase:" in config
+    assert "assetVersion:" in config
+    assert "projectVersion:" in config
+    assert "sourceHash:" in config
 
     utils_js = (
         root / "src" / "judgment" / "web" / "static" / "assets" / "js" / "utils.js"
@@ -5936,7 +6635,7 @@ def test_google_start_uses_loopback_callback_for_local_console(web_client) -> No
     ]
 
 
-def test_question_bank_review_scores_use_five_clickable_cells() -> None:
+def test_question_bank_review_is_decision_first() -> None:
     root = Path(__file__).resolve().parents[1]
     source = (
         root
@@ -5973,19 +6672,160 @@ def test_question_bank_review_scores_use_five_clickable_cells() -> None:
         / "pages"
         / "benchmark_page.js"
     ).read_text(encoding="utf-8")
-    assert "scoreCellsMarkup" in source
-    assert "reviewScoresHistoryMarkup" in source
-    assert "latestReviewScoresMarkup" in source
-    assert "await api.questionBankItem(id)" in source
+    assert "REVIEW_REASONS" in source
+    assert "reviewHistoryMarkup" in source
+    assert "latestReviewSummaryMarkup" in source
+    assert 'data-qb-action="toggle-return"' in source
+    assert 'name="reasons"' in source
+    assert 'aria-keyshortcuts="A"' in source
+    assert 'aria-keyshortcuts="R"' in source
+    assert "batch-approve" in source
+    assert "precheck" in source
+    assert "scoreCellsMarkup" not in source
     assert "scoreCellsMarkup" in benchmark
     assert "qb-score-cells" in utils
     assert "data-score-cell" in utils
     assert "data-score-input" in utils
-    assert "qb-score-cell.is-active" in css
-    assert "background: #76b900" in css
+    assert ".qb-review-decision-body" in css
+    assert ".qb-reason-chip" in css
+    assert ".qb-precheck" in css
     assert ".qb-score-history-table" in css
-    assert ".qb-latest-scores" in css
-    assert 'data-score="3"' in css
-    assert "#eab308" in css
-    assert "#dc2626" in css
+    assert "background: #76b900" in css
     assert 'type="number" min="1" max="5" name="score_' not in benchmark
+
+
+def test_sitewide_tooltips_wait_100ms_and_answer_actions_stay_visible() -> None:
+    root = Path(__file__).resolve().parents[1]
+    static_assets = root / "src" / "judgment" / "web" / "static" / "assets"
+    source_css = (static_assets / "styles.css").read_text(encoding="utf-8")
+    source_utils = (static_assets / "js" / "utils.js").read_text(
+        encoding="utf-8"
+    )
+    source_app = (static_assets / "js" / "app.js").read_text(encoding="utf-8")
+    source_demo = (static_assets / "js" / "demo.js").read_text(encoding="utf-8")
+    source_performance = (
+        static_assets / "js" / "pages" / "performance.js"
+    ).read_text(encoding="utf-8")
+    source_processing = (
+        static_assets / "js" / "pages" / "processing.js"
+    ).read_text(encoding="utf-8")
+    spec = (root / "specs" / "004-web-console" / "spec.md").read_text(
+        encoding="utf-8"
+    )
+    bundle_js = (root / "frontend" / "assets" / "js" / "app.js").read_text(
+        encoding="utf-8"
+    )
+    bundle_css = (root / "frontend" / "assets" / "styles.css").read_text(
+        encoding="utf-8"
+    )
+
+    assert "export const TOOLTIP_DELAY_MS = 100;" in source_utils
+    assert "export function initTooltips()" in source_utils
+    assert 'tooltip.className = "site-tooltip"' in source_utils
+    assert "initTooltips();" in source_app
+    for module in (source_demo, source_performance, source_processing):
+        assert "TOOLTIP_DELAY_MS" in module
+    assert "}, TOOLTIP_DELAY_MS);" in source_demo
+    assert "}, TOOLTIP_DELAY_MS);" in source_performance
+    assert "}, TOOLTIP_DELAY_MS);" in source_processing
+    assert "site-tooltip" in bundle_js
+    assert "**FR-212**" in spec
+    assert "100 ms" in spec
+    assert "**SC-124**" in spec
+
+    for css in (source_css, bundle_css):
+        assert ".site-tooltip" in css
+        assert "transition-delay: 0.1s" in css
+        answer_blocks = re.findall(
+            r"\.rag-answer-actions\s*\{([^}]*)\}", css, re.S
+        )
+        assert any(
+            "opacity: 1" in block and "pointer-events: auto" in block
+            for block in answer_blocks
+        ), "RAG answer actions must be visible without hover"
+
+
+def test_site_version_admin_endpoints_and_ui_assets(web_client) -> None:
+    payload = web_client.get("/api/admin/site").json()
+    assert payload["status"] == "unconfigured"
+    assert payload["site_url"] == ""
+    assert payload["update_available"] is False
+    assert payload["deployment"]["status"] == "idle"
+
+    checked = web_client.post("/api/admin/site/check")
+    assert checked.status_code == 200
+    assert checked.json()["status"] == "unconfigured"
+
+    deploy = web_client.post("/api/admin/site/deploy")
+    assert deploy.status_code == 409
+    assert "JUDGMENT_SITE_URL" in deploy.json()["detail"]
+
+    root = Path(__file__).resolve().parents[1]
+    admin_js = (
+        root
+        / "src"
+        / "judgment"
+        / "web"
+        / "static"
+        / "assets"
+        / "js"
+        / "pages"
+        / "admin.js"
+    ).read_text(encoding="utf-8")
+    app_js = (
+        root
+        / "src"
+        / "judgment"
+        / "web"
+        / "static"
+        / "assets"
+        / "js"
+        / "app.js"
+    ).read_text(encoding="utf-8")
+    api_js = (
+        root
+        / "src"
+        / "judgment"
+        / "web"
+        / "static"
+        / "assets"
+        / "js"
+        / "api.js"
+    ).read_text(encoding="utf-8")
+    for script in (admin_js, app_js):
+        assert "網站版本" in script
+    css = (
+        root
+        / "src"
+        / "judgment"
+        / "web"
+        / "static"
+        / "assets"
+        / "styles.css"
+    ).read_text(encoding="utf-8")
+    assert "專案與網站版本" in admin_js
+    assert "發布更新" in admin_js
+    assert 'class="site-release-table"' in admin_js
+    assert "site-release-caption" in admin_js
+    assert "部署項目" in admin_js
+    assert "更新選項" in admin_js
+    assert "後端" in admin_js
+    assert "本機前端" in admin_js
+    assert "Cloudflare 前端" in admin_js
+    assert 'data-label="版本"' in admin_js
+    assert 'data-label="時間"' in admin_js
+    assert "backendStartedLabel" in admin_js
+    assert "localAssetVersion" in admin_js
+    assert "remoteAssetVersion" in admin_js
+    assert "localBuiltLabel" in admin_js
+    assert "remoteBuiltLabel" in admin_js
+    assert 'canDeploy ? "btn-primary" : "btn-secondary"' in admin_js
+    assert "btn-success" not in admin_js
+    assert "btn-danger" not in admin_js
+    assert "site-release-grid" not in admin_js
+    assert ".site-release-table" in css
+    assert ".site-release-caption" in css
+    assert ".site-release-update-cell" in css
+    assert ".site-release-grid" not in css
+    assert "adminSiteVersion" in api_js
+    assert "deploySiteVersion" in api_js

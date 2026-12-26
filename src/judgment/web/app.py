@@ -149,6 +149,10 @@ from ..ollama_hosts import (
     update_host,
 )
 from ..llm_backends import fetch_context_window
+from ..llm_health import (
+    probe_configured_model_hosts,
+    snapshot as llm_health_snapshot,
+)
 from ..rag import (
     _citation_audit,
     _citation_retry_action,
@@ -212,6 +216,7 @@ from .feedback import (
     list_feedback_issues,
     list_review_candidates,
     mark_review_candidate,
+    create_question_candidate_from_interaction,
     promote_feedback_to_question_bank,
     record_feedback_export,
     rerun_feedback,
@@ -220,6 +225,21 @@ from .feedback import (
     submit_feedback,
     update_feedback,
     update_feedback_issue,
+)
+from .opencode import (
+    accept_opencode_batch,
+    accept_opencode_item,
+    create_opencode_batch,
+    deliver_opencode_batch,
+    get_opencode_batch,
+    handoff_archive,
+    list_opencode_batches,
+    list_opencode_queue,
+    opencode_summary,
+    reject_opencode_item,
+    rerun_opencode_batch,
+    update_opencode_batch,
+    update_opencode_item,
 )
 from .demo_mode import (
     DemoConflict,
@@ -274,6 +294,7 @@ from .route_policy import (
     policy_for,
     validate_route_policies,
 )
+from .site_version import SiteVersionError, SiteVersionService
 from .runtime_security import (
     server_bind_allowed,
     validate_auth_security,
@@ -367,7 +388,13 @@ class RagFeedbackRequest(BaseModel):
     sentiment: Literal["satisfied", "unsatisfied"]
     reasons: List[str] = Field(default_factory=list, max_length=8)
     comment: str = Field(default="", max_length=4000)
+    user_answer: str = Field(default="", max_length=4000)
     feedback_scope: Literal["turn", "conversation"] = "turn"
+
+
+class RagQuestionCandidateRequest(BaseModel):
+    request_id: str = Field(min_length=8, max_length=64)
+    feedback_token: str = Field(min_length=16, max_length=512)
 
 
 class RagFeedbackUpdateRequest(BaseModel):
@@ -417,6 +444,46 @@ class RagFeedbackUpdateRequest(BaseModel):
     review_comment: Optional[str] = Field(default=None, max_length=4000)
     linked_pr_url: Optional[str] = Field(default=None, max_length=1000)
     linked_question_id: Optional[int] = Field(default=None, ge=1)
+    opencode_requested: Optional[bool] = None
+    correction_type: Optional[str] = Field(default=None, max_length=32)
+    correction_scope: Optional[
+        Literal["engine", "case", "data"]
+    ] = None
+    scope_confidence: Optional[int] = Field(default=None, ge=0, le=100)
+    required_sources: Optional[List[str]] = Field(default=None, max_length=20)
+    forbidden_sources: Optional[List[str]] = Field(default=None, max_length=20)
+    acceptance_criteria: Optional[List[str]] = Field(
+        default=None, max_length=20
+    )
+    root_cause_hypothesis: Optional[str] = Field(default=None, max_length=4000)
+    correct_answer: Optional[str] = Field(default=None, max_length=4000)
+
+
+class RagOpencodeBatchCreateRequest(BaseModel):
+    feedback_ids: List[int] = Field(min_length=1, max_length=20)
+    title: str = Field(default="", max_length=300)
+    summary: str = Field(default="", max_length=4000)
+
+
+class RagOpencodeBatchUpdateRequest(BaseModel):
+    title: Optional[str] = Field(default=None, max_length=300)
+    summary: Optional[str] = Field(default=None, max_length=4000)
+    pr_urls: Optional[List[str]] = Field(default=None, max_length=20)
+    review_comment: Optional[str] = Field(default=None, max_length=4000)
+    baseline_benchmark_id: Optional[int] = Field(default=None, ge=1)
+
+
+class RagOpencodeItemUpdateRequest(BaseModel):
+    opencode_root_cause: Optional[str] = Field(default=None, max_length=4000)
+    changed_files: Optional[List[str]] = Field(default=None, max_length=50)
+
+
+class RagOpencodeReviewRequest(BaseModel):
+    review_comment: str = Field(default="", max_length=4000)
+
+
+class RagOpencodeRerunRequest(BaseModel):
+    limit: int = Field(default=5, ge=1, le=5)
 
 
 class RagFeedbackIssueCreateRequest(BaseModel):
@@ -580,6 +647,7 @@ class QuestionBankReviewRequest(BaseModel):
     decision: Literal["approved", "rejected", "changes_requested"]
     reviewer: str = Field(default="", max_length=120)
     rubric_scores: Dict[str, Any] = Field(default_factory=dict)
+    reasons: List[str] = Field(default_factory=list, max_length=20)
     comment: str = Field(default="", max_length=4000)
 
 
@@ -1375,6 +1443,9 @@ API_ENDPOINT_LABELS = {
     "/api/versioning/audit": "版本稽核事件",
     "/api/updates/status": "更新檢查狀態",
     "/api/updates/check": "檢查線上更新",
+    "/api/admin/site": "網站版本狀態",
+    "/api/admin/site/check": "檢查網站版本",
+    "/api/admin/site/deploy": "發布網站更新",
     "/api/courts/check": "法院名稱檢查",
     "/api/law-versions/check": "條文歷史檢查",
     "/api/quality": "資料品質與統計",
@@ -1411,8 +1482,20 @@ API_ENDPOINT_LABELS = {
     "/api/rag/feedback/review-queue/{request_id}": "RAG 主動抽樣明細",
     "/api/rag/feedback/review-queue/{request_id}/review": "RAG 主動抽樣審查",
     "/api/rag/feedback/{feedback_id}": "RAG 回饋明細",
+    "/api/rag/question-bank-candidate": "使用者加入人工測試題目",
     "/api/rag/feedback/{feedback_id}/promote": "RAG 回饋轉題庫 draft",
     "/api/rag/feedback/{feedback_id}/rerun": "RAG 回饋用目前系統重跑",
+    "/api/rag/opencode/summary": "OpenCode 待辦統計",
+    "/api/rag/opencode/queue": "OpenCode 待交付佇列",
+    "/api/rag/opencode/batches": "OpenCode 批次列表／建立",
+    "/api/rag/opencode/batches/{batch_id}": "OpenCode 批次明細",
+    "/api/rag/opencode/batches/{batch_id}/deliver": "交付 OpenCode 批次",
+    "/api/rag/opencode/batches/{batch_id}/rerun": "OpenCode 批次重新驗證",
+    "/api/rag/opencode/batches/{batch_id}/handoff": "下載 OpenCode handoff",
+    "/api/rag/opencode/batches/{batch_id}/items/{item_id}": "更新 OpenCode 批次項目",
+    "/api/rag/opencode/batches/{batch_id}/items/{item_id}/accept": "OpenCode 項目驗收通過",
+    "/api/rag/opencode/batches/{batch_id}/items/{item_id}/reject": "OpenCode 項目驗收退回",
+    "/api/rag/opencode/batches/{batch_id}/accept": "OpenCode 批次驗收通過",
     "/api/question-bank/stats": "題庫統計",
     "/api/question-bank/items": "題庫題目",
     "/api/question-bank/tags": "題庫標籤",
@@ -1436,6 +1519,7 @@ API_ENDPOINT_LABELS = {
     "/api/benchmark/results/{result_id}/review": "Benchmark 人工評分",
     "/api/benchmark/models": "Benchmark 模型",
     "/api/test-mode": "測試模式設定",
+    "/api/llm/health": "LLM 健康快取",
     "/api/llm/models": "LLM 模型列表",
     "/api/llm/models/test": "LLM 模型測試",
     "/api/llm/model": "切換 LLM 模型",
@@ -1982,6 +2066,7 @@ def create_app(
         coverage_task: Optional[asyncio.Task] = None
         staleness_task: Optional[asyncio.Task] = None
         rerank_task: Optional[asyncio.Task] = None
+        llm_health_task: Optional[asyncio.Task] = None
         maintenance_task: Optional[asyncio.Task] = None
         rag_executor = ThreadPoolExecutor(
             max_workers=max(
@@ -2220,6 +2305,64 @@ def create_app(
                     )
                 await asyncio.sleep(interval)
 
+        async def llm_health_loop() -> None:
+            last_primary: Optional[bool] = None
+            interval = max(
+                1.0,
+                float(
+                    getattr(
+                        app.state.settings,
+                        "llm_health_interval_seconds",
+                        10.0,
+                    )
+                ),
+            )
+            timeout = max(
+                0.1,
+                float(
+                    getattr(
+                        app.state.settings,
+                        "llm_health_timeout_seconds",
+                        1.0,
+                    )
+                ),
+            )
+            while True:
+                try:
+                    await asyncio.to_thread(
+                        probe_configured_model_hosts,
+                        app.state.settings,
+                        timeout=timeout,
+                    )
+                    snapshot = llm_health_snapshot()
+                    primary_key = next(
+                        (
+                            key
+                            for key, value in snapshot.items()
+                            if value.get("url")
+                            == str(app.state.settings.llm_url or "").rstrip("/")
+                        ),
+                        None,
+                    )
+                    primary_alive = (
+                        bool(snapshot[primary_key]["alive"])
+                        if primary_key
+                        else None
+                    )
+                    if primary_alive != last_primary:
+                        log = logger.info if primary_alive else logger.warning
+                        log(
+                            "LLM primary health changed: alive=%s url=%s",
+                            primary_alive,
+                            app.state.settings.llm_url,
+                        )
+                        last_primary = primary_alive
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    logger.warning("LLM health probe failed", exc_info=True)
+                await asyncio.sleep(interval)
+
         async def retention_maintenance_loop() -> None:
             while True:
                 try:
@@ -2261,6 +2404,13 @@ def create_app(
                     and app.state.settings.rerank_heartbeat_enabled
                 ):
                     rerank_task = asyncio.create_task(rerank_warmup_loop())
+                if app.state.settings.llm_health_check_enabled:
+                    llm_health_task = asyncio.create_task(llm_health_loop())
+                if (
+                    app.state.settings.site_url
+                    and app.state.settings.site_check_on_startup
+                ):
+                    app.state.site_version.check(force=True)
             yield
         finally:
             for task in (
@@ -2269,6 +2419,7 @@ def create_app(
                 coverage_task,
                 staleness_task,
                 rerank_task,
+                llm_health_task,
                 maintenance_task,
             ):
                 if task is not None:
@@ -2297,6 +2448,7 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.settings = settings
+    app.state.site_version = SiteVersionService(settings)
     app.state.data_dir = resolved_data_dir
     app.state.session_factory = session_factory
     app.state.engine = None
@@ -2744,6 +2896,32 @@ def create_app(
         state = load_demo_state(app.state.session_factory, app.state.settings)
         return JSONResponse(
             content=public_demo_payload(state),
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/api/admin/site")
+    def admin_site_version() -> JSONResponse:
+        return JSONResponse(
+            content=app.state.site_version.snapshot(),
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/admin/site/check")
+    def admin_site_check() -> JSONResponse:
+        return JSONResponse(
+            content=app.state.site_version.check(force=True),
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/admin/site/deploy")
+    def admin_site_deploy() -> JSONResponse:
+        try:
+            payload = app.state.site_version.start_deploy()
+        except SiteVersionError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return JSONResponse(
+            status_code=202,
+            content=payload,
             headers={"Cache-Control": "no-store"},
         )
 
@@ -4280,6 +4458,7 @@ def create_app(
                 decision=request_body.decision,
                 reviewer=_actor(request, request_body.reviewer),
                 rubric_scores=request_body.rubric_scores,
+                reasons=request_body.reasons,
                 comment=request_body.comment,
             )
         except QuestionBankError as exc:
@@ -4530,6 +4709,21 @@ def create_app(
             "models": available_test_models(
                 settings, app.state.session_factory, refresh=False
             ),
+        }
+
+    @app.get("/api/llm/health")
+    def llm_health() -> Dict[str, Any]:
+        runtime = runtime_settings(
+            app.state.settings, app.state.session_factory
+        )
+        return {
+            "primary_url": runtime.llm_url,
+            "fallback_url": runtime.llm_fallback_url,
+            "embedding_url": runtime.embedding_url,
+            "embedding_fallback_url": runtime.embedding_fallback_url,
+            "rerank_url": runtime.rerank_url,
+            "rerank_fallback_url": runtime.rerank_fallback_url,
+            "providers": llm_health_snapshot(),
         }
 
     @app.get("/api/llm/models")
@@ -5378,6 +5572,204 @@ def create_app(
         )
         return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
+    @app.get("/api/rag/opencode/summary")
+    def rag_opencode_summary() -> JSONResponse:
+        return JSONResponse(
+            opencode_summary(app.state.session_factory),
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/api/rag/opencode/queue")
+    def rag_opencode_queue(limit: int = Query(50, ge=1, le=100)) -> JSONResponse:
+        return JSONResponse(
+            list_opencode_queue(app.state.session_factory, limit=limit),
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/api/rag/opencode/batches")
+    def rag_opencode_batches(limit: int = Query(30, ge=1, le=100)) -> JSONResponse:
+        return JSONResponse(
+            list_opencode_batches(app.state.session_factory, limit=limit),
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/rag/opencode/batches", status_code=201)
+    def rag_opencode_batch_create(
+        request: RagOpencodeBatchCreateRequest,
+        http_request: Request,
+    ) -> JSONResponse:
+        try:
+            payload = create_opencode_batch(
+                app.state.session_factory,
+                runtime_settings(app.state.settings, app.state.session_factory),
+                feedback_ids=request.feedback_ids,
+                actor=_demo_actor(http_request),
+                title=request.title,
+                summary=request.summary,
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(
+            payload,
+            status_code=201,
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/api/rag/opencode/batches/{batch_id}")
+    def rag_opencode_batch_detail(batch_id: int) -> JSONResponse:
+        try:
+            payload = get_opencode_batch(app.state.session_factory, batch_id)
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.patch("/api/rag/opencode/batches/{batch_id}")
+    def rag_opencode_batch_update(
+        batch_id: int,
+        request: RagOpencodeBatchUpdateRequest,
+        http_request: Request,
+    ) -> JSONResponse:
+        try:
+            payload = update_opencode_batch(
+                app.state.session_factory,
+                batch_id,
+                request.model_dump(exclude_unset=True),
+                actor=_demo_actor(http_request),
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/rag/opencode/batches/{batch_id}/deliver")
+    def rag_opencode_batch_deliver(
+        batch_id: int, http_request: Request
+    ) -> JSONResponse:
+        try:
+            payload = deliver_opencode_batch(
+                app.state.session_factory,
+                runtime_settings(app.state.settings, app.state.session_factory),
+                batch_id,
+                actor=_demo_actor(http_request),
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/rag/opencode/batches/{batch_id}/rerun")
+    def rag_opencode_batch_rerun(
+        batch_id: int,
+        request: RagOpencodeRerunRequest,
+        http_request: Request,
+    ) -> JSONResponse:
+        try:
+            payload = rerun_opencode_batch(
+                app.state.session_factory,
+                runtime_settings(app.state.settings, app.state.session_factory),
+                batch_id,
+                actor=_demo_actor(http_request),
+                limit=request.limit,
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/rag/opencode/batches/{batch_id}/handoff")
+    def rag_opencode_batch_handoff(batch_id: int) -> Response:
+        try:
+            filename, content = handoff_archive(
+                app.state.session_factory, batch_id
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return Response(
+            content=content,
+            media_type="application/zip",
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"',
+                "Cache-Control": "no-store",
+            },
+        )
+
+    @app.patch(
+        "/api/rag/opencode/batches/{batch_id}/items/{item_id}"
+    )
+    def rag_opencode_batch_item_update(
+        batch_id: int,
+        item_id: int,
+        request: RagOpencodeItemUpdateRequest,
+        http_request: Request,
+    ) -> JSONResponse:
+        try:
+            payload = update_opencode_item(
+                app.state.session_factory,
+                batch_id,
+                item_id,
+                request.model_dump(exclude_unset=True),
+                actor=_demo_actor(http_request),
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.post(
+        "/api/rag/opencode/batches/{batch_id}/items/{item_id}/accept"
+    )
+    def rag_opencode_batch_item_accept(
+        batch_id: int,
+        item_id: int,
+        request: RagOpencodeReviewRequest,
+        http_request: Request,
+    ) -> JSONResponse:
+        try:
+            payload = accept_opencode_item(
+                app.state.session_factory,
+                batch_id,
+                item_id,
+                actor=_demo_actor(http_request),
+                review_comment=request.review_comment,
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.post(
+        "/api/rag/opencode/batches/{batch_id}/items/{item_id}/reject"
+    )
+    def rag_opencode_batch_item_reject(
+        batch_id: int,
+        item_id: int,
+        request: RagOpencodeReviewRequest,
+        http_request: Request,
+    ) -> JSONResponse:
+        try:
+            payload = reject_opencode_item(
+                app.state.session_factory,
+                batch_id,
+                item_id,
+                actor=_demo_actor(http_request),
+                review_comment=request.review_comment,
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/rag/opencode/batches/{batch_id}/accept")
+    def rag_opencode_batch_accept(
+        batch_id: int,
+        request: RagOpencodeReviewRequest,
+        http_request: Request,
+    ) -> JSONResponse:
+        try:
+            payload = accept_opencode_batch(
+                app.state.session_factory,
+                batch_id,
+                actor=_demo_actor(http_request),
+                review_comment=request.review_comment,
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
     @app.get("/api/rag/feedback")
     def rag_feedback_list(
         page: int = Query(1, ge=1),
@@ -5395,6 +5787,7 @@ def create_app(
         from_date: str = "",
         to_date: str = "",
         actionable: str = "",
+        disposition: str = "",
     ) -> JSONResponse:
         try:
             payload = list_feedback(
@@ -5413,6 +5806,7 @@ def create_app(
                     "from_date": from_date,
                     "to_date": to_date,
                     "actionable": actionable,
+                    "disposition": disposition,
                 },
                 page=page,
                 page_size=page_size,
@@ -5498,6 +5892,7 @@ def create_app(
                 sentiment=request.sentiment,
                 reasons=request.reasons,
                 comment=request.comment,
+                user_answer=request.user_answer,
                 feedback_scope=request.feedback_scope,
                 client_ip=str(
                     getattr(http_request.state, "client_ip", "")
@@ -5510,6 +5905,32 @@ def create_app(
         return JSONResponse(
             payload,
             status_code=201,
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/rag/question-bank-candidate")
+    def rag_question_bank_candidate(
+        request: RagQuestionCandidateRequest,
+        http_request: Request,
+    ) -> JSONResponse:
+        try:
+            payload = create_question_candidate_from_interaction(
+                app.state.session_factory,
+                app.state.settings,
+                request_id=request.request_id,
+                feedback_token=request.feedback_token,
+                actor=_demo_actor(http_request),
+                client_ip=str(
+                    getattr(http_request.state, "client_ip", "")
+                    or effective_client_ip(http_request)
+                ),
+                is_demo=_is_demo_visitor(http_request),
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(
+            payload,
+            status_code=200 if payload.get("reused") else 201,
             headers={"Cache-Control": "no-store"},
         )
 
@@ -6355,6 +6776,9 @@ def main() -> int:
             log_level="info",
             proxy_headers=True,
             forwarded_allow_ips=args.forwarded_allow_ips,
+            # SSE clients keep connections open; do not let SIGTERM hang
+            # forever or launchd cannot restart the KeepAlive service.
+            timeout_graceful_shutdown=5,
         )
     else:
         uvicorn.run(
@@ -6364,6 +6788,7 @@ def main() -> int:
             log_level="info",
             proxy_headers=True,
             forwarded_allow_ips=args.forwarded_allow_ips,
+            timeout_graceful_shutdown=5,
         )
     return 0
 

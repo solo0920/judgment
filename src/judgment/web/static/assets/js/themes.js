@@ -1,7 +1,15 @@
 const STORAGE_KEY = "judgment.theme";
-export const DEFAULT_THEME = "nvidia";
+export const DEFAULT_THEME = "claude";
 
 export const THEMES = [
+  {
+    id: "claude",
+    name: "Claude",
+    description: "暖白紙張 · 陶土橘 · 沉穩對比",
+    swatches: ["#d97757", "#141413", "#faf9f5"],
+    metaColor: "#faf9f5",
+    metaColorDark: "#1f1e1d",
+  },
   {
     id: "vercel",
     name: "Vercel",
@@ -97,7 +105,13 @@ export function applyTheme(id, { persist = true } = {}) {
   const theme = getTheme(id);
   document.documentElement.dataset.theme = theme.id;
   const meta = document.getElementById("theme-color-meta");
-  if (meta) meta.setAttribute("content", theme.metaColor);
+  if (meta) {
+    const dark = document.documentElement.dataset.appearance === "dark";
+    meta.setAttribute(
+      "content",
+      (dark && theme.metaColorDark) || theme.metaColor,
+    );
+  }
 
   document.querySelectorAll(".theme-option").forEach((option) => {
     const active = option.dataset.themeId === theme.id;

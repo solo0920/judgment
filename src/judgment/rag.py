@@ -49,6 +49,10 @@ from .legal_terms import (
     expand_semantic_query,
     phrases_for_terms,
 )
+from .llm_health import (
+    cached_llm_provider_alive,
+    mark_llm_provider,
+)
 from .llm_backends import (
     chat_content,
     chat_payload,
@@ -2404,6 +2408,37 @@ def _llm_request_payload(
     return payload, len(user_prompt)
 
 
+def _llm_primary_health_down(settings: Settings, provider) -> bool:
+    """Skip a primary whose recent background health probe failed.
+
+    Unknown (None) keeps the normal request path so tests and first requests
+    before the background probe still work.
+    """
+
+    if str(getattr(provider, "role", "")) != "primary":
+        return False
+    alive = cached_llm_provider_alive(
+        provider.base_url,
+        provider.api,
+        ttl_seconds=float(
+            getattr(settings, "llm_health_ttl_seconds", 15.0)
+        ),
+    )
+    return alive is False
+
+
+def _llm_request_timeout(
+    settings: Settings, timeout: Optional[float]
+) -> httpx.Timeout:
+    """Keep the long generation timeout but fail fast on a dead primary."""
+
+    connect = max(
+        0.5,
+        float(getattr(settings, "llm_connect_timeout_seconds", 5.0)),
+    )
+    return httpx.Timeout(timeout, connect=connect)
+
+
 def generate_answer_with_model(
     *,
     settings: Settings,
@@ -2449,6 +2484,11 @@ def generate_answer_with_model(
             api=provider.api,
         )
         url = chat_url(provider.base_url, provider.api)
+        if _llm_primary_health_down(settings, provider):
+            errors.append(
+                f"{provider.role} ({provider.base_url}): health check down"
+            )
+            continue
         if not _llm_breaker_allow(provider.base_url, provider.api):
             errors.append(
                 f"{provider.role} ({provider.base_url}): circuit open"
@@ -2504,9 +2544,10 @@ def generate_answer_with_model(
                             "strict": strict,
                         }
                     )
+                request_timeout = _llm_request_timeout(settings, timeout)
                 if not streaming:
                     response = httpx.post(
-                        url, json=request_payload, timeout=timeout
+                        url, json=request_payload, timeout=request_timeout
                     )
                     _raise_for_llm_status(response)
                     payload = response.json()
@@ -2561,6 +2602,7 @@ def generate_answer_with_model(
                             }
                         )
                     _llm_breaker_record(provider.base_url, provider.api, None)
+                    mark_llm_provider(provider.base_url, provider.api, alive=True)
                     return answer
 
                 chunks: List[str] = []
@@ -2575,7 +2617,7 @@ def generate_answer_with_model(
                 final_event: Dict[str, Any] = {}
                 finish_reason: Optional[str] = None
                 with httpx.stream(
-                    "POST", url, json=request_payload, timeout=timeout
+                    "POST", url, json=request_payload, timeout=request_timeout
                 ) as response:
                     _raise_for_llm_status(response, streaming=True)
                     for line in response.iter_lines():
@@ -2680,10 +2722,15 @@ def generate_answer_with_model(
                         }
                     )
                 _llm_breaker_record(provider.base_url, provider.api, None)
+                mark_llm_provider(provider.base_url, provider.api, alive=True)
                 return answer
         except Exception as exc:  # noqa: BLE001 - fallback is intentional
             last_error = exc
             _llm_breaker_record(provider.base_url, provider.api, exc)
+            if _should_try_fallback(exc):
+                mark_llm_provider(
+                    provider.base_url, provider.api, alive=False
+                )
             if tokens_emitted or not _should_try_fallback(exc):
                 raise
             errors.append(
@@ -2738,6 +2785,11 @@ async def generate_answer_with_model_async(
             api=provider.api,
         )
         url = chat_url(provider.base_url, provider.api)
+        if _llm_primary_health_down(settings, provider):
+            errors.append(
+                f"{provider.role} ({provider.base_url}): health check down"
+            )
+            continue
         if not _llm_breaker_allow(provider.base_url, provider.api):
             errors.append(
                 f"{provider.role} ({provider.base_url}): circuit open"
@@ -2778,7 +2830,8 @@ async def generate_answer_with_model_async(
                             "strict": strict,
                         }
                     )
-                async with httpx.AsyncClient(timeout=timeout) as client:
+                request_timeout = _llm_request_timeout(settings, timeout)
+                async with httpx.AsyncClient(timeout=request_timeout) as client:
                     async with client.stream(
                         "POST", url, json=request_payload
                     ) as response:
@@ -2908,10 +2961,15 @@ async def generate_answer_with_model_async(
                                 }
                             )
                         _llm_breaker_record(provider.base_url, provider.api, None)
+                        mark_llm_provider(provider.base_url, provider.api, alive=True)
                         return answer
         except Exception as exc:  # noqa: BLE001 - fallback is intentional
             last_error = exc
             _llm_breaker_record(provider.base_url, provider.api, exc)
+            if _should_try_fallback(exc):
+                mark_llm_provider(
+                    provider.base_url, provider.api, alive=False
+                )
             if tokens_emitted or not _should_try_fallback(exc):
                 raise
             errors.append(

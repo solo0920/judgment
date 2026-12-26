@@ -26,13 +26,17 @@ import {
   icon,
   notice,
   readLocalCache,
+  routeSubTab,
   safeUrl,
   setBusy,
+  setRouteSubTab,
   statusBadge,
   statusMeta,
   toast,
   writeLocalCache,
 } from "../utils.js";
+
+const DATA_TABS = ["law", "judgment", "schema"];
 
 const PAGE_SIZES = [10, 25, 50, 100];
 const MAX_LOCAL_ROWS = 500;
@@ -295,48 +299,7 @@ function renderDatabaseSelect(databases, selectedId) {
   </label>`;
 }
 
-function renderDataNav(selectedCategory, sidebarView) {
-  const items = [
-    {
-      id: "law",
-      label: "查詢法規命令",
-      hint: "Fuzzy 法規名稱、類別與命令",
-      icon: "file",
-    },
-    {
-      id: "judgment",
-      label: "查詢判決",
-      hint: "Fuzzy 法院、案號與案由",
-      icon: "layers",
-    },
-    {
-      id: "schema",
-      label: "資料庫 Schema",
-      hint: "資料表、欄位與預覽",
-      icon: "table",
-    },
-  ];
-  return `<nav class="data-nav" aria-label="資料查詢功能">
-    ${items
-      .map((item) => {
-        const active =
-          item.id === "schema"
-            ? sidebarView === "schema"
-            : sidebarView === "query" && selectedCategory === item.id;
-        return `<button class="data-nav-item${active ? " is-active" : ""}" type="button"
-          data-action="data-nav" data-tab="${item.id}" ${
-            active ? 'aria-current="page"' : ""
-          }>
-          <span class="data-nav-icon">${icon(item.icon, 15)}</span>
-          <span class="data-nav-copy">
-            <strong>${escapeHtml(item.label)}</strong>
-            <small>${escapeHtml(item.hint)}</small>
-          </span>
-        </button>`;
-      })
-      .join("")}
-  </nav>`;
-}
+
 
 function renderFuzzySearch(category, db, state) {
   if (db.id !== "postgres" && db.id !== "parquet") return "";
@@ -660,14 +623,14 @@ function renderTable(
   if (!columns.length) {
     return `<div class="report-table-head">
       <span class="report-section-title">資料列</span>
-      <span class="muted" style="font-size:10px">此資料來源沒有表格欄位</span>
+      <span class="muted" style="font-size:11px">此資料來源沒有表格欄位</span>
     </div>`;
   }
 
   if (!rows.length) {
     return `<div class="report-table-head">
         <span class="report-section-title">資料列</span>
-        <span class="muted" style="font-size:10px">0 rows</span>
+        <span class="muted" style="font-size:11px">0 rows</span>
       </div>
       ${emptyState({
         iconName: "filter",
@@ -678,7 +641,7 @@ function renderTable(
 
   return `<div class="report-table-head">
       <span class="report-section-title">資料列</span>
-      <span class="muted" style="font-size:10px">${formatNumber(
+      <span class="muted" style="font-size:11px">${formatNumber(
         rows.length,
       )} rows · 第 ${result.page} 頁${
         lawResult
@@ -847,14 +810,14 @@ export function renderReport(result) {
       <div class="report-section">
         <div class="report-section-head">
           <span class="report-section-title">結果分布</span>
-          <span class="muted" style="font-size:9.5px">${distribution.length} groups</span>
+          <span class="muted" style="font-size:10.5px">${distribution.length} groups</span>
         </div>
         ${renderDistribution(distribution)}
       </div>
       <div class="report-section">
         <div class="report-section-head">
           <span class="report-section-title">實際查詢語句</span>
-          <span class="muted" style="font-size:9.5px">${escapeHtml(
+          <span class="muted" style="font-size:10.5px">${escapeHtml(
             result.database === "indexeddb" ? "client-side" : "read-only",
           )}</span>
         </div>
@@ -1407,7 +1370,7 @@ function renderLawReport(detail, { database = "", lawPage = 1, historyOpen = fal
       <div class="report-section">
         <div class="report-section-head">
           <span class="report-section-title">法規資訊</span>
-          <span class="muted" style="font-size:9.5px">${escapeHtml(metadataSource)}</span>
+          <span class="muted" style="font-size:10.5px">${escapeHtml(metadataSource)}</span>
         </div>
         <div class="law-meta-grid">${metaItems.join("")}</div>
       </div>
@@ -1599,7 +1562,7 @@ function renderJudgmentReport(detail, { database = "postgres" } = {}) {
       <div class="report-section">
         <div class="report-section-head">
           <span class="report-section-title">判決資訊</span>
-          <span class="muted" style="font-size:9.5px">${escapeHtml(
+          <span class="muted" style="font-size:10.5px">${escapeHtml(
             detail.jid || "",
           )}</span>
         </div>
@@ -1829,7 +1792,8 @@ export async function render(root, ctx) {
   let states = {};
   let querySeq = 0;
   let savedPageSize = 25;
-  let sidebarView = "query";
+  let activeDataTab = routeSubTab("data", DATA_TABS, "");
+  let sidebarView = activeDataTab === "schema" ? "schema" : "query";
   let schemaSelection = null;
   let schemaPreview = null;
   let schemaSeq = 0;
@@ -1848,7 +1812,7 @@ export async function render(root, ctx) {
         <div class="eyebrow">DATA EXPLORER</div>
         <div class="data-title-line">
           <h1 class="page-title">資料庫查詢與報表</h1>
-          <p class="page-subtitle data-page-subtitle">左側選擇「查詢法規命令」、「查詢判決」或「資料庫 Schema」；查詢支援 fuzzy 多條件（AND），也可展開進階 metadata 篩選。</p>
+          <p class="page-subtitle data-page-subtitle">從主選單「資料庫」的次選單選擇「查詢法規命令」、「查詢判決」或「資料庫 Schema」；查詢支援 fuzzy 多條件（AND），也可展開進階 metadata 篩選。</p>
         </div>
       </div>
       <div class="page-actions">
@@ -1862,8 +1826,7 @@ export async function render(root, ctx) {
       ${judgmentStatsCardsMarkup(null, { loading: true })}
     </div>
     <div class="data-layout">
-      <aside class="card query-sidebar" id="query-sidebar" aria-label="資料查詢功能">
-        <div id="data-nav"></div>
+      <aside class="card query-sidebar" id="query-sidebar" aria-label="查詢條件">
         <div id="db-options-wrap">
           <div style="padding:16px">
             <div class="skeleton skeleton-line" style="width:86%"></div>
@@ -1887,7 +1850,6 @@ export async function render(root, ctx) {
   </section>`;
 
   const sidebar = root.querySelector("#query-sidebar");
-  const dataNav = root.querySelector("#data-nav");
   const dbOptionsWrap = root.querySelector("#db-options-wrap");
   const filterArea = root.querySelector("#filter-area");
   const schemaArea = root.querySelector("#schema-area");
@@ -2429,7 +2391,6 @@ export async function render(root, ctx) {
   const renderSelectedDatabase = (db, { resetReport = false } = {}) => {
     blurSchemaSearch();
     const state = stateFor(db);
-    dataNav.innerHTML = renderDataNav(selectedCategory, sidebarView);
     dbOptionsWrap.innerHTML = renderDatabaseSelect(getDatabases(), db.id);
     if (sidebarView === "schema") {
       filterArea.hidden = true;
@@ -2529,7 +2490,6 @@ export async function render(root, ctx) {
       databases[0];
     selectedId = preferred?.id || null;
     if (!preferred) {
-      dataNav.innerHTML = renderDataNav(selectedCategory, sidebarView);
       dbOptionsWrap.innerHTML = `<div class="sidebar-notice">${notice({
         tone: "warn",
         title: "沒有可用的資料來源",
@@ -2540,11 +2500,57 @@ export async function render(root, ctx) {
       return;
     }
     selectDatabase(preferred.id, { persist: false, resetReport });
+    setRouteSubTab(
+      "data",
+      sidebarView === "schema" ? "schema" : category.id,
+    );
     if (persist) {
       persistSetting("data.last_category", category.id);
       persistSetting(`data.last_database.${category.id}`, preferred.id);
     }
   };
+
+  const setDataTab = (tab) => {
+    const next = DATA_TABS.includes(tab) ? tab : "law";
+    activeDataTab = next;
+    setRouteSubTab("data", next);
+    if (!categories.length) return;
+    const db = getDatabase(selectedId);
+    if (next === "schema") {
+      if (sidebarView !== "schema") {
+        if (db) {
+          const state = stateFor(db);
+          const form = filterArea.querySelector("#data-filter-form");
+          if (form) state.values = readFieldValues(form, db, state);
+        }
+        sidebarView = "schema";
+        if (db) renderSelectedDatabase(db);
+      }
+      return;
+    }
+    if (sidebarView === "schema") sidebarView = "query";
+    if (selectedCategory !== next) {
+      selectCategory(next, { databaseId: selectedId, resetReport: false });
+    } else if (db) {
+      renderSelectedDatabase(db);
+    }
+    const nextDb = getDatabase(selectedId);
+    const nextState = nextDb ? stateFor(nextDb) : null;
+    if (
+      nextDb &&
+      nextState &&
+      !nextState.result &&
+      (nextDb.id === "postgres" || nextDb.id === "parquet")
+    ) {
+      runQuery(1);
+    }
+  };
+
+  const onSubnav = (event) => {
+    if (event.detail?.route !== "data") return;
+    setDataTab(event.detail.tab || "law");
+  };
+  window.addEventListener("judgment:subnav", onSubnav);
 
   const syncStateFromForm = (db) => {
     const state = stateFor(db);
@@ -2772,10 +2778,16 @@ export async function render(root, ctx) {
           if (!states[key]) states[key] = createState(db, savedPageSize);
         }
       }
+      const deepTab = DATA_TABS.includes(activeDataTab) ? activeDataTab : "";
+      const categoryId =
+        deepTab === "judgment"
+          ? "judgment"
+          : deepTab === "law"
+            ? "law"
+            : lastCategory;
       const category =
-        categories.find((item) => item.id === lastCategory) || categories[0];
+        categories.find((item) => item.id === categoryId) || categories[0];
       if (!category) {
-        dataNav.innerHTML = "";
         dbOptionsWrap.innerHTML = `<div class="sidebar-notice">${notice({
           tone: "danger",
           title: "沒有可用的分類",
@@ -2783,6 +2795,8 @@ export async function render(root, ctx) {
         })}</div>`;
         return;
       }
+      sidebarView = deepTab === "schema" ? "schema" : "query";
+      activeDataTab = deepTab === "schema" ? "schema" : category.id;
       const preferredDatabase =
         category.id === "judgment" ? lastJudgmentDatabase : lastLawDatabase;
       selectedCategory = category.id;
@@ -2809,7 +2823,6 @@ export async function render(root, ctx) {
       if (disposed) return;
       catalog = null;
       categories = [];
-      dataNav.innerHTML = "";
       if (judgmentStatsRoot) {
         judgmentStatsRoot.innerHTML = judgmentStatsCardsMarkup(null);
       }
@@ -2943,43 +2956,6 @@ export async function render(root, ctx) {
     }
     const target = event.target.closest("[data-action]");
     const action = target?.dataset.action;
-    if (action === "data-nav") {
-      const tab = target.dataset.tab;
-      const db = getDatabase(selectedId);
-      if (tab === "schema") {
-        if (sidebarView !== "schema") {
-          if (db) {
-            const state = stateFor(db);
-            const form = filterArea.querySelector("#data-filter-form");
-            if (form) state.values = readFieldValues(form, db, state);
-          }
-          sidebarView = "schema";
-          if (db) renderSelectedDatabase(db);
-        }
-        return;
-      }
-      const categoryId = tab === "judgment" ? "judgment" : "law";
-      if (sidebarView === "schema") sidebarView = "query";
-      if (selectedCategory !== categoryId) {
-        selectCategory(categoryId, {
-          databaseId: selectedId,
-          resetReport: false,
-        });
-      } else if (db) {
-        renderSelectedDatabase(db);
-      }
-      const nextDb = getDatabase(selectedId);
-      const nextState = nextDb ? stateFor(nextDb) : null;
-      if (
-        nextDb &&
-        nextState &&
-        !nextState.result &&
-        (nextDb.id === "postgres" || nextDb.id === "parquet")
-      ) {
-        runQuery(1);
-      }
-      return;
-    }
     if (action === "open-fuzzy") {
       openFuzzySearch(target.closest("[data-data-fuzzy]"), { focus: true });
       return;
@@ -3251,6 +3227,7 @@ export async function render(root, ctx) {
 
   return () => {
     disposed = true;
+    window.removeEventListener("judgment:subnav", onSubnav);
     if (fuzzySearchTimer) window.clearTimeout(fuzzySearchTimer);
     for (const timer of schemaSuggestTimers.values()) window.clearTimeout(timer);
     schemaSuggestTimers.clear();

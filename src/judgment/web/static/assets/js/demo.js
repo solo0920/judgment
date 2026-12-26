@@ -1,5 +1,5 @@
 import { api } from "./api.js";
-import { escapeHtml, icon } from "./utils.js";
+import { TOOLTIP_DELAY_MS, escapeHtml, icon } from "./utils.js";
 
 const FEATURES = ["rag", "data", "quality", "performance", "processing", "status"];
 const FEATURE_LABELS = {
@@ -136,7 +136,7 @@ export function applyDemoShell() {
   document.body.classList.toggle("is-demo-closed", visitor && !active);
   document.body.classList.toggle("is-admin", context.admin);
 
-  document.querySelectorAll("[data-route]").forEach((link) => {
+  document.querySelectorAll(".nav-link[data-route]").forEach((link) => {
     const route = link.dataset.route || "";
     if (!visitor) {
       link.hidden = false;
@@ -147,6 +147,10 @@ export function applyDemoShell() {
       return;
     }
     link.hidden = !context.enabled || !demoFeature(route);
+  });
+  document.querySelectorAll("[data-nav-group]").forEach((group) => {
+    const link = group.querySelector(".nav-link[data-route]");
+    if (link) group.hidden = Boolean(link.hidden);
   });
 
   const banner = document.getElementById("demo-banner");
@@ -279,7 +283,7 @@ function activateDemoLockTooltip(target, x, y) {
   demoLockTooltipTimer = window.setTimeout(() => {
     demoLockTooltipTimer = 0;
     if (demoLockTooltipTarget === target) showDemoLockTooltip(target);
-  }, 200);
+  }, TOOLTIP_DELAY_MS);
 }
 
 export function initDemoLockTooltips() {

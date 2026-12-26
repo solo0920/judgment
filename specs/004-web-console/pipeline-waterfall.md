@@ -93,7 +93,7 @@
 ### 4.1 Axis
 
 - MUST 顯示左側 `0 ms` 與右側人類可讀的總耗時（例如 `5.7 s`、`14h 15m 48s`）。
-- MUST 使用等寬字體，字級約 `8.5px`，顏色使用淡色文字 token。
+- MUST 使用等寬字體，字級約 `10px`，顏色使用淡色文字 token。
 - Track 的垂直格線 MUST 以 25% 間隔呈現，供視覺對齊；不要求顯示中間刻度文字。
 
 ### 4.2 圖例
@@ -310,11 +310,11 @@ hollowWidth = slotWidth - fillWidth
 | 未完成外框 | `1px solid var(--bar-color, var(--stage-color))` |
 | 未完成背景 | `color-mix(in srgb, var(--bar-color, var(--stage-color)) 25%, transparent)` |
 | 階段色塊 | `8×8px`，圓角 `2px` |
-| 階段名稱 | `10.5px`，粗體 |
-| 階段說明 | `8.5px`，淡色 |
-| 主機／模型行 | `8.5px`，等寬字體，accent 色 |
-| Metadata | `9px`，等寬字體 |
-| Axis | `8.5px`，等寬字體 |
+| 階段名稱 | `11.6px`，粗體 |
+| 階段說明 | `10px`，淡色 |
+| 主機／模型行 | `10px`，等寬字體，accent 色 |
+| Metadata | `10px`，等寬字體 |
+| Axis | `10px`，等寬字體 |
 | Details | `auto-fit, minmax(170px, 1fr)`，間距 `5px 16px` |
 | 明細 label | 淡色；value 使用粗體或等寬字體 |
 

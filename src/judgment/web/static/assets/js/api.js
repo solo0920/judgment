@@ -642,6 +642,31 @@ export const api = {
     });
   },
 
+  adminSiteVersion() {
+    return request("/api/admin/site", {
+      timeout: 15000,
+      trackClient: false,
+    });
+  },
+
+  checkSiteVersion() {
+    return request("/api/admin/site/check", {
+      method: "POST",
+      body: JSON.stringify({}),
+      timeout: 30000,
+      trackClient: false,
+    });
+  },
+
+  deploySiteVersion() {
+    return request("/api/admin/site/deploy", {
+      method: "POST",
+      body: JSON.stringify({}),
+      timeout: 30000,
+      trackClient: false,
+    });
+  },
+
   demoAudit(limit = 20) {
     const params = new URLSearchParams({ limit: String(limit) });
     return request(`/api/admin/demo/audit?${params.toString()}`, {
@@ -1372,11 +1397,171 @@ export const api = {
     });
   },
 
+  ragQuestionCandidateCreate(payload) {
+    return request("/api/rag/question-bank-candidate", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeout: 30000,
+      trackClient: false,
+    });
+  },
+
   ragFeedbackStats() {
     return request("/api/rag/feedback/stats", {
       timeout: 30000,
       trackClient: false,
     });
+  },
+
+  ragOpencodeSummary() {
+    return request("/api/rag/opencode/summary", {
+      timeout: 30000,
+      trackClient: false,
+    });
+  },
+
+  ragOpencodeQueue(params = {}) {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value === undefined || value === null || value === "") continue;
+      query.set(key, String(value));
+    }
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    return request(`/api/rag/opencode/queue${suffix}`, {
+      timeout: 45000,
+      trackClient: false,
+    });
+  },
+
+  ragOpencodeBatches(params = {}) {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value === undefined || value === null || value === "") continue;
+      query.set(key, String(value));
+    }
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    return request(`/api/rag/opencode/batches${suffix}`, {
+      timeout: 45000,
+      trackClient: false,
+    });
+  },
+
+  ragOpencodeBatchCreate(payload) {
+    return request("/api/rag/opencode/batches", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeout: 60000,
+      trackClient: false,
+    });
+  },
+
+  ragOpencodeBatchDetail(batchId) {
+    return request(
+      `/api/rag/opencode/batches/${encodeURIComponent(batchId)}`,
+      { timeout: 60000, trackClient: false },
+    );
+  },
+
+  ragOpencodeBatchUpdate(batchId, payload) {
+    return request(
+      `/api/rag/opencode/batches/${encodeURIComponent(batchId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+        timeout: 30000,
+        trackClient: false,
+      },
+    );
+  },
+
+  ragOpencodeBatchDeliver(batchId) {
+    return request(
+      `/api/rag/opencode/batches/${encodeURIComponent(batchId)}/deliver`,
+      {
+        method: "POST",
+        body: JSON.stringify({}),
+        timeout: 45000,
+        trackClient: false,
+      },
+    );
+  },
+
+  ragOpencodeBatchRerun(batchId, limit = 5) {
+    return request(
+      `/api/rag/opencode/batches/${encodeURIComponent(batchId)}/rerun`,
+      {
+        method: "POST",
+        body: JSON.stringify({ limit }),
+        timeout: 0,
+        trackClient: false,
+      },
+    );
+  },
+
+  ragOpencodeItemUpdate(batchId, itemId, payload) {
+    return request(
+      `/api/rag/opencode/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+        timeout: 30000,
+        trackClient: false,
+      },
+    );
+  },
+
+  ragOpencodeItemAccept(batchId, itemId, payload = {}) {
+    return request(
+      `/api/rag/opencode/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}/accept`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+        timeout: 30000,
+        trackClient: false,
+      },
+    );
+  },
+
+  ragOpencodeItemReject(batchId, itemId, payload = {}) {
+    return request(
+      `/api/rag/opencode/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}/reject`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+        timeout: 30000,
+        trackClient: false,
+      },
+    );
+  },
+
+  ragOpencodeBatchAccept(batchId, payload = {}) {
+    return request(
+      `/api/rag/opencode/batches/${encodeURIComponent(batchId)}/accept`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+        timeout: 60000,
+        trackClient: false,
+      },
+    );
+  },
+
+  async ragOpencodeHandoffDownload(batchId) {
+    const token = adminTokenForRequest();
+    const response = await fetch(
+      apiUrl(
+        `/api/rag/opencode/batches/${encodeURIComponent(batchId)}/handoff`,
+      ),
+      {
+        credentials: "include",
+        cache: "no-store",
+        headers: token ? { "X-Judgment-Admin-Token": token } : {},
+      },
+    );
+    if (!response.ok) {
+      throw new Error(`下載 handoff 失敗（HTTP ${response.status}）`);
+    }
+    return response.blob();
   },
 
   ragFeedbackList(params = {}) {

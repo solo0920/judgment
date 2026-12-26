@@ -34,6 +34,7 @@ from judgment.rag import (
     _raise_for_llm_status,
     _judgment_list_answer,
     _llm_request_payload,
+    _llm_request_timeout,
     _map_letter_markers,
     _CitationMarkerMapper,
     _citation_audit,
@@ -444,6 +445,12 @@ def test_law_overview_question_detection() -> None:
     assert not _law_name_matches_text("中華民國刑法", "陸海空軍刑法")
 
 
+def test_llm_request_timeout_keeps_short_connect_timeout() -> None:
+    timeout = _llm_request_timeout(_settings(), 180.0)
+    assert timeout.connect == 5.0
+    assert timeout.read == 180.0
+
+
 def test_financial_query_scope_uses_99_law_list() -> None:
     law_list = Path("documents/金融法規.md")
     assert is_financial_query(
@@ -462,6 +469,25 @@ def test_financial_query_scope_uses_99_law_list() -> None:
         law_list,
     )
     assert not is_financial_query("離婚後的扶養費怎麼算？", [], law_list)
+
+
+def test_non_whitelist_law_is_out_of_scope_even_with_financial_keyword() -> None:
+    law_list = Path("documents/金融法規.md")
+
+    # 公教人員保險法 contains 保險 but is not in the 99-law whitelist.
+    assert not is_financial_query(
+        "公教人員保險法的給付項目有哪些？",
+        [{"law_name": "公教人員保險法"}],
+        law_list,
+    )
+    assert not is_financial_query(
+        "民法總則施行法的適用範圍是什麼？",
+        [{"law_name": "民法總則施行法"}],
+        law_list,
+    )
+    # Generic financial wording with no explicit non-whitelist law remains
+    # eligible for the keyword path.
+    assert is_financial_query("保險理賠怎麼申請？", [], law_list)
 
 
 def test_financial_law_whitelist_question_is_answered_without_llm() -> None:
@@ -3758,6 +3784,46 @@ def test_generate_answer_falls_back_to_ollama_before_any_token(
     ]
     assert calls[0][1]["max_tokens"] == 384
     assert calls[1][1]["options"]["num_predict"] == 384
+
+
+def test_generate_answer_skips_primary_when_health_cache_is_down(
+    monkeypatch,
+) -> None:
+    from judgment.llm_health import mark_llm_provider
+
+    calls = []
+
+    class OllamaResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"message": {"content": "Ollama 回答 [1]"}}
+
+    def fake_post(url, **kwargs):
+        calls.append(url)
+        return OllamaResponse()
+
+    mark_llm_provider(
+        "http://x570:11436", "openai", alive=False, source="test"
+    )
+    monkeypatch.setattr("judgment.rag.httpx.post", fake_post)
+    answer = generate_answer_with_model(
+        settings=_settings(
+            llm_url="http://x570:11436",
+            llm_api="openai",
+            llm_model="gemma3:4b",
+            llm_fallback_url="http://127.0.0.1:11434",
+            llm_fallback_model="gemma3:4b",
+            llm_fallback_api="ollama",
+        ),
+        model="gemma3:4b",
+        question="測試問題",
+        contexts=_rag_context(),
+        timeout=10,
+    )
+    assert answer == "Ollama 回答 [1]"
+    assert calls == ["http://127.0.0.1:11434/api/chat"]
 
 
 def test_is_judgment_list_question_detects_judgment_queries() -> None:

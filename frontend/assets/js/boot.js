@@ -2,6 +2,7 @@
   try {
     var theme = localStorage.getItem("judgment.theme");
     var allowed = [
+      "claude",
       "vercel",
       "apple",
       "meta",
@@ -18,7 +19,7 @@
     }
     var appearance = localStorage.getItem("judgment.appearance");
     if (["light", "dark", "system"].indexOf(appearance) === -1) {
-      appearance = "light";
+      appearance = "system";
     }
     var resolvedAppearance =
       appearance === "system"
