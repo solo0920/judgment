@@ -1,0 +1,288 @@
+{
+  "ontology": "judgment-citation-graph",
+  "version": "1.0.0",
+  "status": "draft",
+  "created": "2026-12-27",
+  "scope": "Citation graph and ontology search for Judgment; first implementation covers an audit sample and a 證券交易法 demo subset, not the full historical corpus.",
+  "semantics": {
+    "source_of_truth": "PostgreSQL",
+    "neo4j_role": "One-way, rebuildable derived projection of current PostgreSQL law/article/judgment data; Neo4j is not authoritative.",
+    "cites_meaning": "A judgment cites an article. CITES does not mean violation, application, liability, or outcome.",
+    "layers": {
+      "ontology": "Concept classes, properties, relations, semantic constraints, and source mappings defined by this contract.",
+      "graph_projection": "Instances materialized in Neo4j from this ontology.",
+      "graph_api": "Read-only API returning related judgments, co-cited articles, and provenance.",
+      "ontology_search": "Website page under 知識圖譜 › 條文關聯搜尋 for searching laws, articles, judgments, and relations."
+    },
+    "non_goals": [
+      "No 4,714,967-judgment full graph import in the first implementation.",
+      "No historical article-version graph in v1.",
+      "No general-purpose enterprise ontology.",
+      "No inference of violation or outcome from citation edges.",
+      "No mutation of PostgreSQL source data by graph import or Graph API."
+    ]
+  },
+  "classes": [
+    {
+      "name": "Law",
+      "labels": ["Law"],
+      "description": "A current law or order document from PostgreSQL.",
+      "unique_key": ["source_type", "law_key"],
+      "merge_key": "law_uid",
+      "merge_key_rule": "Deterministic stable identifier derived from source_type and law_key; logical uniqueness remains (source_type, law_key).",
+      "source": {
+        "table": "law_documents",
+        "filter": ["is_current = true"],
+        "sql_constraint_confirmed": "uq_law_document_source_key (source_type, law_key)"
+      },
+      "properties": {
+        "law_uid": {"type": "string", "required": true},
+        "source_type": {"type": "string", "required": true, "enum": ["law", "order"]},
+        "law_key": {"type": "string", "required": true},
+        "law_name": {"type": "string", "required": true},
+        "law_level": {"type": "string", "required": false},
+        "law_category": {"type": "string", "required": false},
+        "content_hash": {"type": "string", "required": true},
+        "import_run_id": {"type": "string", "required": true},
+        "imported_at": {"type": "datetime", "required": true}
+      },
+      "read_only_audit_2026_12_27": {
+        "current_law_documents": 11809,
+        "law": 1351,
+        "order": 10458,
+        "duplicate_raw_law_name_groups": 0,
+        "duplicate_normalized_law_name_groups": 0
+      }
+    },
+    {
+      "name": "Article",
+      "labels": ["Article"],
+      "description": "A current formal article belonging to a Law, excluding chapter/heading rows.",
+      "unique_key": ["source_type", "law_key", "article_match_key"],
+      "merge_key": "article_uid",
+      "merge_key_rule": "Deterministic stable identifier derived from source_type, law_key, and article_match_key; logical uniqueness remains (source_type, law_key, article_match_key).",
+      "article_match_key_rule": "Use judgment_citations.article_match_key(article_no): NFKC, trim whitespace, remove internal whitespace, and normalize 第X條之Y to 第X-Y條.",
+      "source": {
+        "tables": ["law_article_versions", "law_documents", "law_dataset_versions"],
+        "join": "law_article_versions.law_id = law_documents.id AND law_article_versions.law_version_id = law_dataset_versions.id",
+        "filter": [
+          "law_documents.is_current = true",
+          "law_dataset_versions.is_current = true",
+          "law_article_versions.article_type = 'A'",
+          "trim(law_article_versions.article_no) <> ''"
+        ],
+        "excluded_rows": "article_type = 'C' with empty article_no are chapter/heading rows and MUST NOT become Article nodes."
+      },
+      "read_only_audit_2026_12_27": {
+        "current_article_rows_total": 236995,
+        "formal_article_rows": 222152,
+        "excluded_chapter_heading_rows": 14843,
+        "unique_source_law_key_article_key": 236995,
+        "duplicate_groups_source_law_key_article_key": 0,
+        "unique_source_law_key_article_match_key_formal_only": 222152,
+        "duplicate_groups_formal_only": 0,
+        "duplicate_groups_including_headings": 1854,
+        "duplicate_cause": "All duplicate groups came from empty article_no on article_type='C' chapter/heading rows; formal A rows with non-empty article_no are unique after normalization."
+      },
+      "properties": {
+        "article_uid": {"type": "string", "required": true},
+        "source_type": {"type": "string", "required": true, "enum": ["law", "order"]},
+        "law_key": {"type": "string", "required": true},
+        "article_match_key": {"type": "string", "required": true},
+        "article_key": {"type": "string", "required": true},
+        "article_no": {"type": "string", "required": true},
+        "article_type": {"type": "string", "required": true, "const": "A"},
+        "article_index": {"type": "integer", "required": false},
+        "content_hash": {"type": "string", "required": false},
+        "law_version_id": {"type": "integer", "required": true},
+        "effective_date": {"type": "string", "required": false},
+        "import_run_id": {"type": "string", "required": true},
+        "imported_at": {"type": "datetime", "required": true}
+      }
+    },
+    {
+      "name": "Judgment",
+      "labels": ["Judgment"],
+      "description": "A current judgment document with metadata and provenance.",
+      "unique_key": ["jid"],
+      "merge_key": "jid",
+      "source": {
+        "table": "judgment_documents",
+        "filter": ["is_current = true"],
+        "sql_constraint_confirmed": "judgment_documents.jid unique"
+      },
+      "properties": {
+        "jid": {"type": "string", "required": true},
+        "issue_month": {"type": "string", "required": false},
+        "jdate": {"type": "string", "required": false},
+        "court_normalized": {"type": "string", "required": false},
+        "content_hash": {"type": "string", "required": false},
+        "citation_count": {"type": "integer", "required": false},
+        "import_run_id": {"type": "string", "required": true},
+        "imported_at": {"type": "datetime", "required": true}
+      }
+    }
+  ],
+  "relationships": [
+    {
+      "type": "PART_OF",
+      "from": "Article",
+      "to": "Law",
+      "direction": "Article -> Law",
+      "unique_key": ["article_uid", "law_uid"],
+      "cardinality": "many_to_one",
+      "required": true,
+      "source": "Each imported Article belongs to exactly one Law identified by (source_type, law_key).",
+      "properties": {
+        "import_run_id": {"type": "string", "required": true},
+        "imported_at": {"type": "datetime", "required": true}
+      }
+    },
+    {
+      "type": "CITES",
+      "from": "Judgment",
+      "to": "Article",
+      "direction": "Judgment -> Article",
+      "unique_key": ["jid", "article_uid"],
+      "cardinality": "many_to_many",
+      "required": true,
+      "source": {
+        "table": "judgment_documents",
+        "field": "citations",
+        "item_shape": {
+          "law_name": "string",
+          "article_no": "string",
+          "text": "string"
+        }
+      },
+      "deduplication": "Multiple raw citation items in one judgment resolving to the same Article produce one CITES relationship. Keep unique raw citation texts and aggregate citation_count.",
+      "semantic_warning": "CITES means citation only, not violation or legal conclusion.",
+      "properties": {
+        "citation_texts": {"type": "string[]", "required": true},
+        "citation_count": {"type": "integer", "required": true},
+        "import_run_id": {"type": "string", "required": true},
+        "imported_at": {"type": "datetime", "required": true}
+      }
+    }
+  ],
+  "resolution": {
+    "law_match": {
+      "input": "citations[].law_name",
+      "normalization": "Unicode NFKC, trim, collapse or remove whitespace; preserve display value separately.",
+      "candidate_source": "law_documents where is_current = true",
+      "rules": [
+        "If exactly one current Law matches normalized law_name, resolve to that Law.",
+        "If zero matches, emit unresolved reason law_not_found.",
+        "If more than one matches, emit unresolved reason law_ambiguous and do not guess."
+      ],
+      "observed_current_uniqueness": "11,809 current Law documents had 0 duplicate raw or normalized law_name groups on 2026-12-27; ambiguity handling remains required."
+    },
+    "article_match": {
+      "input": "citations[].article_no",
+      "normalization": "article_match_key(article_no) from src/judgment/judgment_citations.py",
+      "candidate_source": "current formal Article rows after filtering article_type='A' and non-empty article_no",
+      "rules": [
+        "Match resolved Law + normalized article_match_key to one Article.",
+        "If zero matches, emit unresolved reason article_not_found.",
+        "If source citation points to a chapter heading or empty article_no, emit unresolved reason non_article_heading.",
+        "If more than one match appears, abort that item and emit unresolved reason article_ambiguous."
+      ]
+    },
+    "unresolved_reasons": [
+      {"code": "malformed_citation", "meaning": "Citation is not an object with non-empty law_name and article_no."},
+      {"code": "law_not_found", "meaning": "No current Law matches normalized law_name."},
+      {"code": "law_ambiguous", "meaning": "More than one current Law matches normalized law_name."},
+      {"code": "article_not_found", "meaning": "No current formal Article matches resolved Law and normalized article_match_key."},
+      {"code": "non_article_heading", "meaning": "Raw article_no is empty or source row is a non-article heading."},
+      {"code": "article_ambiguous", "meaning": "More than one Article matches the normalized key."},
+      {"code": "judgment_not_current", "meaning": "Judgment row is not is_current=true at import time."},
+      {"code": "source_missing", "meaning": "Required source document/article/law is missing."}
+    ],
+    "unresolved_report": {
+      "required": true,
+      "location": ".run/citation-graph/<run_id>/",
+      "formats": ["jsonl", "csv", "markdown-summary"],
+      "required_fields": [
+        "run_id",
+        "profile",
+        "jid",
+        "raw_law_name",
+        "raw_article_no",
+        "reason",
+        "candidate_law_keys",
+        "source_content_hash"
+      ],
+      "acceptance": "Every citation item must either create/merge a CITES edge or appear in unresolved report with a reason; never silently drop."
+    }
+  },
+  "projection_profiles": {
+    "quality_sample_v1": {
+      "purpose": "Quality, integrity, precision, recall, and incremental-sync validation; not the sole website showcase graph.",
+      "size": 1000,
+      "selection": "Deterministic stratified sample with recorded seed and manifest; never first-N rows.",
+      "required_strata": [
+        {
+          "name": "with_citations",
+          "count": 350,
+          "rule": "Current judgments with citation_count > 0; random within eligible population."
+        },
+        {
+          "name": "multi_law_or_multi_article",
+          "count": 200,
+          "rule": "Current judgments with >= 2 matched laws or >= 3 citation items."
+        },
+        {
+          "name": "high_frequency_article_citing",
+          "count": 150,
+          "rule": "Current judgments citing articles whose citation frequency is high; exact threshold recorded in manifest query."
+        },
+        {
+          "name": "no_citations_or_incomplete",
+          "count": 150,
+          "rule": "Current judgments with citation_count = 0 or incomplete citation/matched-law metadata."
+        },
+        {
+          "name": "securities_law_cross_check",
+          "count": 150,
+          "rule": "Current judgments in the 證券交易法 subset; included for cross-check only, not the display subset."
+        }
+      ],
+      "manifest_requirements": [
+        "seed",
+        "profile_version",
+        "strata queries",
+        "selected jids per stratum",
+        "actual counts and backfill rule when a stratum is smaller than requested",
+        "postgresql snapshot timestamp"
+      ]
+    },
+    "demo_securities_v1": {
+      "purpose": "Website Graph API / 條文關聯搜尋 demonstration and fixed-question evaluation.",
+      "scope": "Current judgments matched to 證券交易法 with resolvable 證券交易法 Articles.",
+      "selection": "Deterministic PostgreSQL query generating a separate manifest; independent from quality_sample_v1.",
+      "size": "Recorded from the actual query count in the import manifest; not hard-coded in advance.",
+      "queries_read_only": [
+        "Graph website queries must read only this profile's projection.",
+        "Quality sample and display subset must use separate import runs/manifests and never be treated as interchangeable."
+      ]
+    }
+  },
+  "integrity_checks": [
+    "PostgreSQL vs Neo4j node counts per label within active scope.",
+    "PostgreSQL vs Neo4j relationship counts for PART_OF and CITES within active scope.",
+    "No Article node without exactly one PART_OF relationship to a Law.",
+    "No duplicate (jid, article_uid) CITES relationship.",
+    "No duplicate (article_uid, law_uid) PART_OF relationship.",
+    "No stale Judgment/Article/CITES relationship after source content_hash change, removal, or is_current=false on test DB.",
+    "Every returned graph result can be traced to a PostgreSQL source row and import run."
+  ],
+  "constraints": [
+    "Article unique key MUST be validated by SQL on the target PostgreSQL snapshot before import and rechecked in tests.",
+    "Only formal articles (article_type='A', non-empty article_no, non-empty article_match_key) may become Article nodes.",
+    "Law, Article, Judgment, PART_OF, CITES are the only v1 graph labels/relationships.",
+    "CITES is citation semantics only and MUST NOT be labeled as violation.",
+    "Neo4j is derived and rebuildable; PostgreSQL source data is never modified by import or API.",
+    "Incremental deletion/update tests MUST run only on a dedicated test PostgreSQL/Neo4j fixture, never the primary database.",
+    "P0 Agent implementation and P0 runtime alignment are outside 015; before approving 016, confirm Ollama vs llama-server production runtime and rerun P0 if they differ."
+  ]
+}
