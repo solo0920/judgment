@@ -780,33 +780,8 @@ export async function render(root) {
 
   const acceptanceItemCardMarkup = (item) => {
     const selected = item.id === state.acceptance.selectedItemId;
-    const updatedAt = item.updated_at
-      ? formatDateTime(item.updated_at)
-      : "—";
-    const noteId = `speckit-note-${item.id}`;
-    return `<article class="speckit-acceptance-entry${selected ? " is-selected" : ""}" data-speckit-item="${escapeHtml(item.id)}">
-      <div class="speckit-acceptance-entry-head">
-        <div class="speckit-acceptance-entry-title">
-          <div class="speckit-section-label">驗收項目 · ${escapeHtml(item.kind === "scenario" ? "Acceptance Scenario" : "驗收清單")}</div>
-          <h3>${escapeHtml(item.code || item.label)}</h3>
-          <p class="speckit-acceptance-entry-section">${escapeHtml(item.section || "—")}</p>
-        </div>
-        <div class="speckit-acceptance-entry-status">
-          ${statusBadge(item.status)}
-          <span class="speckit-meta-text">${updatedAt}${item.updated_by ? ` · ${escapeHtml(item.updated_by)}` : ""}</span>
-        </div>
-      </div>
+    return `<article class="speckit-acceptance-entry${selected ? " is-selected" : ""}" data-speckit-item="${escapeHtml(item.id)}" aria-label="${escapeHtml(item.code || item.label || "驗收項目")}">
       <div class="speckit-acceptance-text">${renderMarkdown(item.text || "")}</div>
-      <div class="field speckit-note-field">
-        <label for="${escapeHtml(noteId)}">驗收備註</label>
-        <textarea
-          id="${escapeHtml(noteId)}"
-          data-speckit-note
-          rows="3"
-          maxlength="4000"
-          placeholder="記錄驗收方式、結果或待修正事項"
-        >${escapeHtml(item.note || "")}</textarea>
-      </div>
       <div class="speckit-acceptance-actions">
         <button
           class="btn btn-primary btn-sm speckit-status-action${item.status === "pass" ? " is-current" : ""}"
@@ -834,14 +809,6 @@ export async function render(root) {
           aria-pressed="${item.status === "pending" ? "true" : "false"}"
         >
           ${icon("history", 14)}<span>重設待驗收</span>
-        </button>
-        <button
-          class="btn btn-secondary btn-sm"
-          type="button"
-          data-speckit-save-note
-          data-speckit-item-id="${escapeHtml(item.id)}"
-        >
-          ${icon("edit", 14)}<span>儲存備註</span>
         </button>
       </div>
     </article>`;
@@ -962,15 +929,11 @@ export async function render(root) {
     }
   };
 
-  const updateAcceptanceItem = async (itemId, status, button, { saveOnly = false } = {}) => {
+  const updateAcceptanceItem = async (itemId, status, button) => {
     const acceptance = state.acceptance;
     const item = acceptance.payload?.items?.find((entry) => entry.id === itemId);
     if (!item || acceptance.savingId) return;
-    const card = mainEl("acceptance")?.querySelector(
-      `[data-speckit-item="${item.id}"]`,
-    );
-    const noteValue = card?.querySelector("[data-speckit-note]")?.value;
-    const note = noteValue === undefined ? item.note || "" : String(noteValue);
+    const note = item.note || "";
     acceptance.savingId = item.id;
     setBusy(button, true, "儲存中…");
     try {
@@ -995,8 +958,6 @@ export async function render(root) {
       updateTabCounts();
       if (!result?.changed) {
         toast("沒有需要儲存的變更。", "info");
-      } else if (saveOnly) {
-        toast("已儲存驗收備註。", "ok");
       } else if (status === "pass") {
         toast("已標記為通過。", "ok");
       } else if (status === "fail") {
@@ -1340,19 +1301,6 @@ export async function render(root) {
         statusButton.dataset.speckitStatus || "pending",
         statusButton,
       );
-      return;
-    }
-    const saveNote = target.closest("[data-speckit-save-note]");
-    if (saveNote) {
-      const itemId = saveNote.dataset.speckitItemId || "";
-      const item = state.acceptance.payload?.items?.find(
-        (entry) => entry.id === itemId,
-      );
-      if (item) {
-        void updateAcceptanceItem(itemId, item.status || "pending", saveNote, {
-          saveOnly: true,
-        });
-      }
       return;
     }
     const recordButton = target.closest("[data-speckit-record]");

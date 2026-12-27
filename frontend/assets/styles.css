@@ -25268,7 +25268,7 @@ body.rag-sidebar-active .rag-page.has-conversation #rag-mode-notice {
 .speckit-acceptance-entry {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
   padding: 14px;
   border: 1px solid var(--line);
