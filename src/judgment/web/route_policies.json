@@ -177,6 +177,7 @@
     "POST /api/rag/question-bank-candidate": "DEMO_ACTION",
     "POST /api/rag/share": "DEMO_QUERY",
     "POST /api/rerank/test": "ADMIN_ONLY",
+    "POST /api/speckit/acceptance/bulk": "ADMIN_WRITE",
     "POST /api/speckit/acceptance/items/{item_id}": "ADMIN_WRITE",
     "POST /api/test-mode": "ADMIN_ONLY",
     "POST /api/updates/check": "ADMIN_WRITE",

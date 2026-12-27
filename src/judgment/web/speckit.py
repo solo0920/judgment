@@ -705,6 +705,93 @@ def update_acceptance_item(
     }
 
 
+def update_acceptance_document(
+    document: str,
+    *,
+    status: str = "pass",
+    actor: str = "",
+    root: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Set every acceptance item belonging to one document to ``status``."""
+
+    if status not in VALID_STATUSES:
+        raise SpeckitError("無效的驗收狀態。", status_code=422)
+    raw_path = str(document or "").strip()
+    if not raw_path or "\\" in raw_path or "\x00" in raw_path:
+        raise SpeckitError("無效的文件路徑。", status_code=400)
+    pure = PurePosixPath(raw_path)
+    if (
+        pure.is_absolute()
+        or any(part in {"", ".", ".."} for part in pure.parts)
+        or not pure.parts
+        or pure.parts[0] not in ACCEPTANCE_ROOTS
+        or pure.suffix.lower() != DOCUMENT_SUFFIX
+    ):
+        raise SpeckitError("無效的文件路徑。", status_code=400)
+    document_path = pure.as_posix()
+    base = project_root(root)
+    derived = _extract_all_acceptance(base)
+    targets = [item for item in derived if item["document"] == document_path]
+    if not targets:
+        raise SpeckitError("找不到指定文件的驗收項目。", status_code=404)
+    actor_label = str(actor or "").strip() or "admin"
+    state_path = _state_path(base)
+    now = _now_iso()
+    with _LOCK:
+        state = _load_state(state_path)
+        changed_records: List[Dict[str, Any]] = []
+        for target in targets:
+            item_id = target["id"]
+            stored = state["items"].get(item_id)
+            if not isinstance(stored, dict):
+                stored = {}
+            previous_status = str(stored.get("status") or "pending")
+            if previous_status not in VALID_STATUSES:
+                previous_status = "pending"
+            if previous_status == status:
+                continue
+            note = str(stored.get("note") or "")
+            state["items"][item_id] = {
+                "status": status,
+                "note": note,
+                "updated_at": now,
+                "updated_by": actor_label,
+            }
+            changed_records.append(
+                {
+                    "id": uuid.uuid4().hex,
+                    "item_id": item_id,
+                    "status": status,
+                    "previous_status": previous_status,
+                    "note": note,
+                    "actor": actor_label,
+                    "created_at": now,
+                    "item": _item_snapshot(target),
+                }
+            )
+        if changed_records:
+            history = list(state.get("history") or [])
+            history.extend(changed_records)
+            if len(history) > MAX_HISTORY:
+                history = history[-MAX_HISTORY:]
+            state["history"] = history
+            _save_state(state_path, state)
+    payload = _build_acceptance_payload(derived, state)
+    target_ids = {item["id"] for item in targets}
+    updated_items = [
+        item for item in payload["items"] if item["id"] in target_ids
+    ]
+    return {
+        "document": document_path,
+        "status": status,
+        "items": updated_items,
+        "changed_count": len(changed_records),
+        "changed": bool(changed_records),
+        "summary": payload["summary"],
+        "documents": payload["documents"],
+    }
+
+
 def list_records(
     *,
     status: str = "",

@@ -247,6 +247,7 @@ from .speckit import (
     list_documents as list_speckit_documents,
     list_records as list_speckit_records,
     read_document as read_speckit_document,
+    update_acceptance_document as update_speckit_acceptance_document,
     update_acceptance_item as update_speckit_acceptance_item,
 )
 from .demo_mode import (
@@ -497,6 +498,11 @@ class RagOpencodeRerunRequest(BaseModel):
 class SpeckitAcceptanceUpdateRequest(BaseModel):
     status: Literal["pending", "pass", "fail"] = "pending"
     note: str = Field(default="", max_length=4000)
+
+
+class SpeckitAcceptanceBulkRequest(BaseModel):
+    document: str = Field(min_length=1, max_length=500)
+    status: Literal["pending", "pass", "fail"] = "pass"
 
 
 class RagFeedbackIssueCreateRequest(BaseModel):
@@ -1512,6 +1518,7 @@ API_ENDPOINT_LABELS = {
     "/api/speckit/documents": "Spec Kit 文件列表",
     "/api/speckit/document": "Spec Kit 文件內容",
     "/api/speckit/acceptance": "Spec Kit 人工驗收項目",
+    "/api/speckit/acceptance/bulk": "Spec Kit 文件驗收批次更新",
     "/api/speckit/acceptance/items/{item_id}": "Spec Kit 驗收項目更新",
     "/api/speckit/records": "Spec Kit 驗收記錄",
     "/api/question-bank/stats": "題庫統計",
@@ -5819,6 +5826,21 @@ def create_app(
             list_speckit_acceptance(),
             headers={"Cache-Control": "no-store"},
         )
+
+    @app.post("/api/speckit/acceptance/bulk")
+    def speckit_acceptance_bulk_update(
+        request: SpeckitAcceptanceBulkRequest,
+        http_request: Request,
+    ) -> JSONResponse:
+        try:
+            payload = update_speckit_acceptance_document(
+                request.document,
+                status=request.status,
+                actor=_demo_actor(http_request),
+            )
+        except SpeckitError as exc:
+            return _speckit_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
     @app.post("/api/speckit/acceptance/items/{item_id}")
     def speckit_acceptance_item_update(

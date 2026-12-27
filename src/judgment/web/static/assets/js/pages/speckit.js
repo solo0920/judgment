@@ -307,6 +307,7 @@ export async function render(root) {
       selectedItemId: "",
       pendingTarget: null,
       savingId: "",
+      bulkSaving: false,
     },
     records: {
       loading: false,
@@ -841,6 +842,10 @@ export async function render(root) {
     }
     const items = filteredAcceptanceItems();
     const reviewed = Number(doc.pass || 0) + Number(doc.fail || 0);
+    const allPassed =
+      Number(doc.total || 0) > 0 &&
+      Number(doc.pass || 0) === Number(doc.total || 0);
+    const bulkBusy = Boolean(acceptance.bulkSaving);
     holder.innerHTML = `<article class="report-card speckit-acceptance-card speckit-acceptance-article" data-speckit-document="${escapeHtml(doc.document)}">
       <div class="report-head speckit-acceptance-head">
         <div class="report-title-group">
@@ -848,8 +853,19 @@ export async function render(root) {
           <div class="report-title speckit-acceptance-doc-title">${escapeHtml(doc.document)}</div>
           <div class="report-sub speckit-doc-path-line">${escapeHtml(doc.title || "")}${doc.status ? ` · ${escapeHtml(doc.status)}` : ""}</div>
         </div>
-        <div class="speckit-acceptance-head-status">
+        <div class="speckit-acceptance-head-actions">
           <span class="badge badge-neutral badge-mono">${reviewed}/${doc.total}</span>
+          <button
+            class="btn btn-primary btn-sm speckit-pass-all"
+            type="button"
+            data-speckit-acceptance-pass-all
+            data-speckit-document="${escapeHtml(doc.document)}"
+            aria-busy="${bulkBusy ? "true" : "false"}"
+            ${allPassed || bulkBusy || acceptance.savingId ? "disabled" : ""}
+            ${allPassed ? 'title="此文件所有項目已通過"' : 'title="將此文件所有驗收項目標記為通過"'}
+          >
+            ${icon("check", 14)}<span>全部驗收通過</span>
+          </button>
         </div>
       </div>
       <div class="speckit-acceptance-article-body">
@@ -929,10 +945,57 @@ export async function render(root) {
     }
   };
 
+  const bulkPassAcceptance = async (documentPath, button) => {
+    const acceptance = state.acceptance;
+    const doc = acceptanceDocFor(documentPath);
+    if (!doc || acceptance.bulkSaving || acceptance.savingId) return;
+    if (
+      Number(doc.total || 0) > 0 &&
+      Number(doc.pass || 0) === Number(doc.total || 0)
+    ) {
+      toast("此文件所有項目已通過。", "info");
+      return;
+    }
+    acceptance.bulkSaving = true;
+    setBusy(button, true, "儲存中…");
+    try {
+      const result = await api.speckitBulkAcceptance(documentPath, "pass");
+      if (state.disposed) return;
+      const payload = acceptance.payload;
+      if (payload && Array.isArray(result?.items)) {
+        const updates = new Map(
+          result.items.map((item) => [item.id, item]),
+        );
+        payload.items = (payload.items || []).map((item) =>
+          updates.has(item.id) ? { ...item, ...updates.get(item.id) } : item,
+        );
+        if (result.summary) payload.summary = result.summary;
+        if (result.documents) payload.documents = result.documents;
+      }
+      state.records.stale = true;
+      acceptance.bulkSaving = false;
+      acceptance.savingId = "";
+      renderAcceptanceSide();
+      renderAcceptanceMain();
+      updateTabCounts();
+      const changedCount = Number(result?.changed_count || 0);
+      if (changedCount > 0) {
+        toast(`已將 ${changedCount} 項驗收標記為通過。`, "ok");
+      } else {
+        toast("此文件所有項目已通過。", "info");
+      }
+    } catch (error) {
+      if (state.disposed) return;
+      acceptance.bulkSaving = false;
+      setBusy(button, false);
+      toast(error?.message || "批次更新驗收項目失敗。", "danger");
+    }
+  };
+
   const updateAcceptanceItem = async (itemId, status, button) => {
     const acceptance = state.acceptance;
     const item = acceptance.payload?.items?.find((entry) => entry.id === itemId);
-    if (!item || acceptance.savingId) return;
+    if (!item || acceptance.savingId || acceptance.bulkSaving) return;
     const note = item.note || "";
     acceptance.savingId = item.id;
     setBusy(button, true, "儲存中…");
@@ -1292,6 +1355,16 @@ export async function render(root) {
       acceptance.selectedItemId = first?.id || "";
       renderAcceptanceSide();
       renderAcceptanceMain();
+      return;
+    }
+    const passAllButton = target.closest(
+      "[data-speckit-acceptance-pass-all]",
+    );
+    if (passAllButton) {
+      void bulkPassAcceptance(
+        passAllButton.dataset.speckitDocument || "",
+        passAllButton,
+      );
       return;
     }
     const statusButton = target.closest("[data-speckit-status]");

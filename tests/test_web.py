@@ -6934,6 +6934,7 @@ def test_speckit_sidebar_workspace_sources() -> None:
         "speckitDocument(path)",
         "speckitAcceptance()",
         "speckitUpdateAcceptance(itemId",
+        "speckitBulkAcceptance(documentPath",
         "speckitRecords(params = {})",
     ):
         assert marker in api_js
@@ -6943,10 +6944,13 @@ def test_speckit_sidebar_workspace_sources() -> None:
         "renderMarkdown",
         "api.speckitAcceptance()",
         "api.speckitUpdateAcceptance",
+        "api.speckitBulkAcceptance",
         "api.speckitRecords",
         "judgment:subnav",
         "data-speckit-status",
         "data-speckit-item-id",
+        "data-speckit-acceptance-pass-all",
+        "全部驗收通過",
         "data-speckit-records-filter",
         "speckit-acceptance-doc-name",
         "speckit-acceptance-article",
@@ -6955,6 +6959,7 @@ def test_speckit_sidebar_workspace_sources() -> None:
         assert marker in page_js
     assert ".speckit-workspace-panel" in css
     assert ".speckit-markdown" in css
+    assert ".speckit-pass-all" in css
 
 
 def test_ai_requirements_sidebar_workspace_sources() -> None:
@@ -7022,6 +7027,7 @@ def test_speckit_routes_are_admin_only_and_not_demo_features() -> None:
         policy_for("POST", "/api/speckit/acceptance/items/sk-123")
         == "ADMIN_WRITE"
     )
+    assert policy_for("POST", "/api/speckit/acceptance/bulk") == "ADMIN_WRITE"
     assert not any("speckit" in key for key in load_demo_policies())
 
 
@@ -7156,6 +7162,110 @@ def test_speckit_api_browses_documents_and_persists_acceptance(
         ).status_code
         == 404
     )
+
+
+def test_speckit_bulk_acceptance_marks_document_items_pass(
+    web_client, monkeypatch, tmp_path: Path
+) -> None:
+    root = tmp_path / "speckit-bulk-root"
+    spec_dir = root / "specs" / "demo"
+    spec_dir.mkdir(parents=True)
+    (root / "outside.md").write_text("# Secret\n", encoding="utf-8")
+    (spec_dir / "a.md").write_text(
+        "# Demo A\n\n"
+        "**Acceptance Scenarios**:\n\n"
+        "1. **Given** A1，**Then** 通過。\n"
+        "2. **Given** A2，**Then** 通過。\n\n"
+        "## 6. 驗收\n\n"
+        "- [ ] A3 檢查表單\n",
+        encoding="utf-8",
+    )
+    (spec_dir / "b.md").write_text(
+        "# Demo B\n\n"
+        "**Acceptance Scenarios**:\n\n"
+        "1. **Given** B1，**Then** 通過。\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("JUDGMENT_SPECKIT_ROOT", str(root))
+
+    acceptance = web_client.get("/api/speckit/acceptance").json()
+    a_items = [
+        item for item in acceptance["items"] if item["document"] == "specs/demo/a.md"
+    ]
+    b_items = [
+        item for item in acceptance["items"] if item["document"] == "specs/demo/b.md"
+    ]
+    assert len(a_items) == 3
+    assert len(b_items) == 1
+    fail_item = a_items[0]
+    fail_response = web_client.post(
+        f"/api/speckit/acceptance/items/{fail_item['id']}",
+        json={"status": "fail", "note": " 保留備註 "},
+    )
+    assert fail_response.status_code == 200
+
+    bulk_response = web_client.post(
+        "/api/speckit/acceptance/bulk",
+        json={"document": "specs/demo/a.md"},
+    )
+    assert bulk_response.status_code == 200
+    bulk = bulk_response.json()
+    assert bulk["document"] == "specs/demo/a.md"
+    assert bulk["status"] == "pass"
+    assert bulk["changed"] is True
+    assert bulk["changed_count"] == 3
+    assert len(bulk["items"]) == 3
+    assert all(item["status"] == "pass" for item in bulk["items"])
+    assert next(item for item in bulk["items"] if item["id"] == fail_item["id"])[
+        "note"
+    ] == "保留備註"
+    assert bulk["summary"] == {
+        "total": 4,
+        "pending": 1,
+        "pass": 3,
+        "fail": 0,
+        "documents": 2,
+    }
+    assert (
+        next(
+            doc for doc in bulk["documents"]
+            if doc["document"] == "specs/demo/b.md"
+        )["pending"]
+        == 1
+    )
+
+    repeat_response = web_client.post(
+        "/api/speckit/acceptance/bulk",
+        json={"document": "specs/demo/a.md"},
+    )
+    assert repeat_response.status_code == 200
+    repeat = repeat_response.json()
+    assert repeat["changed"] is False
+    assert repeat["changed_count"] == 0
+
+    records = web_client.get("/api/speckit/records").json()
+    assert records["total"] == 4
+    assert records["counts"] == {
+        "total": 4,
+        "pending": 0,
+        "pass": 3,
+        "fail": 1,
+    }
+
+    for bad_path, expected in (
+        ("../outside.md", 400),
+        ("specs/demo/missing.md", 404),
+    ):
+        response = web_client.post(
+            "/api/speckit/acceptance/bulk",
+            json={"document": bad_path},
+        )
+        assert response.status_code == expected, bad_path
+    invalid_status = web_client.post(
+        "/api/speckit/acceptance/bulk",
+        json={"document": "specs/demo/a.md", "status": "bogus"},
+    )
+    assert invalid_status.status_code == 422
 
 
 def test_speckit_acceptance_skips_implemented_specs(monkeypatch, tmp_path: Path) -> None:

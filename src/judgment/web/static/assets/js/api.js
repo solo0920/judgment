@@ -1597,6 +1597,18 @@ export const api = {
     );
   },
 
+  speckitBulkAcceptance(documentPath, status = "pass") {
+    return request("/api/speckit/acceptance/bulk", {
+      method: "POST",
+      body: JSON.stringify({
+        document: String(documentPath || ""),
+        status: String(status || "pass"),
+      }),
+      timeout: 45000,
+      trackClient: false,
+    });
+  },
+
   speckitRecords(params = {}) {
     const query = new URLSearchParams();
     for (const [key, value] of Object.entries(params)) {

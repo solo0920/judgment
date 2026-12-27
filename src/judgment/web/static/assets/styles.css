@@ -24953,6 +24953,19 @@ body.rag-sidebar-active .rag-page.has-conversation #rag-mode-notice {
   flex: none;
 }
 
+.speckit-acceptance-head-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: none;
+  flex-wrap: wrap;
+}
+
+.speckit-pass-all {
+  white-space: nowrap;
+}
+
 .speckit-acceptance-body,
 .speckit-record-body {
   display: flex;
