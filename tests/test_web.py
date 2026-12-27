@@ -6951,6 +6951,9 @@ def test_speckit_sidebar_workspace_sources() -> None:
         "data-speckit-item-id",
         "data-speckit-acceptance-pass-all",
         "全部驗收通過",
+        "檔案時間",
+        "Agent 自驗收",
+        "implementation_ready",
         "data-speckit-records-filter",
         "speckit-acceptance-doc-name",
         "speckit-acceptance-article",
@@ -7106,6 +7109,7 @@ def test_speckit_api_browses_documents_and_persists_acceptance(
     )
     assert "Given" in scenario["text"]
     assert checklist["source_checked"] is False
+    assert acceptance["documents"][0]["modified_at"]
 
     update_response = web_client.post(
         f"/api/speckit/acceptance/items/{scenario['id']}",
@@ -7162,6 +7166,65 @@ def test_speckit_api_browses_documents_and_persists_acceptance(
         ).status_code
         == 404
     )
+
+
+def test_speckit_acceptance_gated_by_tasks_md_self_acceptance(
+    web_client, monkeypatch, tmp_path: Path
+) -> None:
+    root = tmp_path / "speckit-task-gate"
+    spec_dir = root / "specs" / "demo"
+    spec_dir.mkdir(parents=True)
+    spec_path = spec_dir / "spec.md"
+    tasks_path = spec_dir / "tasks.md"
+    spec_path.write_text(
+        "# Demo Gated Spec\n\n"
+        "**Acceptance Scenarios**:\n\n"
+        "1. **Given** 尚未完成，**Then** 不可驗收。\n",
+        encoding="utf-8",
+    )
+    tasks_path.write_text(
+        "- [ ] T001 實作項目\n- [x] T002 已自驗項目\n- [ ] G001 後續 gate\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("JUDGMENT_SPECKIT_ROOT", str(root))
+
+    acceptance = web_client.get("/api/speckit/acceptance").json()
+    item = acceptance["items"][0]
+    doc = acceptance["documents"][0]
+    assert item["implementation_ready"] is False
+    assert item["tasks_total"] == 2
+    assert item["tasks_completed"] == 1
+    assert doc["implementation_ready"] is False
+    assert doc["tasks_total"] == 2
+    assert doc["tasks_completed"] == 1
+
+    item_response = web_client.post(
+        f"/api/speckit/acceptance/items/{item['id']}",
+        json={"status": "pass"},
+    )
+    assert item_response.status_code == 409
+    assert "尚未完成 tasks.md 實作任務（1/2）" in item_response.json()["detail"]
+
+    bulk_response = web_client.post(
+        "/api/speckit/acceptance/bulk",
+        json={"document": "specs/demo/spec.md"},
+    )
+    assert bulk_response.status_code == 409
+
+    tasks_path.write_text(
+        "- [x] T001 實作項目\n- [x] T002 已自驗項目\n- [ ] G001 後續 gate\n",
+        encoding="utf-8",
+    )
+    ready = web_client.get("/api/speckit/acceptance").json()
+    assert ready["items"][0]["implementation_ready"] is True
+    assert ready["documents"][0]["tasks_completed"] == 2
+    assert ready["documents"][0]["tasks_total"] == 2
+    passed = web_client.post(
+        "/api/speckit/acceptance/bulk",
+        json={"document": "specs/demo/spec.md"},
+    )
+    assert passed.status_code == 200
+    assert passed.json()["changed_count"] == 1
 
 
 def test_speckit_bulk_acceptance_marks_document_items_pass(

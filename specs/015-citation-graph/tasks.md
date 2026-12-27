@@ -12,6 +12,8 @@ description: "Task list for 015 Citation Graph & Ontology Search"
 
 **Organization**: 依 spec.md 的 User Stories；本階段禁止修改應用程式碼、資料庫、Docker Compose、依賴設定，禁止 commit／push。所有實作任務須等維護者核准 015 修訂版與 016 parser 修正完成後才開始。
 
+> **Agent 自我驗收閘門**：`T###` 任務只有在實作、測試與 agent 自驗通過後才可由 agent 勾選 `[x]`；人工驗收頁會讀取同一 feature 的 `tasks.md` `T###` 完成度，尚有未勾選任務時該文件人工驗收按鈕停用，全部完成後才開放；`G###` follow-up 不計入閘門。
+
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: 不同檔案、可並行

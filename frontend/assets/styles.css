@@ -24965,6 +24965,10 @@ body.rag-sidebar-active .rag-page.has-conversation #rag-mode-notice {
   white-space: nowrap;
 }
 
+.speckit-agent-progress {
+  white-space: nowrap;
+}
+
 .speckit-acceptance-body,
 .speckit-record-body {
   display: flex;

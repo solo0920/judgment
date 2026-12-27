@@ -779,10 +779,16 @@ export async function render(root) {
     </div>`;
   };
 
-  const acceptanceItemCardMarkup = (item, actionsDisabled = false) => {
+  const acceptanceItemCardMarkup = (
+    item,
+    actionsDisabled = false,
+    disabledTitle = "",
+  ) => {
     const selected = item.id === state.acceptance.selectedItemId;
     const disabledAttr = actionsDisabled
-      ? ' disabled title="此文件所有項目已通過，無法再變更"'
+      ? ` disabled title="${escapeHtml(
+          disabledTitle || "此文件所有項目已通過，無法再變更",
+        )}"`
       : "";
     return `<article class="speckit-acceptance-entry${selected ? " is-selected" : ""}${actionsDisabled ? " is-locked" : ""}" data-speckit-item="${escapeHtml(item.id)}" aria-label="${escapeHtml(item.code || item.label || "驗收項目")}">
       <div class="speckit-acceptance-text">${renderMarkdown(item.text || "")}</div>
@@ -852,16 +858,51 @@ export async function render(root) {
       Number(doc.total || 0) > 0 &&
       Number(doc.pass || 0) === Number(doc.total || 0);
     const bulkBusy = Boolean(acceptance.bulkSaving);
+    const implementationReady = doc.implementation_ready !== false;
+    const tasksTotal = Number(doc.tasks_total || 0);
+    const tasksCompleted = Number(doc.tasks_completed || 0);
+    const implementationTitle = implementationReady
+      ? ""
+      : `此文件尚未完成 tasks.md 實作任務（${tasksCompleted}/${tasksTotal}），完成後才能進行人工驗收`;
     const lockItemActions =
-      allPassed || bulkBusy || Boolean(acceptance.savingId);
+      !implementationReady ||
+      allPassed ||
+      bulkBusy ||
+      Boolean(acceptance.savingId);
+    const itemLockTitle = !implementationReady
+      ? implementationTitle
+      : allPassed
+        ? "此文件所有項目已通過，無法再變更"
+        : "";
+    const bulkDisabled =
+      !implementationReady ||
+      allPassed ||
+      bulkBusy ||
+      Boolean(acceptance.savingId);
+    const bulkTitle = !implementationReady
+      ? implementationTitle
+      : allPassed
+        ? "此文件所有項目已通過"
+        : "將此文件所有驗收項目標記為通過";
     holder.innerHTML = `<article class="report-card speckit-acceptance-card speckit-acceptance-article" data-speckit-document="${escapeHtml(doc.document)}">
       <div class="report-head speckit-acceptance-head">
         <div class="report-title-group">
-          <div class="report-kicker">人工驗收 · SPEC 文件</div>
+          <div class="report-kicker">人工驗收 · SPEC 文件${doc.modified_at ? ` · 檔案時間 ${escapeHtml(formatDateTime(doc.modified_at))}` : ""}</div>
           <div class="report-title speckit-acceptance-doc-title">${escapeHtml(doc.document)}</div>
           <div class="report-sub speckit-doc-path-line">${escapeHtml(doc.title || "")}${doc.status ? ` · ${escapeHtml(doc.status)}` : ""}</div>
         </div>
         <div class="speckit-acceptance-head-actions">
+          ${
+            tasksTotal > 0
+              ? `<span class="badge ${
+                  implementationReady ? "badge-ok" : "badge-warn"
+                } badge-mono speckit-agent-progress" title="${escapeHtml(
+                  implementationReady
+                    ? "Agent 自我驗收完成：tasks.md 全部任務已勾選"
+                    : implementationTitle,
+                )}">Agent 自驗收 ${tasksCompleted}/${tasksTotal}</span>`
+              : ""
+          }
           <span class="badge badge-neutral badge-mono">${reviewed}/${doc.total}</span>
           <button
             class="btn btn-primary btn-sm speckit-pass-all"
@@ -869,8 +910,8 @@ export async function render(root) {
             data-speckit-acceptance-pass-all
             data-speckit-document="${escapeHtml(doc.document)}"
             aria-busy="${bulkBusy ? "true" : "false"}"
-            ${allPassed || bulkBusy || acceptance.savingId ? "disabled" : ""}
-            ${allPassed ? 'title="此文件所有項目已通過"' : 'title="將此文件所有驗收項目標記為通過"'}
+            ${bulkDisabled ? "disabled" : ""}
+            title="${escapeHtml(bulkTitle)}"
           >
             ${icon("check", 14)}<span>全部驗收通過</span>
           </button>
@@ -881,7 +922,11 @@ export async function render(root) {
           items.length
             ? items
                 .map((item) =>
-                  acceptanceItemCardMarkup(item, lockItemActions),
+                  acceptanceItemCardMarkup(
+                    item,
+                    lockItemActions,
+                    itemLockTitle,
+                  ),
                 )
                 .join("")
             : `<p class="speckit-side-empty">找不到符合的驗收內容。</p>`
@@ -961,6 +1006,15 @@ export async function render(root) {
     const acceptance = state.acceptance;
     const doc = acceptanceDocFor(documentPath);
     if (!doc || acceptance.bulkSaving || acceptance.savingId) return;
+    if (doc.implementation_ready === false) {
+      toast(
+        `此文件尚未完成 tasks.md 實作任務（${Number(
+          doc.tasks_completed || 0,
+        )}/${Number(doc.tasks_total || 0)}），完成後才能進行人工驗收。`,
+        "warn",
+      );
+      return;
+    }
     if (
       Number(doc.total || 0) > 0 &&
       Number(doc.pass || 0) === Number(doc.total || 0)
@@ -1009,6 +1063,15 @@ export async function render(root) {
     const item = acceptance.payload?.items?.find((entry) => entry.id === itemId);
     if (!item || acceptance.savingId || acceptance.bulkSaving) return;
     const doc = acceptanceDocFor(item.document);
+    if (doc && doc.implementation_ready === false) {
+      toast(
+        `此文件尚未完成 tasks.md 實作任務（${Number(
+          doc.tasks_completed || 0,
+        )}/${Number(doc.tasks_total || 0)}），完成後才能進行人工驗收。`,
+        "warn",
+      );
+      return;
+    }
     if (
       doc &&
       Number(doc.total || 0) > 0 &&

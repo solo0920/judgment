@@ -41,6 +41,7 @@ _SCENARIO_ITEM_RE = re.compile(r"^\s{0,3}(\d+)\.\s+(.*)$")
 _BULLET_RE = re.compile(r"^\s*[-*+]\s+(?:\[([ xX])\]\s+)?(.*)$")
 _CODE_RE = re.compile(r"^\*\*([A-Z][A-Z0-9]{0,15}(?:-[A-Z0-9]+)+)\*\*")
 _FENCE_RE = re.compile(r"^\s*(```+|~~~+)")
+_TASK_LINE_RE = re.compile(r"^\s*[-*+]\s+\[([ xX])\]\s+(T\d+[A-Za-z]?)(?:\s|$)")
 
 
 class SpeckitError(ValueError):
@@ -442,12 +443,63 @@ def _extract_acceptance_from_text(
     return raw_items
 
 
+def _task_progress_for_document(
+    root: Path, rel_path: str
+) -> Optional[Dict[str, Any]]:
+    """Read same-feature tasks.md and return agent self-acceptance progress.
+
+    Only T### task lines count; G### follow-up gates are excluded so later
+    cross-feature work does not block acceptance of this feature.
+    """
+
+    parts = PurePosixPath(rel_path).parts
+    if len(parts) < 2 or parts[0] not in ACCEPTANCE_ROOTS:
+        return None
+    tasks_path = root / parts[0] / parts[1] / "tasks.md"
+    if not tasks_path.is_file():
+        return None
+    try:
+        text = _read_text(tasks_path)
+    except OSError:
+        return None
+    total = 0
+    completed = 0
+    fence_marker = ""
+    for line in text.splitlines():
+        fence_match = _FENCE_RE.match(line)
+        if fence_match:
+            marker = fence_match.group(1)[0]
+            if not fence_marker:
+                fence_marker = marker
+                continue
+            if marker == fence_marker:
+                fence_marker = ""
+                continue
+        if fence_marker:
+            continue
+        match = _TASK_LINE_RE.match(line)
+        if not match:
+            continue
+        total += 1
+        if match.group(1).lower() == "x":
+            completed += 1
+    if total == 0:
+        return None
+    return {
+        "tasks_total": total,
+        "tasks_completed": completed,
+        "implementation_ready": completed == total,
+    }
+
+
 def _extract_all_acceptance(root: Path) -> List[Dict[str, Any]]:
     items: List[Dict[str, Any]] = []
     seen_ids: set[str] = set()
+    progress_cache: Dict[Path, Optional[Dict[str, Any]]] = {}
     for rel_path, path in _iter_markdown_paths(root, ACCEPTANCE_ROOTS):
         try:
-            if path.stat().st_size > MAX_DOCUMENT_BYTES:
+            stat = path.stat()
+            if stat.st_size > MAX_DOCUMENT_BYTES:
                 continue
             text = _read_text(path)
         except OSError:
@@ -456,6 +508,30 @@ def _extract_all_acceptance(root: Path) -> List[Dict[str, Any]]:
         if _is_implemented_status(document_status):
             continue
         document_title = _document_title(text, Path(path.name).stem)
+        document_modified_at = datetime.fromtimestamp(
+            stat.st_mtime, tz=timezone.utc
+        ).isoformat()
+        feature_path = (root / PurePosixPath(rel_path).parent).resolve()
+        if feature_path not in progress_cache:
+            progress_cache[feature_path] = _task_progress_for_document(
+                root, rel_path
+            )
+        task_progress = progress_cache[feature_path]
+        implementation_ready = (
+            bool(task_progress["implementation_ready"])
+            if task_progress is not None
+            else True
+        )
+        tasks_total = (
+            int(task_progress["tasks_total"])
+            if task_progress is not None
+            else 0
+        )
+        tasks_completed = (
+            int(task_progress["tasks_completed"])
+            if task_progress is not None
+            else 0
+        )
         extracted = _extract_acceptance_from_text(text)
         doc_ordinal = 0
         for raw in extracted:
@@ -486,6 +562,10 @@ def _extract_all_acceptance(root: Path) -> List[Dict[str, Any]]:
                     "group": _document_group(rel_path),
                     "document_title": document_title,
                     "document_status": document_status,
+                    "document_modified_at": document_modified_at,
+                    "implementation_ready": implementation_ready,
+                    "tasks_total": tasks_total,
+                    "tasks_completed": tasks_completed,
                     "section": section,
                     "label": label,
                     "ordinal": doc_ordinal,
@@ -587,6 +667,12 @@ def _build_acceptance_payload(
                 "group": item["group"],
                 "title": item["document_title"],
                 "status": str(item.get("document_status") or ""),
+                "modified_at": str(item.get("document_modified_at") or ""),
+                "implementation_ready": bool(
+                    item.get("implementation_ready", True)
+                ),
+                "tasks_total": int(item.get("tasks_total") or 0),
+                "tasks_completed": int(item.get("tasks_completed") or 0),
                 "total": 0,
                 "pending": 0,
                 "pass": 0,
@@ -608,6 +694,18 @@ def list_acceptance(root: Optional[Path] = None) -> Dict[str, Any]:
     with _LOCK:
         state = _load_state(_state_path(base))
     return _build_acceptance_payload(derived, state)
+
+
+def _ensure_implementation_ready(item: Dict[str, Any]) -> None:
+    if item.get("implementation_ready", True):
+        return
+    completed = int(item.get("tasks_completed") or 0)
+    total = int(item.get("tasks_total") or 0)
+    raise SpeckitError(
+        f"此文件尚未完成 tasks.md 實作任務（{completed}/{total}），"
+        "完成後才能進行人工驗收。",
+        status_code=409,
+    )
 
 
 def _item_snapshot(item: Dict[str, Any]) -> Dict[str, Any]:
@@ -642,6 +740,7 @@ def update_acceptance_item(
     target = next((item for item in derived if item["id"] == item_id), None)
     if target is None:
         raise SpeckitError("找不到指定的驗收項目。", status_code=404)
+    _ensure_implementation_ready(target)
     actor_label = str(actor or "").strip() or "admin"
     state_path = _state_path(base)
     with _LOCK:
@@ -734,6 +833,7 @@ def update_acceptance_document(
     targets = [item for item in derived if item["document"] == document_path]
     if not targets:
         raise SpeckitError("找不到指定文件的驗收項目。", status_code=404)
+    _ensure_implementation_ready(targets[0])
     actor_label = str(actor or "").strip() or "admin"
     state_path = _state_path(base)
     now = _now_iso()
