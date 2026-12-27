@@ -6957,6 +6957,50 @@ def test_speckit_sidebar_workspace_sources() -> None:
     assert ".speckit-markdown" in css
 
 
+def test_ai_requirements_sidebar_workspace_sources() -> None:
+    root = Path(__file__).resolve().parents[1]
+    static_dir = root / "src" / "judgment" / "web" / "static"
+    static_assets = static_dir / "assets"
+    index_html = (static_dir / "index.html").read_text(encoding="utf-8")
+    app_js = (static_assets / "js" / "app.js").read_text(encoding="utf-8")
+    demo_js = (static_assets / "js" / "demo.js").read_text(encoding="utf-8")
+    page_js = (
+        static_assets / "js" / "pages" / "requirements.js"
+    ).read_text(encoding="utf-8")
+    css = (static_assets / "styles.css").read_text(encoding="utf-8")
+
+    assert 'data-nav-group="requirements"' in index_html
+    assert 'data-route="requirements"' in index_html
+    assert 'href="#/requirements/knowledge-graph"' in index_html
+    assert 'id="requirements-submenu"' in index_html
+    assert "<span>AI工程師需求</span>" in index_html
+    assert "知識圖譜／BI／資料工程" in index_html
+    assert "AI Engineer" in index_html
+    assert "Full Stack Developer" in index_html
+    assert "Frontend / UX" in index_html
+    for tab in ("knowledge-graph", "ai-engineer", "full-stack", "frontend-ux"):
+        assert f'data-nav-tab="{tab}"' in index_html
+
+    assert 'import * as requirementsPage from "./pages/requirements.js"' in app_js
+    assert "requirements: { page: requirementsPage }" in app_js
+    assert 'const PUBLIC_ROUTES = new Set(["home", "requirements"])' in app_js
+    assert 'route === "requirements"' in demo_js
+    for marker in (
+        "export const REQUIREMENT_ROLES",
+        "export const REQUIREMENT_TABS",
+        "Data Architect, Knowledge Graph Engineer",
+        "開發 Agent 流程與平台服務",
+        "開發與建置 Ontology 搜尋資料庫",
+        "平台 UX/UI 設計與開發",
+        "requirements-table",
+        "data-requirement-rows",
+        "judgment:subnav",
+    ):
+        assert marker in page_js
+    assert ".requirements-table" in css
+    assert ".requirements-detail-body" in css
+
+
 def test_speckit_routes_are_admin_only_and_not_demo_features() -> None:
     from judgment.web.route_policy import load_demo_policies, policy_for
 

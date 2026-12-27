@@ -34,8 +34,10 @@ import * as qualityPage from "./pages/quality.js";
 import * as statusPage from "./pages/status.js";
 import * as testsPage from "./pages/tests.js";
 import * as speckitPage from "./pages/speckit.js";
+import * as requirementsPage from "./pages/requirements.js";
 
 const DEFAULT_ROUTE = "home";
+const PUBLIC_ROUTES = new Set(["home", "requirements"]);
 const ROUTES = {
   home: { page: homePage },
   rag: { page: ragPage },
@@ -46,6 +48,7 @@ const ROUTES = {
   status: { page: statusPage },
   tests: { page: testsPage },
   speckit: { page: speckitPage },
+  requirements: { page: requirementsPage },
   admin: { page: adminPage },
 };
 
@@ -190,14 +193,14 @@ async function renderRoute() {
       return;
     }
     if (!demoActive()) {
-      // The homepage stays readable while the demo is closed; only RAG and
-      // the other demo features are locked.
-      if (route !== "home") {
+      // Public pages (homepage and requirements reference) stay readable while
+      // the demo is closed; RAG and the other demo features are locked.
+      if (route !== "home" && !PUBLIC_ROUTES.has(route)) {
         document.title = SITE_TITLE;
         renderDemoClosed(main);
         return;
       }
-    } else if (!demoFeature(route)) {
+    } else if (!PUBLIC_ROUTES.has(route) && !demoFeature(route)) {
       document.title = SITE_TITLE;
       renderDemoLocked(main, route);
       return;

@@ -138,7 +138,7 @@ export function applyDemoShell() {
 
   document.querySelectorAll(".nav-link[data-route]").forEach((link) => {
     const route = link.dataset.route || "";
-    if (!visitor) {
+    if (!visitor || route === "requirements") {
       link.hidden = false;
       return;
     }

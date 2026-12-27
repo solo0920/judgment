@@ -225,3 +225,84 @@ test(
     }
   },
 );
+
+test(
+  "AI engineer requirements page is public and switches sidebar roles",
+  { skip: !chrome, timeout: 25000 },
+  async () => {
+    const browser = await openCdp();
+    try {
+      await browser.send("Page.enable");
+      await browser.send("Runtime.enable");
+      const pageUrl = `${indexUrl.href}?api=${encodeURIComponent("http://127.0.0.1:1")}#/requirements`;
+      await browser.send("Page.navigate", { url: pageUrl });
+      await waitFor(() =>
+        browser.evaluate("Boolean(document.querySelector('.requirements-page'))"),
+      );
+
+      const initial = await browser.evaluate(`(() => {
+        const group = document.querySelector('[data-nav-group="requirements"]');
+        const link = group?.querySelector('.nav-link[data-route="requirements"]');
+        const rows = [...document.querySelectorAll("[data-requirement-row]")];
+        return {
+          groupHidden: Boolean(group?.hidden),
+          linkHidden: Boolean(link?.hidden),
+          title: document.querySelector(".requirements-page .page-title")?.textContent?.trim(),
+          rowCount: rows.length,
+          selected: rows.find((row) => row.classList.contains("is-selected"))?.dataset.requirementRow,
+          detail: document.querySelector("[data-requirement-detail-role]")?.dataset.requirementDetailRole,
+          hash: location.hash,
+          text: document.querySelector("[data-requirement-detail]")?.textContent || "",
+        };
+      })()`);
+      assert.equal(initial.groupHidden, false);
+      assert.equal(initial.linkHidden, false);
+      assert.equal(initial.title, "AI工程師需求");
+      assert.equal(initial.rowCount, 4);
+      assert.equal(initial.selected, "knowledge-graph");
+      assert.equal(initial.detail, "knowledge-graph");
+      assert.equal(initial.hash, "#/requirements/knowledge-graph");
+      assert.equal(initial.text.includes("Neo4j"), true);
+
+      await browser.evaluate(
+        "document.querySelector('[data-nav-group=\"requirements\"] [data-nav-tab=\"ai-engineer\"]').click()",
+      );
+      await waitFor(() =>
+        browser.evaluate(
+          "document.querySelector('[data-requirement-detail-role]')?.dataset.requirementDetailRole === 'ai-engineer'",
+        ),
+      );
+      const switched = await browser.evaluate(`(() => ({
+        hash: location.hash,
+        selected: document.querySelector("[data-requirement-row].is-selected")?.dataset.requirementRow,
+        detail: document.querySelector("[data-requirement-detail-role]")?.dataset.requirementDetailRole,
+        activeTab: document.querySelector('[data-nav-group="requirements"] .nav-sublink.is-active')?.dataset.navTab,
+        open: document.querySelector('[data-nav-group="requirements"]').classList.contains("is-open"),
+        text: document.querySelector("[data-requirement-detail]")?.textContent || "",
+      }))()`);
+      assert.equal(switched.hash, "#/requirements/ai-engineer");
+      assert.equal(switched.selected, "ai-engineer");
+      assert.equal(switched.detail, "ai-engineer");
+      assert.equal(switched.activeTab, "ai-engineer");
+      assert.equal(switched.open, true);
+      assert.equal(switched.text.includes("開發 Agent 流程與平台服務"), true);
+
+      await browser.evaluate(
+        "document.querySelector('[data-requirement-row=\"full-stack\"] .requirements-role-link').click()",
+      );
+      await waitFor(() =>
+        browser.evaluate(
+          "document.querySelector('[data-requirement-detail-role]')?.dataset.requirementDetailRole === 'full-stack' && location.hash === '#/requirements/full-stack'",
+        ),
+      );
+      const linked = await browser.evaluate(`(() => ({
+        selected: document.querySelector("[data-requirement-row].is-selected")?.dataset.requirementRow,
+        text: document.querySelector("[data-requirement-detail]")?.textContent || "",
+      }))()`);
+      assert.equal(linked.selected, "full-stack");
+      assert.equal(linked.text.includes("Ontology"), true);
+    } finally {
+      browser.close();
+    }
+  },
+);
