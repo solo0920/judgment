@@ -41,7 +41,18 @@
 - [x] Ontology contract `contracts/ontology.json` exists and matches spec/plan keys
 - [x] Read-only SQL audit results are recorded and are not treated as permanent guarantees
 
+## Revision 2 Verification（2026-12-27 parser 量測後）
+
+- [x] `citation_count` 已明確標示為去重後的引用對數，不具原始引用次數語意，並從 Ontology `Judgment`／`CITES` 屬性移除
+- [x] 品質抽樣已移除不存在的「無引用／不完整」分層（SQL 證實現行 4,714,967 筆全部非空、0 筆 citation_count=0），改為 150／250／200／100／300 可取得互斥分層
+- [x] `quality_sample_v1` 與 `demo_securities_v1` 已明定使用不同 Neo4j Community 容器／volume／port 與 profile marker，不共用單一資料庫
+- [x] 新增 200 篇分層 parser 抽樣量測：`X之N條` 1、並列條號 47、同法 30 個漏抓引用鍵；整體 61/200 判決受影響（targeted lower bound）
+- [x] 另開 `specs/016-citation-parser-fix/spec.md` 作為 parser 修正前置，015 不併入 parser 修改，且 015 實作／驗收須等 parser 修正與全文候選重抽
+- [x] unresolved 與 parser 漏抓率已明確分開；第一版重抽只做 quality sample 與 demo 展示子集，不重抽全量 4,714,967 筆
+- [x] Graph API v1 ADMIN_ONLY 與面試展示方式（錄影／截圖或另開具名唯讀 demo 規格）已記錄
+
 ## Notes
 
 - 2026-12-27 唯讀 SQL 盤點發現：現行版本條文 236,995 列中 222,152 列為正式 A 條文且正規化鍵唯一；14,843 列為空 `article_no` 的 C 章節標題，必須排除，否則會產生 1,854 個重複群組。
+- 200 篇 parser 抽樣摘要保存在 `.run/citation-graph/parser-audit/summary.json`（gitignored）；此為 targeted pattern 量測，完整漏抓比例仍需 016 修正後人工抽樣確認。
 - 本階段禁止應用程式碼、資料庫、Docker Compose、依賴設定變更，禁止 commit／push；尚未實作任何 tasks。

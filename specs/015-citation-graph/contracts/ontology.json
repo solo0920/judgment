@@ -8,6 +8,8 @@
     "source_of_truth": "PostgreSQL",
     "neo4j_role": "One-way, rebuildable derived projection of current PostgreSQL law/article/judgment data; Neo4j is not authoritative.",
     "cites_meaning": "A judgment cites an article. CITES does not mean violation, application, liability, or outcome.",
+    "citation_count_semantics": "judgment_documents.citation_count is the number of distinct citation pairs after extract_citations deduplication, not the number of raw mentions in full_text. It is NOT imported into this ontology or used as graph edge strength.",
+    "parser_dependency": "015 import and acceptance must use citation output after specs/016-citation-parser-fix (X之N條, X-N條, parallel article lists, 同法). unresolved only reports mapping failures for parser-produced citations and is not a parser recall metric.",
     "layers": {
       "ontology": "Concept classes, properties, relations, semantic constraints, and source mappings defined by this contract.",
       "graph_projection": "Instances materialized in Neo4j from this ontology.",
@@ -117,7 +119,6 @@
         "jdate": {"type": "string", "required": false},
         "court_normalized": {"type": "string", "required": false},
         "content_hash": {"type": "string", "required": false},
-        "citation_count": {"type": "integer", "required": false},
         "import_run_id": {"type": "string", "required": true},
         "imported_at": {"type": "datetime", "required": true}
       }
@@ -153,13 +154,13 @@
           "law_name": "string",
           "article_no": "string",
           "text": "string"
-        }
+        },
+        "parser_dependency": "Input citations must be regenerated using the accepted parser fix from specs/016-citation-parser-fix for the quality sample and demo subset; existing stored citations are known to miss citation forms (200-judgment audit, 2026-12-27)."
       },
-      "deduplication": "Multiple raw citation items in one judgment resolving to the same Article produce one CITES relationship. Keep unique raw citation texts and aggregate citation_count.",
+      "deduplication": "Multiple raw citation items in one judgment resolving to the same Article produce one CITES relationship. Keep unique raw citation texts in citation_texts; do not infer mention frequency from judgment_documents.citation_count.",
       "semantic_warning": "CITES means citation only, not violation or legal conclusion.",
       "properties": {
         "citation_texts": {"type": "string[]", "required": true},
-        "citation_count": {"type": "integer", "required": true},
         "import_run_id": {"type": "string", "required": true},
         "imported_at": {"type": "datetime", "required": true}
       }
@@ -219,42 +220,57 @@
     "quality_sample_v1": {
       "purpose": "Quality, integrity, precision, recall, and incremental-sync validation; not the sole website showcase graph.",
       "size": 1000,
-      "selection": "Deterministic stratified sample with recorded seed and manifest; never first-N rows.",
+      "selection": "Deterministic disjoint stratified sample with recorded seed and manifest; never first-N rows. Strata are assigned by documented priority to avoid duplicate jids.",
+      "sql_checked_counts_2026_12_27": {
+        "current_judgments": 4714967,
+        "citation_count_zero": 0,
+        "empty_citations_array": 0,
+        "empty_matched_laws_array": 0,
+        "citation_count_mismatch_with_array_length": 0
+      },
       "required_strata": [
-        {
-          "name": "with_citations",
-          "count": 350,
-          "rule": "Current judgments with citation_count > 0; random within eligible population."
-        },
-        {
-          "name": "multi_law_or_multi_article",
-          "count": 200,
-          "rule": "Current judgments with >= 2 matched laws or >= 3 citation items."
-        },
-        {
-          "name": "high_frequency_article_citing",
-          "count": 150,
-          "rule": "Current judgments citing articles whose citation frequency is high; exact threshold recorded in manifest query."
-        },
-        {
-          "name": "no_citations_or_incomplete",
-          "count": 150,
-          "rule": "Current judgments with citation_count = 0 or incomplete citation/matched-law metadata."
-        },
         {
           "name": "securities_law_cross_check",
           "count": 150,
           "rule": "Current judgments in the 證券交易法 subset; included for cross-check only, not the display subset."
+        },
+        {
+          "name": "multi_law_or_multi_article",
+          "count": 250,
+          "rule": "Current judgments (not already selected) with >= 2 matched_laws entries or >= 3 items in citations JSON; citation array length, not citation_count, is used."
+        },
+        {
+          "name": "high_frequency_article_citing",
+          "count": 200,
+          "rule": "Remaining current judgments citing articles whose citation frequency is high; exact threshold recorded in manifest query."
+        },
+        {
+          "name": "single_law_low_citation",
+          "count": 100,
+          "rule": "Remaining current judgments with exactly 1 matched_laws entry and exactly 1 citation array item; replaces the impossible zero-citation stratum."
+        },
+        {
+          "name": "general_remaining",
+          "count": 300,
+          "rule": "Remaining current judgments not selected above; random within eligible population."
         }
       ],
+      "no_citation_stratum_policy": "A citation-free or incomplete stratum is NOT required because read-only SQL on 2026-12-27 found 0 current rows with citation_count=0, empty citations, empty matched_laws, or count mismatch. If a future snapshot has such rows, record the SQL count and use a documented optional replacement stratum; do not assume one exists.",
       "manifest_requirements": [
         "seed",
         "profile_version",
-        "strata queries",
+        "strata queries and assignment priority",
         "selected jids per stratum",
         "actual counts and backfill rule when a stratum is smaller than requested",
         "postgresql snapshot timestamp"
-      ]
+      ],
+      "neo4j_isolation": {
+        "container_service": "judgment-neo4j-quality",
+        "volume": "judgment_neo4j_quality",
+        "bolt_endpoint": "127.0.0.1:7688",
+        "served_by_graph_api": false,
+        "note": "Separate Neo4j Community container/volume from demo because Community has one user database and the two profiles can overlap on judgments."
+      }
     },
     "demo_securities_v1": {
       "purpose": "Website Graph API / 條文關聯搜尋 demonstration and fixed-question evaluation.",
@@ -262,9 +278,16 @@
       "selection": "Deterministic PostgreSQL query generating a separate manifest; independent from quality_sample_v1.",
       "size": "Recorded from the actual query count in the import manifest; not hard-coded in advance.",
       "queries_read_only": [
-        "Graph website queries must read only this profile's projection.",
-        "Quality sample and display subset must use separate import runs/manifests and never be treated as interchangeable."
-      ]
+        "Graph website queries must read only the demo_securities_v1 projection/container.",
+        "Quality sample and display subset must use separate import runs/manifests and separate Neo4j containers/volumes; never share one database or treat them as interchangeable."
+      ],
+      "neo4j_isolation": {
+        "container_service": "judgment-neo4j-demo",
+        "volume": "judgment_neo4j_demo",
+        "bolt_endpoint": "127.0.0.1:7687",
+        "served_by_graph_api": true,
+        "access_policy": "Graph API v1 is read-only ADMIN_ONLY; interviewer interactive access requires a separately approved demo-mode read-only spec, otherwise use recorded walkthrough/screenshots."
+      }
     }
   },
   "integrity_checks": [
@@ -282,7 +305,10 @@
     "Law, Article, Judgment, PART_OF, CITES are the only v1 graph labels/relationships.",
     "CITES is citation semantics only and MUST NOT be labeled as violation.",
     "Neo4j is derived and rebuildable; PostgreSQL source data is never modified by import or API.",
-    "Incremental deletion/update tests MUST run only on a dedicated test PostgreSQL/Neo4j fixture, never the primary database.",
-    "P0 Agent implementation and P0 runtime alignment are outside 015; before approving 016, confirm Ollama vs llama-server production runtime and rerun P0 if they differ."
+    "quality_sample_v1 and demo_securities_v1 MUST use separate Neo4j containers, volumes, and profile guards; no shared Neo4j Community database.",
+    "Incremental deletion/update tests MUST run only on a dedicated test PostgreSQL/Neo4j fixture, never the primary database or the profile containers.",
+    "015 import/acceptance MUST wait for specs/016-citation-parser-fix and use its parser output; full-text candidate search must drive first re-extraction of quality sample and demo subset, not existing stored citations.",
+    "unresolved report counts only citation items produced by the parser; parser misses are measured by the citation parser recall audit in 016 and are not counted as unresolved.",
+    "P0 Agent implementation and runtime alignment are outside 015; before approving a later Agent spec, confirm Ollama vs llama-server production runtime and rerun P0 if they differ."
   ]
 }

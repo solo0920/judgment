@@ -66,14 +66,14 @@
 
 維護者要用分層的 1,000 筆品質抽樣檢查節點合併、去重、缺漏與同步；另外用證券交易法展示子集提供網站共引查詢，兩批不可混用。增量刪除測試只能在專用測試資料庫執行。
 
-**Why this priority**: 只取前 1,000 筆不具代表性；只匯入證券交易法又可能太稀疏，無法驗證無引用、多法規與資料不完整情境。測試刪除若誤指正式資料庫會造成真實資料損壞。
+**Why this priority**: 只取前 1,000 筆不具代表性；實測現行資料庫零引用判決為 0 筆，不能假設有所謂「無引用」分層。只匯入證券交易法又可能太稀疏，無法驗證一般判決與多法規情境。測試刪除若誤指正式資料庫會造成真實資料損壞；Neo4j Community 只有一個使用者資料庫，重疊的判決也不能混在同一容器。
 
-**Independent Test**: 產生兩個獨立 manifest 與匯入報告；在專用測試 PostgreSQL／Neo4j 上修改／刪除測試資料，驗證正式資料庫不受影響。
+**Independent Test**: 產生兩個獨立 manifest、兩個獨立 Neo4j 容器／volume 與匯入報告；在專用測試 PostgreSQL／Neo4j 上修改／刪除測試資料，驗證正式資料庫與兩個 profile 容器不受影響。
 
 **Acceptance Scenarios**:
 
-1. **Given** 品質抽樣 manifest，**When** 檢查分層，**Then** 總數 1,000，包含有引用、多法規／多引用、高頻條文引用、無引用／不完整與證券交易法交叉檢查等分層，且不是前 1,000 筆。
-2. **Given** 證券交易法展示子集，**When** 匯入並查詢，**Then** 網站只讀取此展示投影，不以品質抽樣冒充展示資料。
+1. **Given** 品質抽樣 manifest，**When** 檢查分層，**Then** 總數 1,000，包含證券交易法交叉檢查、多法規或多引用、高頻條文引用、單一法規低引用與剩餘一般判決等可實際取得的互斥分層，且不是前 1,000 筆；不含已被 SQL 證實不存在的無引用分層。
+2. **Given** 證券交易法展示子集，**When** 匯入並查詢，**Then** 網站只讀取專用展示 Neo4j 容器，不以品質抽樣或品質 Neo4j 容器冒充展示資料。
 3. **Given** 增量刪除測試，**When** 測試執行，**Then** 僅連線到專用測試資料庫／測試 Neo4j，且可證明正式 PostgreSQL 與正式 Neo4j 零變更。
 4. **Given** 任一測試失敗，**When** 報告產生，**Then** 標示失敗原因與實際 counts，不自動改寫正式資料。
 
@@ -97,7 +97,8 @@
 
 ### Edge Cases
 
-- 引用 JSON 內同一判決對同一法規／條文重複出現，或同一條文有不同引用文字：合併為唯一 `CITES` 邊並保存去重後的原文清單與次數。
+- 引用 JSON 內同一判決對同一法規／條文重複出現，或同一條文有不同引用文字：合併為唯一 `CITES` 邊並保存去重後的原文清單 `citation_texts`；不得把 `judgment_documents.citation_count` 當引用次數或圖譜強度（它只是去重後的引用對數）。
+- 現行 parser 實測會漏抓 `第157之1條`、`第157-1條`、並列條號（如 `第125條、第136條之1`、`第29條及第29條之1`）與 `同法第179條` 等寫法；漏抓不會出現在 `citations` 或 unresolved 報表。015 必須等 016 parser 修正完成並重抽後才可驗收，不能把 unresolved 比例當成 parser 漏抓率。
 - 引用 `law_name` 不含 `source_type`，而現行 `law` 與 `order` 可能同名：先以正規化名稱比對，若有歧義列入 `law_ambiguous`，不得猜測。
 - 條文號有空白、全半形、`第136條之1` 與 `第136-1條` 等不同形式：一律使用既有 `article_match_key()` 正規化。
 - `article_type='C'` 的章節標題、空 `article_no`、只有標題而無正式條文：排除 Article 節點，列入 non-article/excluded 統計。
@@ -119,7 +120,7 @@
 - **FR-004**: Article 匯入 MUST 僅包含現行法規版本中的正式條文（`article_type='A'` 且 `article_no`/正規化鍵非空）；`article_type='C'` 等章節標題 MUST 排除並在匯入報告計數。
 - **FR-005**: `Judgment` 唯一鍵 MUST 為 `jid`，僅匯入 `is_current=true` 的現行判決。
 - **FR-006**: `PART_OF` MUST 建立於 Article→Law；每篇 Article 必須恰好對應一個 Law。
-- **FR-007**: `CITES` MUST 建立於 Judgment→Article，且同一 `(jid, article_uid)` 只能有一條關係；重複的原始引用項目 MUST 合併並保留去重後 `citation_texts` 與 `citation_count`。
+- **FR-007**: `CITES` MUST 建立於 Judgment→Article，且同一 `(jid, article_uid)` 只能有一條關係；重複的原始引用項目 MUST 合併並保留去重後 `citation_texts`；`citation_count` MUST NOT 匯入圖譜或作為引用次數／邊強度。
 - **FR-008**: `CITES` 語意 MUST 只表示引用，不得建立或解讀為違反、責任、適用或裁判結果；UI 必須顯示此語意說明。
 - **FR-009**: 第一版圖譜 MUST 不包含歷史條文版本圖譜、`爭議事項` 或沒有來源資料的推論節點。
 
@@ -128,15 +129,15 @@
 - **FR-010**: PostgreSQL MUST 是唯一權威來源；Neo4j 只能是單向、可重建的衍生投影，匯入或查詢不得修改 PostgreSQL。
 - **FR-011**: 匯入 MUST 支援冪等重跑；相同來源快照重跑後節點與關係數量不得增加重複項。
 - **FR-012**: 匯入 MUST 以 `content_hash`、`is_current` 與來源主鍵偵測新增、更新、移除；失效判決、失效法規或變更條文 MUST 同步移除或更新其舊關係。
-- **FR-013**: 品質抽樣 MUST 為 1,000 筆可重現分層抽樣（固定 seed 與 manifest），至少涵蓋：有引用判決、多法規或多引用判決、高頻條文引用、無引用／資料不完整、證券交易法交叉檢查；不得只取資料庫前 1,000 筆。
-- **FR-014**: 展示子集 MUST 是獨立的證券交易法子集 manifest 與匯入設定，和品質抽樣分開記錄與查詢；網站 Graph API 只讀展示子集，不得用品質抽樣代替。
+- **FR-013**: 品質抽樣 MUST 為 1,000 筆可重現、互斥分層抽樣（固定 seed 與 manifest），必須涵蓋：證券交易法交叉檢查（150）、多法規或多引用（250）、高頻條文引用（200）、單一法規低引用（100）、剩餘一般判決（300）；禁止使用已由 SQL 證實為 0 筆的「無引用／空 citations」作為必要分層，也不得只取資料庫前 1,000 筆。
+- **FR-014**: 展示子集 MUST 是獨立的證券交易法子集 manifest、匯入設定與 Neo4j 容器；品質抽樣與展示子集 MUST 分別使用不同的 Neo4j Community 容器／volume（`quality_sample_v1` 與 `demo_securities_v1` 不可共用一個資料庫），網站 Graph API 只能讀展示容器。
 - **FR-015**: 每一批匯入 MUST 保存可追溯 manifest：profile、seed、來源快照時間、選取規則／SQL、實際筆數、layers 計數與執行參數（不得含密碼）。
 - **FR-016**: 增量刪除與失效同步測試 MUST 只在專用測試 PostgreSQL／Neo4j 執行，且程式 MUST 在刪除測試開始前驗證測試環境標記／DSN，禁止對正式資料庫執行刪除測試。
 - **FR-017**: 匯入 MUST 在完成後核對 PostgreSQL 與 Neo4j 在作用範圍內的節點與關係數量，差異超出容忍值時回報失敗。
 
 #### Unresolved 與品質驗證
 
-- **FR-018**: 匯入 MUST 將所有無法解析的引用輸出到 unresolved 報表（JSONL、CSV 與 Markdown 摘要），每筆包含 `run_id`、`profile`、`jid`、原始 `law_name`／`article_no`、原因、候選法規鍵與來源 `content_hash`；不得靜默丟棄。
+- **FR-018**: 匯入 MUST 將所有無法解析的引用輸出到 unresolved 報表（JSONL、CSV 與 Markdown 摘要），每筆包含 `run_id`、`profile`、`jid`、原始 `law_name`／`article_no`、原因、候選法規鍵與來源 `content_hash`；不得靜默丟棄。unresolved MUST 只描述 parser 已產生但無法映射的引用，不得宣稱或當成 parser 漏抓率；parser 漏抓由 016 召回率驗收負責。
 - **FR-019**: unresolved 原因至少區分 `malformed_citation`、`law_not_found`、`law_ambiguous`、`article_not_found`、`non_article_heading`、`article_ambiguous`、`judgment_not_current`、`source_missing`，並輸出總引用數、已解析數、未解析數與比例。
 - **FR-020**: 品質驗收 MUST 對照原始判決全文抽查 50 條 `CITES` 邊的精確率（不是只對照 PostgreSQL `citations` JSON），逐筆保存判定與分母。
 - **FR-021**: 品質驗收 MUST 人工通讀 30 篇判決全文，列出所有應收錄引用，計算召回率並記錄漏抓原因（parser、法規名對應、條號正規化、unresolved 或其他）。
@@ -149,7 +150,7 @@
 - **FR-025**: Graph API MUST 明確區分找不到條文、沒有關係、Neo4j 未設定／不可用與參數錯誤，不得以空結果掩蓋服務錯誤。
 - **FR-026**: 網站 MUST 新增側邊欄分組「知識圖譜」與子項目「條文關聯搜尋」，提供法規／條文查詢、共引條文、引用判決、來源連結與 `CITES` 語意提醒。
 - **FR-027**: 查詢結果 MUST 可連結回既有法規／條文與判決詳情或原始資料位置；無結果時顯示空狀態，服務不可用時顯示降級狀態。
-- **FR-028**: Graph API 與頁面 MUST 遵循既有 route policy／權限與 demo 行為；第一版不得擴大公開或 demo 功能範圍，實作時須明確登錄路由政策。
+- **FR-028**: Graph API 與頁面 MUST 遵循既有 route policy／權限與 demo 行為；第一版 Graph API 預設唯讀 `ADMIN_ONLY`、不得擴大公開或 demo 功能範圍；面試官操作展示需另開具名唯讀 demo 規格或先提供錄影／截圖，不得直接公開 admin API。
 
 #### 為什麼用 Neo4j：固定題目比較
 
@@ -157,6 +158,7 @@
 - **FR-030**: 同一組題目 MUST 在相同證券交易法展示子集上分別以（a）既有向量檢索、（b）PostgreSQL SQL、（c）Neo4j 圖譜查詢執行，記錄正確率與 p50／p95 延遲。
 - **FR-031**: 比較報告 MUST 記錄方法、查詢條件、資料／程式版本、逐題結果與延遲；若 Neo4j 無可量測優勢，必須如實記錄並提出決策建議。
 - **FR-032**: 所有比較與人工稽核輸出 MUST 可重跑且不修改正式 RAG、ETL、索引與資料表。
+- **FR-033**: 015 實作與驗收 MUST 以 `specs/016-citation-parser-fix` 修正後的 parser 輸出為輸入；第一版只重抽品質抽樣與證券交易法展示子集，且重抽前必須以全文找候選判決（不得只沿用既有 `citations`）；全量 4,714,967 筆重抽不在 015 範圍。
 
 ### Key Entities
 
@@ -176,7 +178,7 @@
 
 - **SC-001**: Ontology 契約存在且包含節點、關係、唯一鍵、語意、來源映射與 unresolved 原因；匯入、API 與 UI 均使用同一份鍵定義。
 - **SC-002**: 實作前 SQL 驗證結果顯示正式 Article 鍵 (`source_type + law_key + article_match_key`) 重複群組為 0；章節標題排除筆數與原因有記錄；2026-12-27 唯讀快照已確認 222,152 筆 `article_type='A'` 正式條文唯一、14,843 筆 `article_type='C'` 章節列排除。
-- **SC-003**: 品質抽樣 manifest 恰為 1,000 筆且符合五類分層（或記錄不足時的回填規則）；證券交易法展示 manifest 獨立存在且不被品質抽樣替代。
+- **SC-003**: 品質抽樣 manifest 恰為 1,000 筆且符合五類可取得分層（150／250／200／100／300；不足時依 manifest 回填規則記錄）；不含已被 SQL 證實為 0 筆的無引用分層；證券交易法展示 manifest 與其專用 Neo4j 容器獨立存在且不被品質抽樣替代。
 - **SC-004**: 在測試環境重跑匯入後，各 label 節點數與 `PART_OF`／`CITES` 關係數不變；修改與移除測試資料後，過期節點／關係清除成功且正式資料庫零變更。
 - **SC-005**: 所有輸入引用都有結果：要嘛建立／合併圖譜關係，要嘛出現在 unresolved 報表；報表包含總數、各原因計數與比例，且沒有靜默丟棄。
 - **SC-006**: 對照原始判決全文的 50 條精確率至少 48/50（96%）；30 篇人工通讀的引用召回率至少 90%，且兩份報告都列分子／分母、抽樣方式與失敗案例。
@@ -184,14 +186,17 @@
 - **SC-008**: 約 12 題以上的固定題目全部完成向量、SQL、Neo4j 三方法比較，報告包含每題正確性、總正確率、p50／p95 延遲與資料版本；若 Neo4j 無優勢，報告明確記錄。
 - **SC-009**: API 與「條文關聯搜尋」頁面可查詢展示子集，顯示共引條文、引用判決與來源連結；空結果與服務不可用狀態可辨識；既有 RAG／ETL／資料頁測試不退化。
 - **SC-010**: 所有新增測試、既有 pytest、ruff 與前端建置檢查通過；需求頁只有在 SC-002～SC-007 與功能頁面驗收通過後才把 `Neo4j`、`Ontology 搜尋資料庫` 從「規劃中」改為連結。
+- **SC-011**: 015 不得在 016 parser 修正與重抽完成前核准／開始匯入；016 必須以 200 篇量測基準及人工抽樣證明 `X之N條`、`X-N條`、並列條號、`同法` 等漏抓已修正，且 015 的第一版輸入來自由全文候選搜尋重抽的品質抽樣與展示子集。
 
 ## Assumptions
 
 - 專案採既有 Spec Kit 結構（`specs/`、`.specify/`）；本文件建立階段不修改應用程式碼、資料庫、Docker Compose 或依賴設定，也不 commit／push。
-- PostgreSQL 為唯一權威資料來源；Neo4j 在實作階段才新增 Docker service 與 Python driver，且連線資訊只用環境變數，不提交密碼。
-- 2026-12-27 的唯讀盤點顯示：現行 `law_documents` 11,809 筆（law 1,351、order 10,458）、`judgment_documents` 4,714,967 筆、現行版本條文 236,995 筆（正式 A 條文 222,152、章節 C 14,843）；實作前仍須對最新快照重跑 SQL 驗證。
+- PostgreSQL 為唯一權威資料來源；Neo4j 在實作階段才新增兩個 Docker service（quality、demo）、各自 volume／port 與 Python driver，且連線資訊只用環境變數，不提交密碼。
+- 2026-12-27 的唯讀盤點顯示：現行 `law_documents` 11,809 筆（law 1,351、order 10,458）、`judgment_documents` 4,714,967 筆（全部 `citation_count > 0`、`citations` 非空）、現行版本條文 236,995 筆（正式 A 條文 222,152、章節 C 14,843）；實作前仍須對最新快照重跑 SQL 驗證。
+- 200 篇分層抽樣量測（四層各 50 篇）確認現行 parser 會漏抓並列條號、同法與部分 `之／-` 條號；因此 **015 不得先於 `specs/016-citation-parser-fix` 核准實作**。第一版重抽以全文候選搜尋進行，只重抽品質抽樣 1,000 與證券交易法展示子集；全量 4,714,967 筆重抽不在 015 範圍。
 - 第一版只做品質抽樣 1,000 筆與證券交易法展示子集，不做全量判決圖譜；人工精確率／召回率審閱由維護者或指定審閱者完成，可由代理準備抽樣與紀錄表。
 - 向量檢索比較使用既有 RAG 查詢與索引能力；SQL 比較使用 PostgreSQL 唯讀查詢；比較須固定相同語料範圍、資料版本與查詢條件。
-- `specs/014-agent-readiness/decision.md` 尚未核准；P0 以 Ollama `gemma3:27b` JSON 模式為建議，但正式 runtime 文件／環境以 llama-server 為主；**016 Agent 核准前必須確認正式執行環境是否一致，不同則重測 P0**（不在 015 範圍）。
+- `specs/014-agent-readiness/decision.md` 尚未核准；P0 以 Ollama `gemma3:27b` JSON 模式為建議，但正式 runtime 文件／環境以 llama-server 為主；**後續 Agent spec 核准前必須確認正式執行環境是否一致，不同則重測 P0**（不在 015 範圍；016 已保留給 citation parser 修正）。
 - 公開 repo 的敏感資訊清理（admin email／內網 hostname 等）不阻塞 015，但列為投履歷前必須完成的發布前檢查，不屬於本 feature 的程式變更。
+- Graph API v1 預設唯讀 ADMIN_ONLY；面試官可操作展示另開唯讀 demo 規格或先以錄影／截圖呈現，不在 015 擴大公開範圍。
 - Power BI、LLM LoRA、Agent 實作與正式部署不在 015 範圍。
