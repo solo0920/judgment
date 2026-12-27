@@ -6867,3 +6867,22 @@ def test_settings_trigger_lives_in_account_menu() -> None:
     assert "document.addEventListener(\"click\", (event) => {" in settings_js
     assert 'event.target.closest?.("#settings-trigger")' in settings_js
     assert "focusTrigger()" in settings_js
+
+
+def test_stale_rag_render_keeps_active_sidebar_library() -> None:
+    root = Path(__file__).resolve().parents[1]
+    static_assets = root / "src" / "judgment" / "web" / "static" / "assets"
+    rag_js = (static_assets / "js" / "pages" / "rag.js").read_text(
+        encoding="utf-8"
+    )
+    demo_js = (static_assets / "js" / "demo.js").read_text(encoding="utf-8")
+    assert (
+        "sidebarLibraryMounted && sidebarLibrarySlot.contains(library)"
+        in rag_js
+    )
+    assert "sidebarLibrarySlot.replaceChildren(library);" in rag_js
+    demo_load = demo_js.split("export async function loadDemoContext()", 1)[1]
+    demo_load = demo_load.split("export function applyDemoShell()", 1)[0]
+    assert demo_load.index("if (context.admin)") < demo_load.index(
+        "saveDemoContext();"
+    )

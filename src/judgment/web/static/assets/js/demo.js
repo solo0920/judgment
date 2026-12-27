@@ -122,10 +122,10 @@ export async function loadDemoContext() {
   context.reason = demo?.reason || "";
   context.me = me;
   context.loaded = true;
-  saveDemoContext();
   if (context.admin) {
     context.enabled = false;
   }
+  saveDemoContext();
   return context;
 }
 

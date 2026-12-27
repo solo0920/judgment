@@ -4584,7 +4584,7 @@ export async function render(root) {
     stopFlowUpdates();
     closeHistoryMenu();
     closeOpinionPanels();
-    if (sidebarLibraryMounted) {
+    if (sidebarLibraryMounted && sidebarLibrarySlot.contains(library)) {
       sidebarLibrarySlot.replaceChildren();
       document.body.classList.remove("rag-sidebar-active");
     }
