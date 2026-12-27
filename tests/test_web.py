@@ -6954,6 +6954,8 @@ def test_speckit_sidebar_workspace_sources() -> None:
         "檔案時間",
         "Agent 自驗收",
         "implementation_ready",
+        "待驗收文件路徑",
+        "目前沒有待驗收文件",
         "data-speckit-records-filter",
         "speckit-acceptance-doc-name",
         "speckit-acceptance-article",

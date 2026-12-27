@@ -679,11 +679,37 @@ export async function render(root) {
     );
   };
 
+  const pendingAcceptanceDocs = () =>
+    (state.acceptance.payload?.documents || []).filter(
+      (doc) => Number(doc.pending || 0) > 0,
+    );
+
+  const ensureAcceptanceSelection = () => {
+    const acceptance = state.acceptance;
+    if (!acceptance.payload) return;
+    const pendingDocs = pendingAcceptanceDocs();
+    if (!pendingDocs.some((doc) => doc.document === acceptance.selectedDoc)) {
+      acceptance.selectedDoc = pendingDocs[0]?.document || "";
+      acceptance.selectedItemId = "";
+    }
+    if (acceptance.selectedDoc) {
+      const items = acceptanceItemsForDoc(acceptance.selectedDoc);
+      if (
+        !acceptance.selectedItemId ||
+        !items.some((item) => item.id === acceptance.selectedItemId)
+      ) {
+        acceptance.selectedItemId = items[0]?.id || "";
+      }
+    } else {
+      acceptance.selectedItemId = "";
+    }
+  };
+
   const acceptanceDocsMarkup = () => {
     const acceptance = state.acceptance;
     const payload = acceptance.payload;
     if (!payload) return "";
-    const docs = (payload.documents || []).filter(
+    const docs = pendingAcceptanceDocs().filter(
       (doc) =>
         matchesQuery(acceptance.query, [doc.title, doc.document, doc.group]) ||
         acceptanceItemsForDoc(doc.document).some((item) =>
@@ -691,7 +717,11 @@ export async function render(root) {
         ),
     );
     if (!docs.length) {
-      return `<p class="speckit-side-empty">找不到符合的驗收文件。</p>`;
+      return `<p class="speckit-side-empty">${
+        acceptance.query
+          ? "找不到符合的待驗收文件。"
+          : "目前沒有待驗收文件，已完成項目請至「驗收記錄」查看。"
+      }</p>`;
     }
     return docs
       .map((doc) => {
@@ -707,9 +737,7 @@ export async function render(root) {
           <span class="speckit-doc-path">${escapeHtml(doc.title || "")}</span>
           <span class="speckit-doc-progress">
             <span class="speckit-progress-count">${reviewed}/${doc.total}</span>
-            ${Number(doc.pending || 0) > 0
-              ? `<span class="speckit-progress-pending">${doc.pending} 待驗收</span>`
-              : `<span class="speckit-progress-done">已完成</span>`}
+            <span class="speckit-progress-pending">${doc.pending} 待驗收</span>
           </span>
         </button>`;
       })
@@ -770,8 +798,8 @@ export async function render(root) {
         aria-label="搜尋驗收文件與內容"
         value="${escapeHtml(acceptance.query)}"
       />
-      <section class="speckit-side-section" aria-label="驗收文件">
-        <h3 class="speckit-side-section-title">文件路徑（${payload.documents?.length || 0}）</h3>
+      <section class="speckit-side-section" aria-label="待驗收文件">
+        <h3 class="speckit-side-section-title">待驗收文件路徑（${pendingAcceptanceDocs().length}）</h3>
         <div class="speckit-acceptance-docs" data-speckit-acceptance-docs>
           ${acceptanceDocsMarkup()}
         </div>
@@ -845,10 +873,13 @@ export async function render(root) {
     }
     const doc = acceptanceDocFor(acceptance.selectedDoc);
     if (!doc) {
+      const hasPending = pendingAcceptanceDocs().length > 0;
       holder.innerHTML = `<div class="speckit-main-card">${emptyState({
         iconName: "shield",
-        title: "選擇驗收文件",
-        text: "從左側選擇文件路徑後，即可在文章中檢視並驗收該文件包含的內容。",
+        title: hasPending ? "選擇驗收文件" : "目前沒有待驗收文件",
+        text: hasPending
+          ? "從左側選擇文件路徑後，即可在文章中檢視並驗收該文件包含的內容。"
+          : "所有待驗收文件都已完成，歷史驗收紀錄請至「驗收記錄」查看。",
       })}</div>`;
       return;
     }
@@ -968,28 +999,13 @@ export async function render(root) {
         acceptance.pendingTarget = null;
       }
       if (
-        !acceptance.selectedDoc ||
+        acceptance.selectedDoc &&
         !documents.some((doc) => doc.document === acceptance.selectedDoc)
       ) {
-        const preferred =
-          documents.find((doc) => Number(doc.pending || 0) > 0) ||
-          documents[0];
-        acceptance.selectedDoc = preferred?.document || "";
+        acceptance.selectedDoc = "";
         acceptance.selectedItemId = "";
       }
-      if (
-        !acceptance.selectedItemId ||
-        !items.some(
-          (item) =>
-            item.id === acceptance.selectedItemId &&
-            item.document === acceptance.selectedDoc,
-        )
-      ) {
-        const first = items.find(
-          (item) => item.document === acceptance.selectedDoc,
-        );
-        acceptance.selectedItemId = first?.id || "";
-      }
+      ensureAcceptanceSelection();
       renderAcceptanceSide();
       renderAcceptanceMain();
       updateTabCounts();
@@ -1041,6 +1057,7 @@ export async function render(root) {
       state.records.stale = true;
       acceptance.bulkSaving = false;
       acceptance.savingId = "";
+      ensureAcceptanceSelection();
       renderAcceptanceSide();
       renderAcceptanceMain();
       updateTabCounts();
@@ -1100,6 +1117,7 @@ export async function render(root) {
       }
       state.records.stale = true;
       acceptance.savingId = "";
+      ensureAcceptanceSelection();
       renderAcceptanceSide();
       renderAcceptanceMain();
       updateTabCounts();
