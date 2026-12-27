@@ -6988,17 +6988,22 @@ def test_ai_requirements_sidebar_workspace_sources() -> None:
     for marker in (
         "export const REQUIREMENT_ROLES",
         "export const REQUIREMENT_TABS",
+        "renderRequirementArticle",
         "Data Architect, Knowledge Graph Engineer",
+        "Power BI",
+        "ETL",
+        "Neo4j",
         "開發 Agent 流程與平台服務",
-        "開發與建置 Ontology 搜尋資料庫",
+        "Ontology 搜尋資料庫",
         "平台 UX/UI 設計與開發",
-        "requirements-table",
-        "data-requirement-rows",
+        "requirements-article",
+        "data-requirement-feature",
+        "網站功能列表",
         "judgment:subnav",
     ):
         assert marker in page_js
-    assert ".requirements-table" in css
-    assert ".requirements-detail-body" in css
+    assert ".requirements-article" in css
+    assert ".requirements-feature-list" in css
 
 
 def test_speckit_routes_are_admin_only_and_not_demo_features() -> None:

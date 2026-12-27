@@ -5,11 +5,11 @@ import {
   REQUIREMENT_ROLES,
   REQUIREMENT_TABS,
   normalizeRequirementTab,
-  renderRequirementRows,
+  renderRequirementArticle,
   requirementRoleByTab,
 } from "../src/judgment/web/static/assets/js/pages/requirements.js";
 
-test("requirements define the four requested AI engineer roles", () => {
+test("requirements define the four requested roles and their website features", () => {
   assert.deepEqual(REQUIREMENT_TABS, [
     "knowledge-graph",
     "ai-engineer",
@@ -17,43 +17,61 @@ test("requirements define the four requested AI engineer roles", () => {
     "frontend-ux",
   ]);
   assert.equal(REQUIREMENT_ROLES.length, 4);
-  const text = JSON.stringify(REQUIREMENT_ROLES);
-  for (const phrase of [
-    "Data Architect, Knowledge Graph Engineer",
-    "知識語意資料結構",
-    "知識圖譜設計工程師",
-    "BI Engineer",
-    "資料工程師",
+  assert.deepEqual(requirementRoleByTab("knowledge-graph").features, [
     "Power BI",
     "ETL",
     "Neo4j",
-    "AI Engineer",
+  ]);
+  assert.deepEqual(requirementRoleByTab("ai-engineer").features, [
     "AI / GenAI / Agent / LLM / RAG",
     "開發 Agent 流程與平台服務",
     "LLM 調校",
-    "Full Stack Developer",
-    "資料 Pipeline / ETL 處理 / 系統開發設計工程師",
-    "開發與建置 Ontology 搜尋資料庫",
+  ]);
+  const fullStackFeatures = requirementRoleByTab("full-stack").features;
+  for (const feature of [
+    "資料 Pipeline",
+    "ETL 處理",
+    "系統開發設計",
+    "Ontology 搜尋資料庫",
     "系統平台框架開發",
     "資料串接整合與清洗",
     "資料視覺化",
-    "Frontend / UX 平台前介面與 UX 設計工程師",
-    "平台 UX/UI 設計與開發",
   ]) {
-    assert.equal(text.includes(phrase), true, `missing requirement phrase: ${phrase}`);
+    assert.equal(fullStackFeatures.includes(feature), true, `missing feature: ${feature}`);
   }
+  assert.deepEqual(requirementRoleByTab("frontend-ux").features, [
+    "平台前介面",
+    "平台 UX/UI 設計與開發",
+  ]);
+  assert.equal(normalizeRequirementTab("missing"), "knowledge-graph");
 });
 
-test("requirements normalize tabs and render selected role rows", () => {
-  assert.equal(normalizeRequirementTab("missing"), "knowledge-graph");
-  assert.equal(requirementRoleByTab("full-stack").title, "Full Stack Developer");
+test("requirements render only the selected role article and its feature list", () => {
+  const first = renderRequirementArticle("knowledge-graph");
+  assert.equal(first.includes('data-requirement-article="knowledge-graph"'), true);
+  assert.equal(first.includes('data-requirement-article="ai-engineer"'), false);
+  assert.equal((first.match(/data-requirement-feature>/g) || []).length, 3);
+  for (const feature of ["Power BI", "ETL", "Neo4j"]) {
+    assert.equal(first.includes(`>${feature}<`), true);
+  }
+  assert.equal(first.includes("Ontology 搜尋資料庫"), false);
+  assert.equal(first.includes("LLM 調校"), false);
 
-  const rows = renderRequirementRows("ai-engineer");
-  assert.equal((rows.match(/data-requirement-row=/g) || []).length, 4);
-  assert.equal(
-    rows.match(/<tr data-requirement-row="([^"]+)" class="is-selected">/)?.[1],
-    "ai-engineer",
-  );
-  assert.equal(rows.includes("Power BI"), true);
-  assert.equal(rows.includes("Ontology"), true);
+  const second = renderRequirementArticle("ai-engineer");
+  assert.equal(second.includes('data-requirement-article="ai-engineer"'), true);
+  assert.equal((second.match(/data-requirement-feature>/g) || []).length, 3);
+  assert.equal(second.includes("開發 Agent 流程與平台服務"), true);
+  assert.equal(second.includes("Power BI"), false);
+  assert.equal(second.includes("Neo4j"), false);
+
+  const third = renderRequirementArticle("full-stack");
+  assert.equal(third.includes('data-requirement-article="full-stack"'), true);
+  assert.equal(third.includes("Ontology 搜尋資料庫"), true);
+  assert.equal(third.includes("資料視覺化"), true);
+  assert.equal(third.includes("Neo4j"), false);
+
+  const fourth = renderRequirementArticle("frontend-ux");
+  assert.equal(fourth.includes('data-requirement-article="frontend-ux"'), true);
+  assert.equal(fourth.includes("平台 UX/UI 設計與開發"), true);
+  assert.equal(fourth.includes("Power BI"), false);
 });

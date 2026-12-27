@@ -227,7 +227,7 @@ test(
 );
 
 test(
-  "AI engineer requirements page is public and switches sidebar roles",
+  "AI engineer requirements page is public and lists selected role features",
   { skip: !chrome, timeout: 25000 },
   async () => {
     const browser = await openCdp();
@@ -243,64 +243,110 @@ test(
       const initial = await browser.evaluate(`(() => {
         const group = document.querySelector('[data-nav-group="requirements"]');
         const link = group?.querySelector('.nav-link[data-route="requirements"]');
-        const rows = [...document.querySelectorAll("[data-requirement-row]")];
+        const articles = [...document.querySelectorAll("[data-requirement-article]")];
+        const article = articles[0] || null;
         return {
           groupHidden: Boolean(group?.hidden),
           linkHidden: Boolean(link?.hidden),
           title: document.querySelector(".requirements-page .page-title")?.textContent?.trim(),
-          rowCount: rows.length,
-          selected: rows.find((row) => row.classList.contains("is-selected"))?.dataset.requirementRow,
-          detail: document.querySelector("[data-requirement-detail-role]")?.dataset.requirementDetailRole,
+          articleCount: articles.length,
+          article: article?.dataset.requirementArticle || "",
+          features: [...(article?.querySelectorAll("[data-requirement-feature]") || [])].map(
+            (item) => item.querySelector(".requirements-feature-name")?.textContent?.trim(),
+          ),
           hash: location.hash,
-          text: document.querySelector("[data-requirement-detail]")?.textContent || "",
+          text: article?.textContent || "",
         };
       })()`);
       assert.equal(initial.groupHidden, false);
       assert.equal(initial.linkHidden, false);
       assert.equal(initial.title, "AI工程師需求");
-      assert.equal(initial.rowCount, 4);
-      assert.equal(initial.selected, "knowledge-graph");
-      assert.equal(initial.detail, "knowledge-graph");
+      assert.equal(initial.articleCount, 1);
+      assert.equal(initial.article, "knowledge-graph");
+      assert.deepEqual(initial.features, ["Power BI", "ETL", "Neo4j"]);
       assert.equal(initial.hash, "#/requirements/knowledge-graph");
-      assert.equal(initial.text.includes("Neo4j"), true);
+      assert.equal(initial.text.includes("LLM 調校"), false);
 
       await browser.evaluate(
         "document.querySelector('[data-nav-group=\"requirements\"] [data-nav-tab=\"ai-engineer\"]').click()",
       );
       await waitFor(() =>
         browser.evaluate(
-          "document.querySelector('[data-requirement-detail-role]')?.dataset.requirementDetailRole === 'ai-engineer'",
+          "document.querySelector('[data-requirement-article]')?.dataset.requirementArticle === 'ai-engineer'",
         ),
       );
-      const switched = await browser.evaluate(`(() => ({
-        hash: location.hash,
-        selected: document.querySelector("[data-requirement-row].is-selected")?.dataset.requirementRow,
-        detail: document.querySelector("[data-requirement-detail-role]")?.dataset.requirementDetailRole,
-        activeTab: document.querySelector('[data-nav-group="requirements"] .nav-sublink.is-active')?.dataset.navTab,
-        open: document.querySelector('[data-nav-group="requirements"]').classList.contains("is-open"),
-        text: document.querySelector("[data-requirement-detail]")?.textContent || "",
-      }))()`);
+      const switched = await browser.evaluate(`(() => {
+        const articles = [...document.querySelectorAll("[data-requirement-article]")];
+        const article = articles[0] || null;
+        return {
+          hash: location.hash,
+          articleCount: articles.length,
+          article: article?.dataset.requirementArticle || "",
+          features: [...(article?.querySelectorAll("[data-requirement-feature]") || [])].map(
+            (item) => item.querySelector(".requirements-feature-name")?.textContent?.trim(),
+          ),
+          activeTab: document.querySelector('[data-nav-group="requirements"] .nav-sublink.is-active')?.dataset.navTab,
+          open: document.querySelector('[data-nav-group="requirements"]').classList.contains("is-open"),
+          text: article?.textContent || "",
+        };
+      })()`);
       assert.equal(switched.hash, "#/requirements/ai-engineer");
-      assert.equal(switched.selected, "ai-engineer");
-      assert.equal(switched.detail, "ai-engineer");
+      assert.equal(switched.articleCount, 1);
+      assert.equal(switched.article, "ai-engineer");
+      assert.deepEqual(switched.features, [
+        "AI / GenAI / Agent / LLM / RAG",
+        "開發 Agent 流程與平台服務",
+        "LLM 調校",
+      ]);
       assert.equal(switched.activeTab, "ai-engineer");
       assert.equal(switched.open, true);
-      assert.equal(switched.text.includes("開發 Agent 流程與平台服務"), true);
+      assert.equal(switched.text.includes("Neo4j"), false);
 
       await browser.evaluate(
-        "document.querySelector('[data-requirement-row=\"full-stack\"] .requirements-role-link').click()",
+        "document.querySelector('[data-nav-group=\"requirements\"] [data-nav-tab=\"full-stack\"]').click()",
       );
       await waitFor(() =>
         browser.evaluate(
-          "document.querySelector('[data-requirement-detail-role]')?.dataset.requirementDetailRole === 'full-stack' && location.hash === '#/requirements/full-stack'",
+          "document.querySelector('[data-requirement-article]')?.dataset.requirementArticle === 'full-stack'",
         ),
       );
-      const linked = await browser.evaluate(`(() => ({
-        selected: document.querySelector("[data-requirement-row].is-selected")?.dataset.requirementRow,
-        text: document.querySelector("[data-requirement-detail]")?.textContent || "",
-      }))()`);
-      assert.equal(linked.selected, "full-stack");
-      assert.equal(linked.text.includes("Ontology"), true);
+      const fullStack = await browser.evaluate(`(() => {
+        const article = document.querySelector("[data-requirement-article]");
+        return {
+          hash: location.hash,
+          features: [...(article?.querySelectorAll("[data-requirement-feature]") || [])].map(
+            (item) => item.querySelector(".requirements-feature-name")?.textContent?.trim(),
+          ),
+          text: article?.textContent || "",
+        };
+      })()`);
+      assert.equal(fullStack.hash, "#/requirements/full-stack");
+      assert.equal(fullStack.features.includes("Ontology 搜尋資料庫"), true);
+      assert.equal(fullStack.features.includes("資料視覺化"), true);
+      assert.equal(fullStack.text.includes("Power BI"), false);
+
+      await browser.evaluate(
+        "document.querySelector('[data-nav-group=\"requirements\"] [data-nav-tab=\"frontend-ux\"]').click()",
+      );
+      await waitFor(() =>
+        browser.evaluate(
+          "document.querySelector('[data-requirement-article]')?.dataset.requirementArticle === 'frontend-ux'",
+        ),
+      );
+      const frontend = await browser.evaluate(`(() => {
+        const article = document.querySelector("[data-requirement-article]");
+        return {
+          hash: location.hash,
+          features: [...(article?.querySelectorAll("[data-requirement-feature]") || [])].map(
+            (item) => item.querySelector(".requirements-feature-name")?.textContent?.trim(),
+          ),
+        };
+      })()`);
+      assert.equal(frontend.hash, "#/requirements/frontend-ux");
+      assert.deepEqual(frontend.features, [
+        "平台前介面",
+        "平台 UX/UI 設計與開發",
+      ]);
     } finally {
       browser.close();
     }
