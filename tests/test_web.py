@@ -6886,3 +6886,21 @@ def test_stale_rag_render_keeps_active_sidebar_library() -> None:
     assert demo_load.index("if (context.admin)") < demo_load.index(
         "saveDemoContext();"
     )
+
+
+def test_rag_conversation_library_sits_under_rag_nav_item() -> None:
+    root = Path(__file__).resolve().parents[1]
+    static_assets = root / "src" / "judgment" / "web" / "static" / "assets"
+    index_html = (
+        root / "src" / "judgment" / "web" / "static" / "index.html"
+    ).read_text(encoding="utf-8")
+    css = (static_assets / "styles.css").read_text(encoding="utf-8")
+    rag_index = index_html.index('data-route="rag"')
+    library_index = index_html.index('id="app-sidebar-library"')
+    data_index = index_html.index('data-nav-group="data"')
+    assert rag_index < library_index < data_index
+    primary_nav = css.split(".app-sidebar .primary-nav {", 1)[1].split(
+        "}", 1
+    )[0]
+    assert "flex: 1;" in primary_nav
+    assert "min-height: 0;" in primary_nav
