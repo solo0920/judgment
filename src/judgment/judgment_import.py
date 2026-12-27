@@ -23,6 +23,7 @@ from sqlalchemy import delete, func, select
 from .config import Settings
 from .courts import normalize_court
 from .db import build_engine, build_session_factory, init_db
+from .judgment_citations import article_match_key
 from .judgment_duckdb import candidate_count, iter_candidate_batches
 from .judgment_backup import (
     find_previous_raw_parquet,
@@ -46,9 +47,27 @@ from .processing_state import ProcessingStateStore, parent_run_id
 
 logger = logging.getLogger(__name__)
 
+_ARTICLE_NUMBER_PATTERN = r"[0-9〇零一二三四五六七八九十百千萬億]+"
+_ARTICLE_HYPHEN = r"[-－–—‑‒−]"
 ARTICLE_PATTERN = (
-    r"第[0-9〇零一二三四五六七八九十百千萬億]+條"
-    r"(?:之[0-9〇零一二三四五六七八九十百千萬億]+)?"
+    rf"第{_ARTICLE_NUMBER_PATTERN}(?:條(?:之{_ARTICLE_NUMBER_PATTERN})?"
+    rf"|之{_ARTICLE_NUMBER_PATTERN}條|{_ARTICLE_HYPHEN}{_ARTICLE_NUMBER_PATTERN}條)"
+)
+_ARTICLE_RE = re.compile(ARTICLE_PATTERN)
+_ARTICLE_MODIFIER_RE = re.compile(
+    rf"第{_ARTICLE_NUMBER_PATTERN}(?:項|款|目|點)"
+)
+_ARTICLE_LIST_SEPARATOR_RE = re.compile(r"(?:以及|[、,，及或與])")
+_GENERIC_LAW_ARTICLE_RE = re.compile(
+    rf"(?P<law>[\u4e00-\u9fff]{{1,24}}?(?:法|條例|規則|辦法|準則|通則|細則))"
+    rf"{ARTICLE_PATTERN}"
+)
+_PREPOSITIONED_LAW_RE = re.compile(
+    r"(?:依|按|適用|違反|觸犯|係犯|涉犯|犯)"
+    r"(?P<law>[\u4e00-\u9fff]{2,20}(?:法|條例|規則|辦法|準則|通則|細則))"
+)
+_FALSE_LAW_WORDS = frozenset(
+    {"依法", "守法", "合法", "違法", "方法", "說法", "用法", "適法"}
 )
 
 
@@ -62,7 +81,7 @@ class LawList:
 
 @dataclass(frozen=True)
 class CitationResult:
-    citations: Tuple[Dict[str, str], ...]
+    citations: Tuple[Dict[str, Any], ...]
     matched_laws: Tuple[str, ...]
 
 
@@ -85,6 +104,165 @@ def _archive_order_key(archive: Path) -> tuple[str, str]:
 
 def _normalize_for_match(value: str) -> str:
     return re.sub(r"\s+", "", unicodedata.normalize("NFKC", value))
+
+
+def _normalize_with_offsets(
+    value: str,
+) -> Tuple[str, List[int], List[int]]:
+    """Normalize text and map each normalized char to original offsets.
+
+    The parser matches on NFKC/whitespace-stripped text, while CitationItem
+    source locations must refer to the original full_text.  Mapping each
+    normalized character to its original [start, end) span preserves offsets
+    across whitespace removal and multi-character NFKC expansions.
+    """
+
+    text = str(value or "")
+    chars: List[str] = []
+    starts: List[int] = []
+    ends: List[int] = []
+    index = 0
+    while index < len(text):
+        end_index = index + 1
+        while end_index < len(text) and unicodedata.combining(text[end_index]):
+            end_index += 1
+        normalized = unicodedata.normalize("NFKC", text[index:end_index])
+        for char in normalized:
+            if char.isspace():
+                continue
+            chars.append(char)
+            starts.append(index)
+            ends.append(end_index)
+        index = end_index
+    return "".join(chars), starts, ends
+
+
+@lru_cache(maxsize=16)
+def _law_names_from_pattern_source(source: str) -> Tuple[str, ...]:
+    """Recover whitelist law names from a pattern built by build_citation_pattern."""
+
+    if not source.startswith("("):
+        return ()
+    depth = 0
+    escaped = False
+    group_end: Optional[int] = None
+    for index, char in enumerate(source):
+        if escaped:
+            escaped = False
+            continue
+        if char == "\\":
+            escaped = True
+            continue
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                group_end = index
+                break
+    if group_end is None:
+        return ()
+    content = source[1:group_end]
+    parts: List[str] = []
+    buffer: List[str] = []
+    escaped = False
+    for char in content:
+        if escaped:
+            buffer.append(char)
+            escaped = False
+            continue
+        if char == "\\":
+            escaped = True
+            continue
+        if char == "|":
+            parts.append("".join(buffer))
+            buffer = []
+            continue
+        buffer.append(char)
+    parts.append("".join(buffer))
+    return tuple(part for part in parts if part)
+
+
+def _law_names_from_pattern(pattern: re.Pattern[str]) -> Tuple[str, ...]:
+    source = getattr(pattern, "pattern", str(pattern))
+    return _law_names_from_pattern_source(source)
+
+
+def _valid_alias(alias: str, law: str, whitelist: Sequence[str]) -> bool:
+    if not alias or len(alias) < 2 or len(alias) > 20:
+        return False
+    if alias in whitelist:
+        return False
+    if any(alias in name or name in alias for name in whitelist):
+        return False
+    if not re.search(r"(?:法|條例|規則|辦法|準則|通則|細則)$", alias):
+        return False
+    return alias != law
+
+
+def _parse_article_entries(
+    normalized: str,
+    start_index: int,
+) -> Tuple[List[Dict[str, Any]], int]:
+    """Parse an article token plus adjacent/cross-modifier parallel articles."""
+
+    match = _ARTICLE_RE.match(normalized, start_index)
+    if not match:
+        return [], start_index
+    entries: List[Dict[str, Any]] = []
+    current_start = start_index
+    current_match = match
+    while True:
+        modifier_end = current_match.end()
+        while True:
+            modifier = _ARTICLE_MODIFIER_RE.match(normalized, modifier_end)
+            if not modifier:
+                break
+            modifier_end = modifier.end()
+        entries.append(
+            {
+                "article": current_match.group(0),
+                "article_start": current_start,
+                "article_end": modifier_end,
+            }
+        )
+        separator = _ARTICLE_LIST_SEPARATOR_RE.match(normalized, modifier_end)
+        if not separator:
+            return entries, modifier_end
+        next_start = separator.end()
+        next_match = _ARTICLE_RE.match(normalized, next_start)
+        if not next_match:
+            return entries, modifier_end
+        current_start = next_start
+        current_match = next_match
+
+
+def _same_law_context_ok(
+    normalized: str,
+    last_context_end: int,
+    same_start: int,
+    whitelist: Sequence[str],
+) -> bool:
+    if last_context_end > same_start:
+        return False
+    if same_start - last_context_end > 1200:
+        return False
+    window = normalized[last_context_end:same_start]
+    if not window:
+        return True
+    for match in _GENERIC_LAW_ARTICLE_RE.finditer(window):
+        law = match.group("law")
+        if law in _FALSE_LAW_WORDS:
+            continue
+        if not any(law.endswith(name) for name in whitelist):
+            return False
+    for match in _PREPOSITIONED_LAW_RE.finditer(window):
+        law = match.group("law")
+        if law in _FALSE_LAW_WORDS:
+            continue
+        if not any(law.endswith(name) for name in whitelist):
+            return False
+    return True
 
 
 def _clean_law_name(value: str) -> Tuple[str, str]:
@@ -182,22 +360,205 @@ def build_candidate_regex(law_list: LawList) -> str:
     return "|".join(alternatives)
 
 
-def extract_citations(full_text: str, pattern: re.Pattern[str]) -> CitationResult:
-    normalized = _normalize_for_match(full_text)
-    found: Dict[Tuple[str, str], Dict[str, str]] = {}
-    for match in pattern.finditer(normalized):
-        law_name = match.group(1)
-        article_no = match.group(0)[len(law_name) :]
-        key = (law_name, article_no)
-        if key in found:
+def extract_citations(
+    full_text: str,
+    pattern: re.Pattern[str],
+    law_names: Optional[Sequence[str]] = None,
+) -> CitationResult:
+    """Extract law/article citations with original-text source metadata.
+
+    Supports standard article forms, `X之N條`/`X-N條`, adjacent and
+    cross-paragraph parallel article lists, in-judgment aliases defined by
+    `下稱`/`以下簡稱`/`簡稱`, and resolvable `同法` references.  The input
+    pattern still determines the whitelist law names when `law_names` is not
+    explicitly supplied, preserving compatibility with existing callers.
+    """
+
+    source_full_text = str(full_text or "")
+    if not source_full_text.strip():
+        return CitationResult(citations=(), matched_laws=())
+
+    normalized, norm_starts, norm_ends = _normalize_with_offsets(source_full_text)
+    if not normalized:
+        return CitationResult(citations=(), matched_laws=())
+
+    if law_names is None:
+        names = _law_names_from_pattern(pattern)
+    else:
+        names = tuple(str(name) for name in law_names if str(name))
+    names = tuple(sorted(set(names), key=len, reverse=True))
+    if not names:
+        return CitationResult(citations=(), matched_laws=())
+    whitelist = set(names)
+    law_alt = "|".join(re.escape(name) for name in names)
+
+    # Collect per-judgment aliases first; aliases are only usable after their
+    # definition in this same full_text and cannot shadow a whitelist law.
+    alias_definition_re = re.compile(
+        rf"(?P<law>{law_alt})(?:\(|（)?(?:以下)?(?:簡稱|下稱)"
+        rf"(?P<alias>[^()（）,，。；;、\s]{{1,20}})(?:\)|）)?"
+    )
+    definition_by_start: Dict[int, Tuple[int, str]] = {}
+    alias_definitions: Dict[str, List[Tuple[int, str]]] = {}
+    for definition_match in alias_definition_re.finditer(normalized):
+        law_name = definition_match.group("law")
+        alias = definition_match.group("alias").strip("「」『』\"'“”()（）")
+        if not _valid_alias(alias, law_name, names):
             continue
-        found[key] = {
-            "law_name": law_name,
-            "article_no": article_no,
-            "text": match.group(0),
-        }
+        definition_by_start[definition_match.start()] = (
+            definition_match.end(),
+            law_name,
+        )
+        alias_definitions.setdefault(alias, []).append(
+            (definition_match.end(), law_name)
+        )
+        # The alias itself is tracked in the token scanner; it must not be
+        # accepted as a whitelist law name.
+        whitelist.add(law_name)
+
+    def resolve_alias(alias: str, position: int) -> Optional[str]:
+        definitions = alias_definitions.get(alias) or []
+        if not definitions:
+            return None
+        laws = {law for end, law in definitions if end <= position}
+        if len(laws) == 1:
+            return next(iter(laws))
+        return None
+
+    alias_tokens = sorted(alias_definitions, key=len, reverse=True)
+    token_names = sorted(
+        list(names) + [alias for alias in alias_tokens if alias not in whitelist],
+        key=len,
+        reverse=True,
+    )
+    token_alt = "|".join(re.escape(token) for token in token_names)
+    token_re = re.compile(rf"(?P<token>{token_alt})|(?<![合相不])同法")
+
+    found: Dict[Tuple[str, str], Dict[str, Any]] = {}
+
+    def add_entries(
+        law_name: str,
+        entries: Sequence[Dict[str, Any]],
+        first_source_start: int,
+    ) -> None:
+        for index, entry in enumerate(entries):
+            raw_article = str(entry["article"])
+            canonical_article = article_match_key(raw_article)
+            citation_key = (law_name, canonical_article)
+            if citation_key in found:
+                continue
+            start_norm = (
+                first_source_start
+                if index == 0
+                else int(entry["article_start"])
+            )
+            end_norm = int(entry["article_end"])
+            if (
+                start_norm < 0
+                or end_norm <= start_norm
+                or end_norm > len(normalized)
+            ):
+                continue
+            source_start = norm_starts[start_norm]
+            source_end = norm_ends[end_norm - 1]
+            source_text = source_full_text[source_start:source_end]
+            found[citation_key] = {
+                "law_name": law_name,
+                "article_no": canonical_article,
+                "text": f"{law_name}{canonical_article}",
+                "source_text": source_text,
+                "source_start": source_start,
+                "source_end": source_end,
+            }
+
+    def parse_and_add(
+        law_name: str,
+        article_start: int,
+        first_source_start: int,
+    ) -> Optional[int]:
+        entries, end_index = _parse_article_entries(normalized, article_start)
+        if not entries:
+            return None
+        add_entries(law_name, entries, first_source_start)
+        return end_index
+
+    current_law: Optional[str] = None
+    last_context_end = 0
+    position = 0
+    while position < len(normalized):
+        token_match = token_re.search(normalized, position)
+        if not token_match:
+            break
+        token = token_match.group("token")
+        if token is not None:
+            if token in whitelist:
+                law_name = token
+                definition = definition_by_start.get(token_match.start())
+                if definition is not None and definition[1] == law_name:
+                    definition_end, def_law = definition
+                    current_law = def_law
+                    list_end = parse_and_add(
+                        def_law,
+                        definition_end,
+                        token_match.start(),
+                    )
+                    new_position = (
+                        list_end if list_end is not None else definition_end
+                    )
+                    last_context_end = new_position
+                    position = new_position
+                else:
+                    current_law = law_name
+                    list_end = parse_and_add(
+                        law_name,
+                        token_match.end(),
+                        token_match.start(),
+                    )
+                    new_position = (
+                        list_end if list_end is not None else token_match.end()
+                    )
+                    last_context_end = new_position
+                    position = new_position
+            else:
+                resolved_law = resolve_alias(token, token_match.start())
+                if resolved_law is not None:
+                    current_law = resolved_law
+                    list_end = parse_and_add(
+                        resolved_law,
+                        token_match.end(),
+                        token_match.start(),
+                    )
+                    new_position = (
+                        list_end if list_end is not None else token_match.end()
+                    )
+                    last_context_end = new_position
+                    position = new_position
+                else:
+                    position = token_match.end()
+        else:
+            same_law_start = token_match.start()
+            if current_law is not None and _same_law_context_ok(
+                normalized,
+                last_context_end,
+                same_law_start,
+                names,
+            ):
+                list_end = parse_and_add(
+                    current_law,
+                    token_match.end(),
+                    same_law_start,
+                )
+                new_position = (
+                    list_end if list_end is not None else token_match.end()
+                )
+                last_context_end = new_position
+                position = new_position
+            else:
+                current_law = None
+                position = token_match.end()
+
     citations = tuple(
-        found[key] for key in sorted(found, key=lambda item: (item[0], item[1]))
+        found[key] for key in sorted(found, key=lambda item: item)
     )
     matched_laws = tuple(sorted({item["law_name"] for item in citations}))
     return CitationResult(citations=citations, matched_laws=matched_laws)

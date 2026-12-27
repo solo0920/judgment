@@ -22,7 +22,7 @@
 
 1. **Given** 現行資料庫快照，**When** 執行品質抽樣匯入，**Then** 只建立 Ontology 定義的 `Law`、`Article`、`Judgment` 節點與 `PART_OF`、`CITES` 關係。
 2. **Given** 同一份輸入重跑匯入，**When** 再次執行，**Then** 節點與關係數量不變，重複關係數為 0。
-3. **Given** 某筆判決的 `content_hash` 改變或 `is_current` 變成 false，**When** 增量同步，**Then** 舊引用關係被移除或更新，不留下過期關係。
+3. **Given** 某筆判決的 `content_hash`、`citations_hash` 或 `parser_version` 改變，或 `is_current` 變成 false，**When** 增量同步，**Then** 舊引用關係被移除或更新，不留下過期關係。
 4. **Given** 某條文的章節標題 `article_type='C'` 且 `article_no` 為空，**When** 建立圖譜，**Then** 不建立 Article 節點，且列入排除統計。
 5. **Given** 匯入 API 或 CLI 碰到無法對應法規或條文的引用，**When** 匯入完成，**Then** 該引用不建立關係，但一定出現在 unresolved 報表並附原因。
 
@@ -128,7 +128,7 @@
 
 - **FR-010**: PostgreSQL MUST 是唯一權威來源；Neo4j 只能是單向、可重建的衍生投影，匯入或查詢不得修改 PostgreSQL。
 - **FR-011**: 匯入 MUST 支援冪等重跑；相同來源快照重跑後節點與關係數量不得增加重複項。
-- **FR-012**: 匯入 MUST 以 `content_hash`、`is_current` 與來源主鍵偵測新增、更新、移除；失效判決、失效法規或變更條文 MUST 同步移除或更新其舊關係。
+- **FR-012**: 匯入 MUST 以 `content_hash`、`citations_hash`、`parser_version`、`is_current` 與來源主鍵偵測新增、更新、移除；即使全文 `content_hash` 不變，只要重抽後的引用內容／parser 版本改變，也 MUST 同步移除或更新其舊關係；失效判決、失效法規或變更條文同樣必須清理。
 - **FR-013**: 品質抽樣 MUST 為 1,000 筆可重現、互斥分層抽樣（固定 seed 與 manifest），必須涵蓋：證券交易法交叉檢查（150）、多法規或多引用（250）、高頻條文引用（200）、單一法規低引用（100）、剩餘一般判決（300）；禁止使用已由 SQL 證實為 0 筆的「無引用／空 citations」作為必要分層，也不得只取資料庫前 1,000 筆。
 - **FR-014**: 展示子集 MUST 是獨立的證券交易法子集 manifest、匯入設定與 Neo4j 容器；品質抽樣與展示子集 MUST 分別使用不同的 Neo4j Community 容器／volume（`quality_sample_v1` 與 `demo_securities_v1` 不可共用一個資料庫），網站 Graph API 只能讀展示容器。
 - **FR-015**: 每一批匯入 MUST 保存可追溯 manifest：profile、seed、來源快照時間、選取規則／SQL、實際筆數、layers 計數與執行參數（不得含密碼）。

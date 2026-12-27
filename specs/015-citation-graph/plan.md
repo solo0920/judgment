@@ -184,7 +184,7 @@ docker-compose.yml / pyproject.toml      # 實作階段才新增 Neo4j service �
 
 - **Law**：`(source_type, law_key)`；來源 `law_documents.is_current=true`。若有未來同名，resolver 以正規化名稱匹配；0 個 → `law_not_found`，多個 → `law_ambiguous`。
 - **Article**：`(source_type, law_key, article_match_key)`；來源現行 `law_article_versions` 與 `law_documents.is_current=true`、`law_dataset_versions.is_current=true`，只取 `article_type='A'` 且 `article_no` 非空。`article_match_key()` 使用既有 `judgment_citations.article_match_key`。`article_type='C'` 章節列排除並計數。
-- **Judgment**：`jid`；來源 `judgment_documents.is_current=true`。
+- **Judgment**：`jid`；來源 `judgment_documents.is_current=true`；投影保存 `content_hash`、`citations_hash`、`parser_version`。`citations_hash` 以 canonical sorted citations 計算，讓 016 重抽僅改變引用內容時也能觸發 015 同步；不可只靠不變的全文 `content_hash`。`matched_laws`／`citation_count` 亦被 `judgment_index.build_index_text()` 與 Qdrant payload 使用，016 dry-run 必須列出受影響 `jid` 供另行索引更新，015 不自動重建 Qdrant。
 - **CITES**：來源為 016 parser 修正後重抽的 `citations`；每筆 item 三個欄位：`law_name`、`article_no`、`text`。以 `(jid, article_uid)` MERGE 唯一關係；同判決同條文的多個原始 item 合併，`citation_texts` 去重保存。`judgment_documents.citation_count` 是去重引用對數，不匯入為圖譜屬性、次數或邊強度。
 - **PART_OF**：每個 Article 恰對應一個 Law；以 `(article_uid, law_uid)` 唯一。
 - **Neo4j merge key**：在實作階段以穩定 derived UID（或複合 property uniqueness）實作；邏輯唯一鍵仍以本體契約為準。需先驗證 Neo4j Community 版本的 constraint 支援，避免把 Enterprise node key 當必要條件。
@@ -217,7 +217,7 @@ docker-compose.yml / pyproject.toml      # 實作階段才新增 Neo4j service �
 - 只讀 PostgreSQL 的現行資料；不寫回 PostgreSQL。
 - 節點／關係以 MERGE／UNWIND 批次建立；以來源 `content_hash`、`import_run_id`、`imported_at` 和 profile 記錄可追溯性。
 - 增量同步：
-  - 判決 `content_hash` 改變 → 重算該 `jid` 的 CITES（先比對或刪除舊邊再寫新邊，確保不重複且無殘留）。
+  - 判決 `content_hash`、`citations_hash` 或 `parser_version` 改變 → 重算該 `jid` 的 CITES（先比對或刪除舊邊再寫新邊，確保不重複且無殘留）；不可因全文 `content_hash` 未變而漏掉重抽後的引用更新。
   - 判決 `is_current=false` 或來源移除 → 刪除該 `jid` 的 CITES，並視需要刪除該 Judgment 節點。
   - 法規／條文失效或內容變更 → 更新 Article 屬性或刪除不再存在的 Article 及相關 PART_OF／CITES；不得留下 orphan。
   - 清理只作用於當前 profile 的獨立 Neo4j 容器內；跨 profile 的來源資料不得誤刪；目標容器 profile marker 不符時必須拒絕。

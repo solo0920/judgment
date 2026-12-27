@@ -81,9 +81,10 @@
 - **FR-010**: 新欄位 MUST NOT 破壞既有引用資料／RAG API 契約：既有 `law_citations` 與 prompt 使用的欄位／行為不退化；新欄位可向後相容地保存與讀取，但不得無意改變既有 RAG 測試與前端輸出。
 - **FR-011**: `citation_count` MUST 明確定義為去重後的引用對數，不是原文 mention 次數；不得用其重建 parser 漏抓率或圖譜邊強度。
 - **FR-012**: 第一版重抽 MUST 限於證券交易法展示子集與品質抽樣 1,000 篇；全量 4,714,967 筆重抽不在本 feature 範圍。
-- **FR-013**: 展示子集候選判決 MUST 以全文候選搜尋（例如 `full_text`／原始全文中的法規名稱與條號 pattern）產生，不得只依賴舊 `citations` 或 `matched_laws` 結果。
-- **FR-014**: 重抽 MUST 產出 before/after 報告（判決數、引用鍵數、matched laws、各漏抓分類改善、解析失敗案例）與可回滾備份／dry-run，核准後才可更新 PostgreSQL 選定範圍。
-- **FR-015**: 重抽後更新 PostgreSQL 只可作用於 manifest 指定範圍；不得修改其他現行判決或歷史版本資料。
+- **FR-013**: 展示子集候選判決 MUST 從原始 `raw.parquet`／raw archive 以全文候選搜尋產生，包含舊 parser 完全未匯入 PostgreSQL 的判決（列入重抽後新增匯入清單）；不得只依賴 PostgreSQL `full_text`、舊 `citations` 或 `matched_laws`。若第一版暫不匯入 raw 候選，必須在規格與展示頁明示「範圍限舊 parser 已匯入判決」。
+- **FR-014**: 重抽 MUST 由 016 依 015 已核准抽樣規則產生並封存 quality_sample_v1 manifest（seed、SQL、priority、jid、快照時間、hash）；015 後續只能使用這份封存 manifest，不得重新抽樣改變驗收母體。
+- **FR-015**: 重抽 MUST 產出 before/after 報告（判決數、引用鍵數、matched laws、各漏抓分類改善、解析失敗案例）、`citations_hash`／`parser_version` 與可回滾備份／dry-run；核准後才可更新 PostgreSQL 選定範圍；更新只可作用於 manifest 指定範圍，不得修改其他現行判決或歷史版本資料。
+- **FR-020**: 重抽報告 MUST 評估 `matched_laws`／`citation_count` 變更對 Qdrant 判決索引的影響：因 `judgment_index.build_index_text()` 與 payload 使用這些欄位，報告需列出受影響 `jid` 清單與數量，供後續索引更新決策；本 feature 不自動重建 Qdrant，也不以 `content_hash` 假造引用內容變更。
 - **FR-016**: 最終驗收 MUST 使用與 200 篇開發樣本無重疊、且 parser 候選凍結前未讀全文的新驗收樣本：50 條引用精確率與 30 篇判決召回率；驗收必須同時檢查「漏抓修正」與「沒有新增錯抓」，若發現任何新的誤抓類別需逐類記錄並修正。
 - **FR-017**: 200 篇開發樣本（含原始四類與新增簡稱／項款並列量測）只用於開發、回歸與 before/after 比較；不得把 targeted missing keys 或 8.4% 當作全資料集漏抓率，也不得作為最終精確率／召回率分母。
 - **FR-018**: 新增 parser 變更 MUST 通過固定合成案例、200 篇回歸、既有 `pytest`、`ruff` 與 RAG 回歸；不得破壞既有 RAG 引用與 API 行為。
@@ -107,8 +108,8 @@
 - **SC-002**: 200 篇開發樣本完成 before/after 量測，包含原始漏抓分類與新增簡稱／項款並列分類；對殘留 targeted misses 逐筆解釋；不以 200 篇或 8.4% 宣稱全庫漏抓率。
 - **SC-003**: 獨立未看過驗收樣本中，固定 50 條引用對照原文精確率 ≥48/50（96%）；固定 30 篇判決人工通讀召回率 ≥90%；兩份報告保存抽樣、分子／分母與新增誤抓分類。
 - **SC-004**: 同一個引用在全文不同位置或不同寫法出現時，最終引用鍵不重複；`source_text == full_text[source_start:source_end]` 對所有輸出成立，且位置可被人工查核。
-- **SC-005**: 證券交易法展示子集以全文候選搜尋產生，與舊 `citations` 名單差異（新增／移除／不變）有報告；第一版只重抽展示子集與品質抽樣，不重抽全量 4,714,967 筆。
-- **SC-006**: 重抽 dry-run 可在不改 PostgreSQL 下產生完整 before/after；核准後更新僅影響 manifest 範圍，且備份／回滾步驟驗證通過。
+- **SC-005**: 證券交易法展示子集以原始 `raw.parquet`／raw archive 全文候選搜尋產生，與舊 PostgreSQL `citations` 名單差異（新增／移除／不變，含舊 parser 未匯入判決）有報告；第一版只重抽展示子集與品質抽樣，不重抽全量 4,714,967 筆。
+- **SC-006**: 重抽 dry-run 可在不改 PostgreSQL 下產生完整 before/after、`citations_hash`／`parser_version` 與 `matched_laws` 變更對 Qdrant 索引影響清單；程式測試只在測試 DB；正式 apply 僅在人工驗收核准後執行，且更新僅影響 manifest 範圍，備份／回滾步驟驗證通過。
 - **SC-007**: `law_citations`／RAG prompt／API 相容性回歸測試通過，既有 RAG 測試不退化；`citation_count` 維持去重引用對數語意且未進入圖譜屬性。
 - **SC-008**: 新增與既有 `pytest`、`ruff` 全部通過；015 可明確引用 016 的已驗收重抽輸出作為前置。
 

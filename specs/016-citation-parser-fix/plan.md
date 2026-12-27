@@ -154,13 +154,15 @@ specs/016-citation-parser-fix/
 ## Re-extraction Design
 
 - 第一版 scope：
-  1. `quality_sample_v1` manifest 的 1,000 篇（由 015 設計、此處支援同一 manifest）
-  2. 證券交易法 `demo_securities_v1` 展示子集：以全文候選搜尋（`full_text`／原始全文）找含目標法規的判決，不可只沿用舊 `citations`／`matched_laws`；再以新 parser 解析。
+  1. `quality_sample_v1` manifest 的 1,000 篇：**由 016 依 015 已核准抽樣規則產生並封存**（seed、SQL、priority、jid、快照時間、hash）；015 後續只能使用這份封存 manifest，不得自行重新抽樣改變驗收母體。
+  2. 證券交易法 `demo_securities_v1` 展示子集：**從原始 `raw.parquet`／raw archive 全文候選搜尋**找含目標法規的判決，包含舊 parser 完全未匯入 PostgreSQL 的判決，列入新增匯入清單；不可只搜 PostgreSQL `full_text` 或舊 `citations`／`matched_laws`。若第一版不做 raw 匯入，必須在規格與展示頁明示「範圍限舊 parser 已匯入判決」。
 - 候選搜尋先以唯讀查詢／DuckDB 掃描測試效能，記錄查詢條件、耗時與候選數；不在未核准前批次更新。
 - `scripts/reextract_citations.py`（名稱可調整）支援 `--scope`、`--manifest`、`--dry-run`、`--apply`、`--backup-dir`、`--report-dir`：
   - `--dry-run`：輸出新舊 citations／matched_laws／citation_count 差異、各 pattern 增量、範例、before/after 統計，不改 PostgreSQL。
-  - `--apply`：只在明確核准後，逐批 transaction 更新 manifest 指定 `jid` 的 `citations`、`matched_laws`、`matched_laws_text`、`citation_count`；不改 `full_text`、`content_hash`、其他欄位，不重寫全量。
-  - 先備份 selected rows（或必要欄位）到 `.run/citation-graph/reextract/<run_id>/backup.jsonl`，提供 rollback 指令與驗證。
+  - `--apply`（拆分為程式測試與正式核准兩步：T016a 測試 DB；T016b 正式 DB）：只在 T018／T020 驗收通過與 dry-run 報告核准後，逐批 transaction 更新 manifest 指定 `jid` 的 `citations`、`matched_laws`、`matched_laws_text`、`citation_count`；不改 `full_text`、`content_hash`、其他欄位，不重寫全量。
+  - 另計算 `citations_hash`（正規化引用內容 hash）與 `parser_version` 供 015 圖譜同步偵測；不把 parser-only 變更偽裝成 `content_hash` 變更。
+  - 備份 selected rows（或必要欄位）到 `.run/citation-graph/reextract/<run_id>/backup.jsonl`，提供 rollback 指令與驗證。
+  - 盤點 `matched_laws` 變更對 Qdrant 判決索引的影響：`judgment_index.build_index_text()` 會把 `matched_laws` 放進嵌入文字與 payload，`citation_count` 也在 payload；T015 dry-run 需輸出受影響 `jid` 清單與數量，標示需後續重建／更新索引的範圍，但本 feature 不自動重建 Qdrant。
 - 更新前後確認 parser 版本、source manifest、各 pattern 統計；輸出 report 到 `.run` 與 015 可讀的交接資料。
 
 ## Validation Design
@@ -168,7 +170,8 @@ specs/016-citation-parser-fix/
 1. **合成測試**：所有 `X之N條`／`X-N條`／並列／跨項款／alias／同法／負面誤抓案例；offset invariant；位置跨 whitespace／NFKC 邊界。
 2. **200 篇 dev 回歸**：以固定 seed 重現 200 篇 manifest，跑 before/after；確認原四類與追加兩類 targeted misses 下降，無新增誤抓；不以 dev 當最終驗收。
 3. **未看過驗收樣本**：
-   - 新 seed、排除 dev 200 jids、metadata 選樣、manifest 先封存；parser 候選凍結前不讀全文。
+   - 新 seed、排除 dev 200 jids、manifest 先封存；parser 候選凍結前不讀全文。
+   - Recall 30 篇優先從原始 `raw.parquet`／raw archive 中含白名單法規全名的判決抽樣，以量測「整篇未被舊 parser 匯入」的漏抓；若第一版只用 PostgreSQL 抽樣，報告與 manifest 必須明示範圍。Precision 50 條來源不與 recall 重複且同樣未看過。
    - 30 篇人工通讀召回率（≥90%）與 50 條精確率（≥48/50）。
    - 另列新 parser 新增的誤抓（若有的話）依 alias／並列／同法／正規化分類。
 4. **RAG 相容性**：既有 `law_citations_for_record`／`_build_citations`／prompt 行為測試不變；新欄位只在內部資料結構存在，不污染 public payload。

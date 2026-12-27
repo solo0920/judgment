@@ -9,7 +9,8 @@
     "neo4j_role": "One-way, rebuildable derived projection of current PostgreSQL law/article/judgment data; Neo4j is not authoritative.",
     "cites_meaning": "A judgment cites an article. CITES does not mean violation, application, liability, or outcome.",
     "citation_count_semantics": "judgment_documents.citation_count is the number of distinct citation pairs after extract_citations deduplication, not the number of raw mentions in full_text. It is NOT imported into this ontology or used as graph edge strength.",
-    "parser_dependency": "015 import and acceptance must use citation output after specs/016-citation-parser-fix (X之N條, X-N條, parallel article lists, 同法). unresolved only reports mapping failures for parser-produced citations and is not a parser recall metric.",
+    "citation_sync_semantics": "Re-extraction changes citations/matched_laws/citation_count while full_text content_hash stays unchanged. 015 graph sync MUST detect citations_hash (SHA-256 over canonical sorted citations) and parser_version in addition to content_hash / is_current.",
+    "parser_dependency": "015 import and acceptance must use citation output after specs/016-citation-parser-fix (X之N條, X-N條, parallel article lists, 同法, in-judgment aliases, cross-item/paragraph lists). unresolved only reports mapping failures for parser-produced citations and is not a parser recall metric. matched_laws/citation_count changes may affect Qdrant judgment index text/payload; 016 dry-run must report affected jids for separate index refresh.",
     "layers": {
       "ontology": "Concept classes, properties, relations, semantic constraints, and source mappings defined by this contract.",
       "graph_projection": "Instances materialized in Neo4j from this ontology.",
@@ -119,6 +120,8 @@
         "jdate": {"type": "string", "required": false},
         "court_normalized": {"type": "string", "required": false},
         "content_hash": {"type": "string", "required": false},
+        "citations_hash": {"type": "string", "required": true, "description": "SHA-256 over canonical sorted citations; changes when re-extraction changes citation content even if full_text content_hash is unchanged."},
+        "parser_version": {"type": "string", "required": true, "description": "Parser/citation extraction version used to produce citations."},
         "import_run_id": {"type": "string", "required": true},
         "imported_at": {"type": "datetime", "required": true}
       }
