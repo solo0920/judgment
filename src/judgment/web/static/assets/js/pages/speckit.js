@@ -639,6 +639,16 @@ export async function render(root) {
   };
 
   // ------------------------------------------------------- Acceptance tab
+  const acceptanceDocFor = (documentPath) => {
+    const payload = state.acceptance.payload;
+    if (!payload) return null;
+    return (
+      (payload.documents || []).find(
+        (doc) => doc.document === documentPath,
+      ) || null
+    );
+  };
+
   const acceptanceItemsForDoc = (documentPath) => {
     const payload = state.acceptance.payload;
     if (!payload) return [];
@@ -647,17 +657,24 @@ export async function render(root) {
     );
   };
 
+  const itemMatchesAcceptanceQuery = (item, doc = null) =>
+    matchesQuery(state.acceptance.query, [
+      item.label,
+      item.code,
+      item.text,
+      item.section,
+      item.note,
+      item.document,
+      item.document_title,
+      doc?.title,
+      doc?.status,
+    ]);
+
   const filteredAcceptanceItems = () => {
     const acceptance = state.acceptance;
-    const items = acceptanceItemsForDoc(acceptance.selectedDoc);
-    return items.filter((item) =>
-      matchesQuery(acceptance.query, [
-        item.label,
-        item.code,
-        item.text,
-        item.section,
-        item.note,
-      ]),
+    const doc = acceptanceDocFor(acceptance.selectedDoc);
+    return acceptanceItemsForDoc(acceptance.selectedDoc).filter((item) =>
+      itemMatchesAcceptanceQuery(item, doc),
     );
   };
 
@@ -665,8 +682,12 @@ export async function render(root) {
     const acceptance = state.acceptance;
     const payload = acceptance.payload;
     if (!payload) return "";
-    const docs = (payload.documents || []).filter((doc) =>
-      matchesQuery(acceptance.query, [doc.title, doc.document, doc.group]),
+    const docs = (payload.documents || []).filter(
+      (doc) =>
+        matchesQuery(acceptance.query, [doc.title, doc.document, doc.group]) ||
+        acceptanceItemsForDoc(doc.document).some((item) =>
+          itemMatchesAcceptanceQuery(item, doc),
+        ),
     );
     if (!docs.length) {
       return `<p class="speckit-side-empty">找不到符合的驗收文件。</p>`;
@@ -681,8 +702,8 @@ export async function render(root) {
           data-speckit-acceptance-doc="${escapeHtml(doc.document)}"
           aria-current="${selected ? "true" : "false"}"
         >
-          <span class="speckit-doc-title">${escapeHtml(doc.title || doc.document)}</span>
-          <span class="speckit-doc-path">${escapeHtml(doc.document)}</span>
+          <span class="speckit-doc-title speckit-acceptance-doc-name">${escapeHtml(doc.document)}</span>
+          <span class="speckit-doc-path">${escapeHtml(doc.title || "")}</span>
           <span class="speckit-doc-progress">
             <span class="speckit-progress-count">${reviewed}/${doc.total}</span>
             ${Number(doc.pending || 0) > 0
@@ -694,46 +715,14 @@ export async function render(root) {
       .join("");
   };
 
-  const acceptanceItemsMarkup = () => {
-    const acceptance = state.acceptance;
-    if (!acceptance.selectedDoc) {
-      return `<p class="speckit-side-empty">請選擇一份文件。</p>`;
-    }
-    const items = filteredAcceptanceItems();
-    if (!items.length) {
-      return `<p class="speckit-side-empty">找不到符合的驗收項目。</p>`;
-    }
-    return `<ul class="speckit-acceptance-list">
-      ${items
-        .map((item) => {
-          const selected = item.id === acceptance.selectedItemId;
-          return `<li>
-            <button
-              class="speckit-acceptance-item${selected ? " is-selected" : ""} is-${escapeHtml(item.status)}"
-              type="button"
-              data-speckit-acceptance-item="${escapeHtml(item.id)}"
-              aria-current="${selected ? "true" : "false"}"
-            >
-              <span class="speckit-item-head">
-                <span class="speckit-item-label">${escapeHtml(item.code || item.label)}</span>
-                ${statusBadge(item.status)}
-              </span>
-              <span class="speckit-item-snippet">${escapeHtml(truncateText(item.text, 110))}</span>
-              <span class="speckit-item-section">${escapeHtml(item.section || "")}</span>
-            </button>
-          </li>`;
-        })
-        .join("")}
-    </ul>`;
-  };
-
   const updateAcceptanceLists = () => {
     const side = sideEl("acceptance");
     if (!side) return;
     const docs = side.querySelector("[data-speckit-acceptance-docs]");
     if (docs) docs.innerHTML = acceptanceDocsMarkup();
-    const items = side.querySelector("[data-speckit-acceptance-items]");
-    if (items) items.innerHTML = acceptanceItemsMarkup();
+    if (state.acceptance.selectedDoc) {
+      renderAcceptanceMain();
+    }
   };
 
   const renderAcceptanceSide = () => {
@@ -776,32 +765,86 @@ export async function render(root) {
         class="speckit-search"
         type="search"
         data-speckit-acceptance-query
-        placeholder="搜尋文件或驗收項目內容"
-        aria-label="搜尋驗收文件與項目"
+        placeholder="搜尋文件路徑或驗收內容"
+        aria-label="搜尋驗收文件與內容"
         value="${escapeHtml(acceptance.query)}"
       />
       <section class="speckit-side-section" aria-label="驗收文件">
-        <h3 class="speckit-side-section-title">文件（${payload.documents?.length || 0}）</h3>
+        <h3 class="speckit-side-section-title">文件路徑（${payload.documents?.length || 0}）</h3>
         <div class="speckit-acceptance-docs" data-speckit-acceptance-docs>
           ${acceptanceDocsMarkup()}
-        </div>
-      </section>
-      <section class="speckit-side-section" aria-label="驗收項目">
-        <h3 class="speckit-side-section-title">驗收項目</h3>
-        <div data-speckit-acceptance-items>
-          ${acceptanceItemsMarkup()}
         </div>
       </section>
     </div>`;
   };
 
-  const currentAcceptanceItem = () => {
-    const acceptance = state.acceptance;
-    return (
-      acceptance.payload?.items?.find(
-        (item) => item.id === acceptance.selectedItemId,
-      ) || null
-    );
+  const acceptanceItemCardMarkup = (item) => {
+    const selected = item.id === state.acceptance.selectedItemId;
+    const updatedAt = item.updated_at
+      ? formatDateTime(item.updated_at)
+      : "—";
+    const noteId = `speckit-note-${item.id}`;
+    return `<article class="speckit-acceptance-entry${selected ? " is-selected" : ""}" data-speckit-item="${escapeHtml(item.id)}">
+      <div class="speckit-acceptance-entry-head">
+        <div class="speckit-acceptance-entry-title">
+          <div class="speckit-section-label">驗收項目 · ${escapeHtml(item.kind === "scenario" ? "Acceptance Scenario" : "驗收清單")}</div>
+          <h3>${escapeHtml(item.code || item.label)}</h3>
+          <p class="speckit-acceptance-entry-section">${escapeHtml(item.section || "—")}</p>
+        </div>
+        <div class="speckit-acceptance-entry-status">
+          ${statusBadge(item.status)}
+          <span class="speckit-meta-text">${updatedAt}${item.updated_by ? ` · ${escapeHtml(item.updated_by)}` : ""}</span>
+        </div>
+      </div>
+      <div class="speckit-acceptance-text">${renderMarkdown(item.text || "")}</div>
+      <div class="field speckit-note-field">
+        <label for="${escapeHtml(noteId)}">驗收備註</label>
+        <textarea
+          id="${escapeHtml(noteId)}"
+          data-speckit-note
+          rows="3"
+          maxlength="4000"
+          placeholder="記錄驗收方式、結果或待修正事項"
+        >${escapeHtml(item.note || "")}</textarea>
+      </div>
+      <div class="speckit-acceptance-actions">
+        <button
+          class="btn btn-primary btn-sm speckit-status-action${item.status === "pass" ? " is-current" : ""}"
+          type="button"
+          data-speckit-status="pass"
+          data-speckit-item-id="${escapeHtml(item.id)}"
+          aria-pressed="${item.status === "pass" ? "true" : "false"}"
+        >
+          ${icon("check", 14)}<span>通過</span>
+        </button>
+        <button
+          class="btn btn-secondary btn-sm speckit-status-action${item.status === "fail" ? " is-current" : ""}"
+          type="button"
+          data-speckit-status="fail"
+          data-speckit-item-id="${escapeHtml(item.id)}"
+          aria-pressed="${item.status === "fail" ? "true" : "false"}"
+        >
+          ${icon("x", 14)}<span>未通過</span>
+        </button>
+        <button
+          class="btn btn-secondary btn-sm speckit-status-action${item.status === "pending" ? " is-current" : ""}"
+          type="button"
+          data-speckit-status="pending"
+          data-speckit-item-id="${escapeHtml(item.id)}"
+          aria-pressed="${item.status === "pending" ? "true" : "false"}"
+        >
+          ${icon("history", 14)}<span>重設待驗收</span>
+        </button>
+        <button
+          class="btn btn-secondary btn-sm"
+          type="button"
+          data-speckit-save-note
+          data-speckit-item-id="${escapeHtml(item.id)}"
+        >
+          ${icon("edit", 14)}<span>儲存備註</span>
+        </button>
+      </div>
+    </article>`;
   };
 
   const renderAcceptanceMain = () => {
@@ -820,84 +863,34 @@ export async function render(root) {
       )}</div>`;
       return;
     }
-    const item = currentAcceptanceItem();
-    if (!item) {
+    const doc = acceptanceDocFor(acceptance.selectedDoc);
+    if (!doc) {
       holder.innerHTML = `<div class="speckit-main-card">${emptyState({
         iconName: "shield",
-        title: "選擇驗收項目",
-        text: "從左側文件清單選擇項目後，即可標記通過、未通過或填寫備註。",
+        title: "選擇驗收文件",
+        text: "從左側選擇文件路徑後，即可在文章中檢視並驗收該文件包含的內容。",
       })}</div>`;
       return;
     }
-    const updatedAt = item.updated_at
-      ? formatDateTime(item.updated_at)
-      : "—";
-    holder.innerHTML = `<article class="report-card speckit-acceptance-card" data-speckit-item="${escapeHtml(item.id)}">
+    const items = filteredAcceptanceItems();
+    const reviewed = Number(doc.pass || 0) + Number(doc.fail || 0);
+    holder.innerHTML = `<article class="report-card speckit-acceptance-card speckit-acceptance-article" data-speckit-document="${escapeHtml(doc.document)}">
       <div class="report-head speckit-acceptance-head">
         <div class="report-title-group">
-          <div class="report-kicker">人工驗收 · ${escapeHtml(kindLabel("checklist"))}</div>
-          <div class="report-title">${escapeHtml(item.code || item.label)}</div>
-          <div class="report-sub speckit-doc-path-line">${escapeHtml(item.document)} · ${escapeHtml(item.section || "")}</div>
+          <div class="report-kicker">人工驗收 · SPEC 文件</div>
+          <div class="report-title speckit-acceptance-doc-title">${escapeHtml(doc.document)}</div>
+          <div class="report-sub speckit-doc-path-line">${escapeHtml(doc.title || "")}${doc.status ? ` · ${escapeHtml(doc.status)}` : ""}</div>
         </div>
         <div class="speckit-acceptance-head-status">
-          ${statusBadge(item.status, "speckit-status-large")}
+          <span class="badge badge-neutral badge-mono">${reviewed}/${doc.total}</span>
         </div>
       </div>
-      <div class="speckit-acceptance-body">
-        <section class="speckit-acceptance-scenario" aria-label="驗收項目內容">
-          <div class="speckit-section-label">驗收情境</div>
-          <div class="speckit-acceptance-text">${renderMarkdown(item.text || "")}</div>
-        </section>
-        <dl class="speckit-meta-grid">
-          <div><dt>文件</dt><dd>${escapeHtml(item.document_title || item.document)}</dd></div>
-          <div><dt>章節</dt><dd>${escapeHtml(item.section || "—")}</dd></div>
-          <div><dt>類型</dt><dd>${escapeHtml(item.kind === "scenario" ? "Acceptance Scenario" : "驗收清單")}</dd></div>
-          <div><dt>最近更新</dt><dd>${updatedAt}${item.updated_by ? ` · ${escapeHtml(item.updated_by)}` : ""}</dd></div>
-        </dl>
-        <div class="field speckit-note-field">
-          <label for="speckit-acceptance-note">驗收備註</label>
-          <textarea
-            id="speckit-acceptance-note"
-            data-speckit-note
-            rows="4"
-            maxlength="4000"
-            placeholder="記錄驗收方式、結果或待修正事項"
-          >${escapeHtml(item.note || "")}</textarea>
-        </div>
-        <div class="speckit-acceptance-actions">
-          <button
-            class="btn btn-primary btn-sm speckit-status-action${item.status === "pass" ? " is-current" : ""}"
-            type="button"
-            data-speckit-status="pass"
-            aria-pressed="${item.status === "pass" ? "true" : "false"}"
-          >
-            ${icon("check", 14)}<span>通過</span>
-          </button>
-          <button
-            class="btn btn-secondary btn-sm speckit-status-action${item.status === "fail" ? " is-current" : ""}"
-            type="button"
-            data-speckit-status="fail"
-            aria-pressed="${item.status === "fail" ? "true" : "false"}"
-          >
-            ${icon("x", 14)}<span>未通過</span>
-          </button>
-          <button
-            class="btn btn-secondary btn-sm speckit-status-action${item.status === "pending" ? " is-current" : ""}"
-            type="button"
-            data-speckit-status="pending"
-            aria-pressed="${item.status === "pending" ? "true" : "false"}"
-          >
-            ${icon("history", 14)}<span>重設待驗收</span>
-          </button>
-          <button
-            class="btn btn-secondary btn-sm"
-            type="button"
-            data-speckit-save-note
-          >
-            ${icon("edit", 14)}<span>儲存備註</span>
-          </button>
-        </div>
-        <p class="speckit-note-hint">「通過」與「未通過」會同時儲存目前備註，並寫入驗收記錄。</p>
+      <div class="speckit-acceptance-article-body">
+        ${
+          items.length
+            ? items.map(acceptanceItemCardMarkup).join("")
+            : `<p class="speckit-side-empty">找不到符合的驗收內容。</p>`
+        }
       </div>
     </article>`;
   };
@@ -969,11 +962,14 @@ export async function render(root) {
     }
   };
 
-  const updateAcceptanceItem = async (status, button, { saveOnly = false } = {}) => {
+  const updateAcceptanceItem = async (itemId, status, button, { saveOnly = false } = {}) => {
     const acceptance = state.acceptance;
-    const item = currentAcceptanceItem();
+    const item = acceptance.payload?.items?.find((entry) => entry.id === itemId);
     if (!item || acceptance.savingId) return;
-    const noteValue = mainEl("acceptance")?.querySelector("[data-speckit-note]")?.value;
+    const card = mainEl("acceptance")?.querySelector(
+      `[data-speckit-item="${item.id}"]`,
+    );
+    const noteValue = card?.querySelector("[data-speckit-note]")?.value;
     const note = noteValue === undefined ? item.note || "" : String(noteValue);
     acceptance.savingId = item.id;
     setBusy(button, true, "儲存中…");
@@ -1045,9 +1041,11 @@ export async function render(root) {
                 <span class="speckit-record-time">${formatDateTime(record.created_at)}</span>
               </span>
               <span class="speckit-record-target">${escapeHtml(
-                target.code || target.label || target.document || record.item_id,
+                target.document || target.label || target.code || record.item_id,
               )}</span>
-              <span class="speckit-record-path">${escapeHtml(target.document || "")}</span>
+              <span class="speckit-record-path">${escapeHtml(
+                [target.code || target.label, target.section].filter(Boolean).join(" · "),
+              )}</span>
               ${note ? `<span class="speckit-record-note">${escapeHtml(note)}</span>` : ""}
             </button>
           </li>`;
@@ -1175,8 +1173,8 @@ export async function render(root) {
       <div class="report-head speckit-acceptance-head">
         <div class="report-title-group">
           <div class="report-kicker">驗收記錄 · RECORD</div>
-          <div class="report-title">${escapeHtml(target.code || target.label || "驗收項目")}</div>
-          <div class="report-sub speckit-doc-path-line">${escapeHtml(target.document || record.item_id || "")}${target.section ? ` · ${escapeHtml(target.section)}` : ""}</div>
+          <div class="report-title speckit-acceptance-doc-title">${escapeHtml(target.document || record.item_id || "驗收文件")}</div>
+          <div class="report-sub speckit-doc-path-line">${escapeHtml([target.code || target.label, target.section].filter(Boolean).join(" · "))}</div>
         </div>
         <div class="speckit-acceptance-head-status">
           ${statusBadge(record.status, "speckit-status-large")}
@@ -1335,18 +1333,10 @@ export async function render(root) {
       renderAcceptanceMain();
       return;
     }
-    const acceptanceItem = target.closest("[data-speckit-acceptance-item]");
-    if (acceptanceItem) {
-      const acceptance = state.acceptance;
-      acceptance.selectedItemId =
-        acceptanceItem.dataset.speckitAcceptanceItem || "";
-      renderAcceptanceSide();
-      renderAcceptanceMain();
-      return;
-    }
     const statusButton = target.closest("[data-speckit-status]");
     if (statusButton) {
       void updateAcceptanceItem(
+        statusButton.dataset.speckitItemId || "",
         statusButton.dataset.speckitStatus || "pending",
         statusButton,
       );
@@ -1354,9 +1344,12 @@ export async function render(root) {
     }
     const saveNote = target.closest("[data-speckit-save-note]");
     if (saveNote) {
-      const item = currentAcceptanceItem();
+      const itemId = saveNote.dataset.speckitItemId || "";
+      const item = state.acceptance.payload?.items?.find(
+        (entry) => entry.id === itemId,
+      );
       if (item) {
-        void updateAcceptanceItem(item.status || "pending", saveNote, {
+        void updateAcceptanceItem(itemId, item.status || "pending", saveNote, {
           saveOnly: true,
         });
       }

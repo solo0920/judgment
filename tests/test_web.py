@@ -6946,7 +6946,11 @@ def test_speckit_sidebar_workspace_sources() -> None:
         "api.speckitRecords",
         "judgment:subnav",
         "data-speckit-status",
+        "data-speckit-item-id",
         "data-speckit-records-filter",
+        "speckit-acceptance-doc-name",
+        "speckit-acceptance-article",
+        "data-speckit-document",
     ):
         assert marker in page_js
     assert ".speckit-workspace-panel" in css
