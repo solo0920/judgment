@@ -87,6 +87,27 @@ def _document_title(text: str, fallback: str) -> str:
     return fallback
 
 
+def _document_status(text: str) -> str:
+    for line in text.splitlines()[:40]:
+        match = re.match(r"^\s*\*?\*?Status\*?\*?\s*[:：]\s*(.+)$", line)
+        if match:
+            return _plain_text(match.group(1))
+    return ""
+
+
+def _is_implemented_status(status: str) -> bool:
+    normalized = _plain_text(status).lower()
+    if not normalized:
+        return False
+    if "partially implemented" in normalized:
+        return False
+    if re.search(r"\bimplemented\b", normalized):
+        return True
+    if "已完成" in normalized:
+        return True
+    return bool(re.search(r"\b(?:completed|complete|deployed)\b", normalized))
+
+
 def _clean_item_text(parts: Iterable[str]) -> str:
     joined = " ".join(part.strip() for part in parts if part and part.strip())
     return re.sub(r"\s+", " ", joined).strip()
@@ -431,6 +452,9 @@ def _extract_all_acceptance(root: Path) -> List[Dict[str, Any]]:
             text = _read_text(path)
         except OSError:
             continue
+        document_status = _document_status(text)
+        if _is_implemented_status(document_status):
+            continue
         document_title = _document_title(text, Path(path.name).stem)
         extracted = _extract_acceptance_from_text(text)
         doc_ordinal = 0
@@ -461,6 +485,7 @@ def _extract_all_acceptance(root: Path) -> List[Dict[str, Any]]:
                     "document": rel_path,
                     "group": _document_group(rel_path),
                     "document_title": document_title,
+                    "document_status": document_status,
                     "section": section,
                     "label": label,
                     "ordinal": doc_ordinal,
@@ -561,6 +586,7 @@ def _build_acceptance_payload(
                 "document": doc_key,
                 "group": item["group"],
                 "title": item["document_title"],
+                "status": str(item.get("document_status") or ""),
                 "total": 0,
                 "pending": 0,
                 "pass": 0,
@@ -591,6 +617,7 @@ def _item_snapshot(item: Dict[str, Any]) -> Dict[str, Any]:
         "document": item["document"],
         "group": item["group"],
         "document_title": item["document_title"],
+        "document_status": item.get("document_status", ""),
         "section": item["section"],
         "label": item["label"],
         "text": item["text"],

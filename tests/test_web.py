@@ -7098,3 +7098,51 @@ def test_speckit_api_browses_documents_and_persists_acceptance(
         ).status_code
         == 404
     )
+
+
+def test_speckit_acceptance_skips_implemented_specs(monkeypatch, tmp_path: Path) -> None:
+    from judgment.web import speckit
+
+    root = tmp_path / "spec-root"
+    spec_dir = root / "specs"
+    spec_dir.mkdir(parents=True)
+    (spec_dir / "implemented.md").write_text(
+        "# Implemented Spec\n\n**Status**: Implemented\n\n"
+        "**Acceptance Scenarios**:\n\n1. Should be excluded.\n",
+        encoding="utf-8",
+    )
+    (spec_dir / "deployed.md").write_text(
+        "# Deployed Spec\n\n**Status**: Implemented and deployed\n\n"
+        "**Acceptance Scenarios**:\n\n1. Should also be excluded.\n",
+        encoding="utf-8",
+    )
+    (spec_dir / "partial.md").write_text(
+        "# Partial Spec\n\n**Status**: Partially implemented\n\n"
+        "**Acceptance Scenarios**:\n\n1. Should be included.\n",
+        encoding="utf-8",
+    )
+    (spec_dir / "active.md").write_text(
+        "# Active Spec\n\n**Status**: Active\n\n"
+        "**Acceptance Scenarios**:\n\n1. Should be included too.\n",
+        encoding="utf-8",
+    )
+    (spec_dir / "statusless.md").write_text(
+        "# Statusless Spec\n\n"
+        "## 驗收\n\n- Check included item\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("JUDGMENT_SPECKIT_ROOT", str(root))
+
+    payload = speckit.list_acceptance()
+    documents = [doc["document"] for doc in payload["documents"]]
+    assert documents == [
+        "specs/active.md",
+        "specs/partial.md",
+        "specs/statusless.md",
+    ]
+    assert payload["summary"]["total"] == 3
+    assert payload["summary"]["documents"] == 3
+    assert all(item["document"] != "specs/implemented.md" for item in payload["items"])
+    assert all(item["document"] != "specs/deployed.md" for item in payload["items"])
+    docs_payload = speckit.list_documents()
+    assert len(docs_payload["documents"]) == 5

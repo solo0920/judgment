@@ -6209,7 +6209,7 @@ ${xe}`)}return Se.status==="error"&&q(Se.message||"\u7248\u672C\u6AA2\u67E5\u593
       <div class="speckit-side-head">
         <div>
           <h2 class="speckit-side-title">\u4EBA\u5DE5\u9A57\u6536</h2>
-          <p class="speckit-side-subtitle">\u4F9D\u6587\u4EF6\u9010\u9805\u78BA\u8A8D\u4E26\u8A18\u9304\u7D50\u679C</p>
+          <p class="speckit-side-subtitle">\u50C5\u5217\u51FA\u72C0\u614B\u975E Implemented \u7684 spec</p>
         </div>
         <span class="speckit-side-count">${Q.total||0} \u9805</span>
       </div>

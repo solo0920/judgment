@@ -762,7 +762,7 @@ export async function render(root) {
       <div class="speckit-side-head">
         <div>
           <h2 class="speckit-side-title">人工驗收</h2>
-          <p class="speckit-side-subtitle">依文件逐項確認並記錄結果</p>
+          <p class="speckit-side-subtitle">僅列出狀態非 Implemented 的 spec</p>
         </div>
         <span class="speckit-side-count">${summary.total || 0} 項</span>
       </div>
