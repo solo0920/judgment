@@ -46,8 +46,9 @@
 - [x] `citation_count` 已明確標示為去重後的引用對數，不具原始引用次數語意，並從 Ontology `Judgment`／`CITES` 屬性移除
 - [x] 品質抽樣已移除不存在的「無引用／不完整」分層（SQL 證實現行 4,714,967 筆全部非空、0 筆 citation_count=0），改為 150／250／200／100／300 可取得互斥分層
 - [x] `quality_sample_v1` 與 `demo_securities_v1` 已明定使用不同 Neo4j Community 容器／volume／port 與 profile marker，不共用單一資料庫
-- [x] 新增 200 篇分層 parser 抽樣量測：`X之N條` 1、並列條號 47、同法 30 個漏抓引用鍵；整體 61/200 判決受影響（targeted lower bound）
-- [x] 另開 `specs/016-citation-parser-fix/spec.md` 作為 parser 修正前置，015 不併入 parser 修改，且 015 實作／驗收須等 parser 修正與全文候選重抽
+- [x] 新增 200 篇分層 parser 抽樣量測：`X之N條` 1、並列條號 47、同法 30 個漏抓引用鍵；整體 61/200 判決受影響（僅 dev/targeted，不得當全庫比例）
+- [x] 追加量測篇內簡稱（2 篇、6 個漏抓鍵）與跨項／款並列（39 篇、29 個漏抓鍵）已納入 016 規格
+- [x] 另開 `specs/016-citation-parser-fix/spec.md` 作為 parser 修正前置，015 不併入 parser 修改，且 015 實作／驗收須等 parser 修正與全文候選重抽；50 條精確率／30 篇召回率改抽未看過驗收樣本
 - [x] unresolved 與 parser 漏抓率已明確分開；第一版重抽只做 quality sample 與 demo 展示子集，不重抽全量 4,714,967 筆
 - [x] Graph API v1 ADMIN_ONLY 與面試展示方式（錄影／截圖或另開具名唯讀 demo 規格）已記錄
 
