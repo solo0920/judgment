@@ -241,6 +241,14 @@ from .opencode import (
     update_opencode_batch,
     update_opencode_item,
 )
+from .speckit import (
+    SpeckitError,
+    list_acceptance as list_speckit_acceptance,
+    list_documents as list_speckit_documents,
+    list_records as list_speckit_records,
+    read_document as read_speckit_document,
+    update_acceptance_item as update_speckit_acceptance_item,
+)
 from .demo_mode import (
     DemoConflict,
     DemoRateLimiter,
@@ -484,6 +492,11 @@ class RagOpencodeReviewRequest(BaseModel):
 
 class RagOpencodeRerunRequest(BaseModel):
     limit: int = Field(default=5, ge=1, le=5)
+
+
+class SpeckitAcceptanceUpdateRequest(BaseModel):
+    status: Literal["pending", "pass", "fail"] = "pending"
+    note: str = Field(default="", max_length=4000)
 
 
 class RagFeedbackIssueCreateRequest(BaseModel):
@@ -1496,6 +1509,11 @@ API_ENDPOINT_LABELS = {
     "/api/rag/opencode/batches/{batch_id}/items/{item_id}/accept": "OpenCode 項目驗收通過",
     "/api/rag/opencode/batches/{batch_id}/items/{item_id}/reject": "OpenCode 項目驗收退回",
     "/api/rag/opencode/batches/{batch_id}/accept": "OpenCode 批次驗收通過",
+    "/api/speckit/documents": "Spec Kit 文件列表",
+    "/api/speckit/document": "Spec Kit 文件內容",
+    "/api/speckit/acceptance": "Spec Kit 人工驗收項目",
+    "/api/speckit/acceptance/items/{item_id}": "Spec Kit 驗收項目更新",
+    "/api/speckit/records": "Spec Kit 驗收記錄",
     "/api/question-bank/stats": "題庫統計",
     "/api/question-bank/items": "題庫題目",
     "/api/question-bank/tags": "題庫標籤",
@@ -1636,6 +1654,14 @@ def _feedback_error_response(exc: FeedbackError) -> JSONResponse:
     return JSONResponse(
         status_code=exc.status_code,
         content={"detail": exc.detail, "code": exc.code},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def _speckit_error_response(exc: SpeckitError) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": str(exc)},
         headers={"Cache-Control": "no-store"},
     )
 
@@ -5768,6 +5794,65 @@ def create_app(
             )
         except FeedbackError as exc:
             return _feedback_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/speckit/documents")
+    def speckit_documents() -> JSONResponse:
+        return JSONResponse(
+            list_speckit_documents(),
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/api/speckit/document")
+    def speckit_document(
+        path: str = Query(..., min_length=1, max_length=500),
+    ) -> JSONResponse:
+        try:
+            payload = read_speckit_document(path)
+        except SpeckitError as exc:
+            return _speckit_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/speckit/acceptance")
+    def speckit_acceptance() -> JSONResponse:
+        return JSONResponse(
+            list_speckit_acceptance(),
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/speckit/acceptance/items/{item_id}")
+    def speckit_acceptance_item_update(
+        item_id: str,
+        request: SpeckitAcceptanceUpdateRequest,
+        http_request: Request,
+    ) -> JSONResponse:
+        try:
+            payload = update_speckit_acceptance_item(
+                item_id,
+                status=request.status,
+                note=request.note,
+                actor=_demo_actor(http_request),
+            )
+        except SpeckitError as exc:
+            return _speckit_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/speckit/records")
+    def speckit_records(
+        status: str = "",
+        q: str = "",
+        limit: int = Query(100, ge=1, le=200),
+        offset: int = Query(0, ge=0),
+    ) -> JSONResponse:
+        try:
+            payload = list_speckit_records(
+                status=status,
+                query=q,
+                limit=limit,
+                offset=offset,
+            )
+        except SpeckitError as exc:
+            return _speckit_error_response(exc)
         return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/rag/feedback")

@@ -1564,6 +1564,52 @@ export const api = {
     return response.blob();
   },
 
+  speckitDocuments() {
+    return request("/api/speckit/documents", {
+      timeout: 45000,
+      trackClient: false,
+    });
+  },
+
+  speckitDocument(path) {
+    return request(
+      `/api/speckit/document?path=${encodeURIComponent(String(path || ""))}`,
+      { timeout: 45000, trackClient: false },
+    );
+  },
+
+  speckitAcceptance() {
+    return request("/api/speckit/acceptance", {
+      timeout: 45000,
+      trackClient: false,
+    });
+  },
+
+  speckitUpdateAcceptance(itemId, payload = {}) {
+    return request(
+      `/api/speckit/acceptance/items/${encodeURIComponent(String(itemId || ""))}`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+        timeout: 45000,
+        trackClient: false,
+      },
+    );
+  },
+
+  speckitRecords(params = {}) {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value === undefined || value === null || value === "") continue;
+      query.set(key, String(value));
+    }
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    return request(`/api/speckit/records${suffix}`, {
+      timeout: 45000,
+      trackClient: false,
+    });
+  },
+
   ragFeedbackList(params = {}) {
     const query = new URLSearchParams();
     for (const [key, value] of Object.entries(params)) {

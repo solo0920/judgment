@@ -6904,3 +6904,197 @@ def test_rag_conversation_library_sits_under_rag_nav_item() -> None:
     )[0]
     assert "flex: 1;" in primary_nav
     assert "min-height: 0;" in primary_nav
+
+
+def test_speckit_sidebar_workspace_sources() -> None:
+    root = Path(__file__).resolve().parents[1]
+    static_dir = root / "src" / "judgment" / "web" / "static"
+    static_assets = static_dir / "assets"
+    index_html = (static_dir / "index.html").read_text(encoding="utf-8")
+    app_js = (static_assets / "js" / "app.js").read_text(encoding="utf-8")
+    api_js = (static_assets / "js" / "api.js").read_text(encoding="utf-8")
+    page_js = (
+        static_assets / "js" / "pages" / "speckit.js"
+    ).read_text(encoding="utf-8")
+    css = (static_assets / "styles.css").read_text(encoding="utf-8")
+
+    assert 'data-nav-group="speckit"' in index_html
+    assert 'data-route="speckit"' in index_html
+    assert 'href="#/speckit/acceptance"' in index_html
+    assert 'id="speckit-submenu"' in index_html
+    assert '<span>人工驗收</span>' in index_html
+    for tab in ("spec", "acceptance", "records"):
+        assert f'data-nav-tab="{tab}"' in index_html
+
+    assert 'import * as speckitPage from "./pages/speckit.js"' in app_js
+    assert 'speckit: { page: speckitPage }' in app_js
+    assert 'route === "admin" || route === "speckit"' in app_js
+    for marker in (
+        "speckitDocuments()",
+        "speckitDocument(path)",
+        "speckitAcceptance()",
+        "speckitUpdateAcceptance(itemId",
+        "speckitRecords(params = {})",
+    ):
+        assert marker in api_js
+    for marker in (
+        'export const SPECKIT_TABS = ["spec", "acceptance", "records"]',
+        'DEFAULT_TAB = "acceptance"',
+        "renderMarkdown",
+        "api.speckitAcceptance()",
+        "api.speckitUpdateAcceptance",
+        "api.speckitRecords",
+        "judgment:subnav",
+        "data-speckit-status",
+        "data-speckit-records-filter",
+    ):
+        assert marker in page_js
+    assert ".speckit-workspace-panel" in css
+    assert ".speckit-markdown" in css
+
+
+def test_speckit_routes_are_admin_only_and_not_demo_features() -> None:
+    from judgment.web.route_policy import load_demo_policies, policy_for
+
+    assert policy_for("GET", "/api/speckit/documents") == "ADMIN_ONLY"
+    assert policy_for("GET", "/api/speckit/document") == "ADMIN_ONLY"
+    assert policy_for("GET", "/api/speckit/acceptance") == "ADMIN_ONLY"
+    assert policy_for("GET", "/api/speckit/records") == "ADMIN_ONLY"
+    assert (
+        policy_for("POST", "/api/speckit/acceptance/items/sk-123")
+        == "ADMIN_WRITE"
+    )
+    assert not any("speckit" in key for key in load_demo_policies())
+
+
+def test_speckit_api_browses_documents_and_persists_acceptance(
+    web_client, monkeypatch, tmp_path: Path
+) -> None:
+    root = tmp_path / "speckit-root"
+    spec_dir = root / "specs" / "demo"
+    template_dir = root / ".specify" / "templates"
+    spec_dir.mkdir(parents=True)
+    template_dir.mkdir(parents=True)
+    (root / "outside.md").write_text("# Secret\n", encoding="utf-8")
+    (spec_dir / "spec.md").write_text(
+        "# Demo Spec\n\n"
+        "**Acceptance Scenarios**:\n\n"
+        "1. **Given** 使用者開啟頁面，**When** 按下按鈕，**Then** 顯示結果。\n\n"
+        "## 6. 驗收\n\n"
+        "- [ ] 檢查表單可送出\n"
+        "- [x] 文件已更新\n",
+        encoding="utf-8",
+    )
+    (template_dir / "plan-template.md").write_text(
+        "# Plan Template\n\n內容\n", encoding="utf-8"
+    )
+    monkeypatch.setenv("JUDGMENT_SPECKIT_ROOT", str(root))
+
+    documents_response = web_client.get("/api/speckit/documents")
+    assert documents_response.status_code == 200
+    assert documents_response.headers.get("cache-control") == "no-store"
+    documents_payload = documents_response.json()
+    paths = [doc["path"] for doc in documents_payload["documents"]]
+    assert paths == [
+        ".specify/templates/plan-template.md",
+        "specs/demo/spec.md",
+    ]
+    assert documents_payload["total"] == 2
+
+    detail_response = web_client.get(
+        "/api/speckit/document", params={"path": "specs/demo/spec.md"}
+    )
+    assert detail_response.status_code == 200
+    detail = detail_response.json()
+    assert detail["title"] == "Demo Spec"
+    assert "Acceptance Scenarios" in detail["content"]
+
+    for bad_path, expected_status in (
+        ("../outside.md", 400),
+        ("specs/../outside.md", 400),
+        ("/tmp/outside.md", 400),
+        ("outside.md", 403),
+        ("specs/demo/missing.md", 404),
+        ("specs/demo/spec.txt", 400),
+    ):
+        response = web_client.get(
+            "/api/speckit/document", params={"path": bad_path}
+        )
+        assert response.status_code == expected_status, bad_path
+
+    acceptance_response = web_client.get("/api/speckit/acceptance")
+    assert acceptance_response.status_code == 200
+    acceptance = acceptance_response.json()
+    assert acceptance["summary"] == {
+        "total": 3,
+        "pending": 3,
+        "pass": 0,
+        "fail": 0,
+        "documents": 1,
+    }
+    scenario = next(
+        item for item in acceptance["items"] if item["kind"] == "scenario"
+    )
+    checklist = next(
+        item
+        for item in acceptance["items"]
+        if item["kind"] == "checklist" and "表單" in item["text"]
+    )
+    assert "Given" in scenario["text"]
+    assert checklist["source_checked"] is False
+
+    update_response = web_client.post(
+        f"/api/speckit/acceptance/items/{scenario['id']}",
+        json={"status": "pass", "note": " 已人工確認 "},
+    )
+    assert update_response.status_code == 200
+    update = update_response.json()
+    assert update["changed"] is True
+    assert update["item"]["status"] == "pass"
+    assert update["item"]["note"] == "已人工確認"
+    assert update["summary"]["pass"] == 1
+    assert update["summary"]["pending"] == 2
+    state_path = root / ".run" / "speckit" / "acceptance.json"
+    assert state_path.is_file()
+
+    repeat_response = web_client.post(
+        f"/api/speckit/acceptance/items/{scenario['id']}",
+        json={"status": "pass", "note": "已人工確認"},
+    )
+    assert repeat_response.status_code == 200
+    assert repeat_response.json()["changed"] is False
+
+    web_client.post(
+        f"/api/speckit/acceptance/items/{checklist['id']}",
+        json={"status": "fail", "note": "欄位驗證不足"},
+    )
+    records_response = web_client.get(
+        "/api/speckit/records",
+        params={"status": "pass", "q": "人工確認"},
+    )
+    assert records_response.status_code == 200
+    records_payload = records_response.json()
+    assert records_payload["total"] == 1
+    assert records_payload["records"][0]["item_id"] == scenario["id"]
+    assert records_payload["records"][0]["item"]["document"] == (
+        "specs/demo/spec.md"
+    )
+    assert records_payload["counts"] == {
+        "total": 2,
+        "pending": 0,
+        "pass": 1,
+        "fail": 1,
+    }
+    assert (
+        web_client.get(
+            "/api/speckit/records", params={"status": "bogus"}
+        ).status_code
+        == 422
+    )
+    assert (
+        web_client.post(
+            "/api/speckit/acceptance/items/sk-missing",
+            json={"status": "pass", "note": ""},
+        ).status_code
+        == 404
+    )

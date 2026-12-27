@@ -33,6 +33,7 @@ import * as processingPage from "./pages/processing.js";
 import * as qualityPage from "./pages/quality.js";
 import * as statusPage from "./pages/status.js";
 import * as testsPage from "./pages/tests.js";
+import * as speckitPage from "./pages/speckit.js";
 
 const DEFAULT_ROUTE = "home";
 const ROUTES = {
@@ -44,6 +45,7 @@ const ROUTES = {
   processing: { page: processingPage },
   status: { page: statusPage },
   tests: { page: testsPage },
+  speckit: { page: speckitPage },
   admin: { page: adminPage },
 };
 
@@ -177,7 +179,7 @@ async function renderRoute() {
 
   applyDemoShell();
   if (!isAdmin()) {
-    if (route === "admin") {
+    if (route === "admin" || route === "speckit") {
       document.title = SITE_TITLE;
       main.innerHTML = demoAdminGuardMarkup();
       return;

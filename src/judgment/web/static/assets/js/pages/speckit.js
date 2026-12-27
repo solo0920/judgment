@@ -1,0 +1,1479 @@
+import { api } from "../api.js";
+import {
+  emptyState,
+  escapeHtml,
+  formatBytes,
+  formatDateTime,
+  icon,
+  routeSubTab,
+  setBusy,
+  setRouteSubTab,
+  toast,
+} from "../utils.js";
+
+export const SPECKIT_TABS = ["spec", "acceptance", "records"];
+const DEFAULT_TAB = "acceptance";
+
+const TAB_LABELS = {
+  spec: "Spec",
+  acceptance: "人工驗收",
+  records: "驗收記錄",
+};
+
+const TAB_ALIASES = {
+  "acceptance-records": "records",
+};
+
+const KIND_LABELS = {
+  spec: "SPEC",
+  plan: "PLAN",
+  tasks: "TASKS",
+  research: "RESEARCH",
+  "data-model": "DATA MODEL",
+  quickstart: "QUICKSTART",
+  checklist: "CHECKLIST",
+  report: "REPORT",
+  document: "DOC",
+};
+
+const STATUS_LABELS = {
+  pending: "待驗收",
+  pass: "已通過",
+  fail: "未通過",
+};
+
+const STATUS_TONES = {
+  pending: "badge-neutral",
+  pass: "badge-ok",
+  fail: "badge-danger",
+};
+
+function kindLabel(kind) {
+  const key = String(kind || "document").toLowerCase();
+  return KIND_LABELS[key] || key.toUpperCase();
+}
+
+export function acceptanceStatusLabel(status) {
+  return STATUS_LABELS[status] || STATUS_LABELS.pending;
+}
+
+function statusBadge(status, extraClass = "") {
+  const normalized = Object.prototype.hasOwnProperty.call(STATUS_LABELS, status)
+    ? status
+    : "pending";
+  const cls = ["badge", STATUS_TONES[normalized], "speckit-status-badge", extraClass]
+    .filter(Boolean)
+    .join(" ");
+  return `<span class="${cls}">${acceptanceStatusLabel(normalized)}</span>`;
+}
+
+function truncateText(value, max = 120) {
+  const text = String(value || "").replace(/\s+/g, " ").trim();
+  if (text.length <= max) return text;
+  return `${text.slice(0, Math.max(1, max - 1))}…`;
+}
+
+function matchesQuery(query, values) {
+  const needle = String(query || "").trim().toLowerCase();
+  if (!needle) return true;
+  return values.some((value) =>
+    String(value || "")
+      .toLowerCase()
+      .includes(needle),
+  );
+}
+
+export function filterDocuments(documents, query = "") {
+  const list = Array.isArray(documents) ? documents : [];
+  const needle = String(query || "").trim().toLowerCase();
+  if (!needle) return list;
+  return list.filter((doc) =>
+    matchesQuery(needle, [doc.title, doc.name, doc.path, doc.group, doc.kind]),
+  );
+}
+
+function renderInline(text) {
+  let html = escapeHtml(String(text || ""));
+  const codeSpans = [];
+  html = html.replace(/`([^`]+)`/g, (_match, code) => {
+    codeSpans.push(code);
+    return `\u0000${codeSpans.length - 1}\u0000`;
+  });
+  html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  html = html.replace(/__([^_]+)__/g, "<strong>$1</strong>");
+  html = html.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
+  html = html.replace(
+    /\[([^\]]+)\]\(([^)\s]+)\)/g,
+    (match, label, href) => {
+      const decoded = href.replace(/&amp;/g, "&");
+      if (!/^(https?:\/\/|#)/i.test(decoded)) return label;
+      return `<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+    },
+  );
+  html = html.replace(
+    /\u0000(\d+)\u0000/g,
+    (_match, index) => `<code>${codeSpans[Number(index)] || ""}</code>`,
+  );
+  return html;
+}
+
+export function renderMarkdown(source) {
+  const lines = String(source || "")
+    .replace(/\r\n?/g, "\n")
+    .split("\n");
+  const output = [];
+  let index = 0;
+
+  while (index < lines.length) {
+    const line = lines[index];
+    const fence = line.match(/^\s*(```+|~~~+)\s*(.*)$/);
+    if (fence) {
+      const marker = fence[1][0];
+      const language = String(fence[2] || "").trim().split(/\s+/)[0] || "";
+      const code = [];
+      index += 1;
+      const closing = new RegExp(`^\\s*${marker}{3,}\\s*$`);
+      while (index < lines.length && !closing.test(lines[index])) {
+        code.push(lines[index]);
+        index += 1;
+      }
+      if (index < lines.length) index += 1;
+      const langAttr = language
+        ? ` data-lang="${escapeHtml(language)}"`
+        : "";
+      output.push(
+        `<pre class="speckit-code"><code${langAttr}>${escapeHtml(code.join("\n"))}</code></pre>`,
+      );
+      continue;
+    }
+
+    if (!line.trim()) {
+      index += 1;
+      continue;
+    }
+
+    const heading = line.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
+    if (heading) {
+      const level = heading[1].length;
+      output.push(
+        `<h${level} class="speckit-md-heading speckit-md-h${level}">${renderInline(heading[2])}</h${level}>`,
+      );
+      index += 1;
+      continue;
+    }
+
+    if (/^\s*([-*_])(?:\s*\1){2,}\s*$/.test(line)) {
+      output.push("<hr />");
+      index += 1;
+      continue;
+    }
+
+    if (/^\s*>\s?/.test(line)) {
+      const quote = [];
+      while (index < lines.length && /^\s*>\s?/.test(lines[index])) {
+        quote.push(lines[index].replace(/^\s*>\s?/, ""));
+        index += 1;
+      }
+      output.push(`<blockquote>${quote.map(renderInline).join("<br>")}</blockquote>`);
+      continue;
+    }
+
+    if (/^\s*[-*+]\s+/.test(line)) {
+      const items = [];
+      while (index < lines.length && /^\s*[-*+]\s+/.test(lines[index])) {
+        let text = lines[index].replace(/^\s*[-*+]\s+/, "");
+        let checked = null;
+        const task = text.match(/^\[([ xX])\]\s+(.*)$/);
+        if (task) {
+          checked = task[1].toLowerCase() === "x";
+          text = task[2];
+        }
+        items.push({ text, checked });
+        index += 1;
+      }
+      output.push(
+        `<ul>${items
+          .map((item) => {
+            const mark =
+              item.checked === null
+                ? ""
+                : `<span class="speckit-task${item.checked ? " is-checked" : ""}" aria-hidden="true">${item.checked ? "✓" : "○"}</span> `;
+            return `<li>${mark}${renderInline(item.text)}</li>`;
+          })
+          .join("")}</ul>`,
+      );
+      continue;
+    }
+
+    if (/^\s*\d+\.\s+/.test(line)) {
+      const items = [];
+      while (index < lines.length && /^\s*\d+\.\s+/.test(lines[index])) {
+        items.push({
+          number: lines[index].match(/^\s*(\d+)\./)[1],
+          text: lines[index].replace(/^\s*\d+\.\s+/, ""),
+        });
+        index += 1;
+      }
+      output.push(
+        `<ol>${items
+          .map(
+            (item) =>
+              `<li value="${escapeHtml(item.number)}">${renderInline(item.text)}</li>`,
+          )
+          .join("")}</ol>`,
+      );
+      continue;
+    }
+
+    const paragraph = [];
+    while (
+      index < lines.length &&
+      lines[index].trim() &&
+      !/^(#{1,6})\s+/.test(lines[index]) &&
+      !/^\s*(```+|~~~+)/.test(lines[index]) &&
+      !/^\s*[-*+]\s+/.test(lines[index]) &&
+      !/^\s*\d+\.\s+/.test(lines[index]) &&
+      !/^\s*>\s?/.test(lines[index]) &&
+      !/^\s*([-*_])(?:\s*\1){2,}\s*$/.test(lines[index])
+    ) {
+      paragraph.push(lines[index]);
+      index += 1;
+    }
+    if (paragraph.length) {
+      output.push(`<p>${paragraph.map(renderInline).join("<br>")}</p>`);
+    } else {
+      index += 1;
+    }
+  }
+
+  return output.join("\n");
+}
+
+function loadingMarkup(text) {
+  return `<div class="speckit-loading" role="status">
+    <span class="spinner" aria-hidden="true"></span>
+    <span>${escapeHtml(text || "載入中…")}</span>
+  </div>`;
+}
+
+function errorMarkup(title, message, retryTab) {
+  return `<div class="speckit-error-card">
+    <div class="notice notice-danger" role="alert">
+      <span class="notice-icon" aria-hidden="true">${icon("alert", 12)}</span>
+      <div class="notice-body">
+        <strong>${escapeHtml(title || "載入失敗")}</strong>
+        <p>${escapeHtml(message || "請稍後再試。")}</p>
+      </div>
+    </div>
+    <div class="speckit-error-actions">
+      <button class="btn btn-secondary btn-sm" type="button" data-speckit-retry="${escapeHtml(retryTab || "")}">
+        ${icon("refresh", 14)}<span>重試</span>
+      </button>
+    </div>
+  </div>`;
+}
+
+function initialTab() {
+  const raw = window.location.hash.replace(/^#\/?/, "").trim().split("/")[1] || "";
+  const tab = TAB_ALIASES[raw] || raw;
+  if (SPECKIT_TABS.includes(tab)) return tab;
+  return DEFAULT_TAB;
+}
+
+export async function render(root) {
+  const state = {
+    disposed: false,
+    activeTab: initialTab(),
+    spec: {
+      loading: false,
+      loaded: false,
+      error: "",
+      payload: null,
+      query: "",
+      selectedPath: "",
+      docCache: new Map(),
+      currentDoc: null,
+      docLoading: false,
+      docError: "",
+      docSeq: 0,
+    },
+    acceptance: {
+      loading: false,
+      loaded: false,
+      error: "",
+      payload: null,
+      query: "",
+      selectedDoc: "",
+      selectedItemId: "",
+      pendingTarget: null,
+      savingId: "",
+    },
+    records: {
+      loading: false,
+      loaded: false,
+      stale: true,
+      error: "",
+      payload: null,
+      status: "",
+      query: "",
+      limit: 100,
+      selectedId: "",
+    },
+  };
+
+  const tabMarkup = (tab) => {
+    const active = state.activeTab === tab;
+    return `<button
+      class="speckit-tab${active ? " is-active" : ""}"
+      id="speckit-tab-${tab}"
+      type="button"
+      role="tab"
+      aria-selected="${active ? "true" : "false"}"
+      aria-controls="speckit-tabpanel-${tab}"
+      tabindex="${active ? "0" : "-1"}"
+      data-speckit-tab="${tab}"
+    >
+      <span>${TAB_LABELS[tab]}</span>
+      <span class="speckit-tab-count" data-speckit-tab-count="${tab}" aria-hidden="true" hidden></span>
+    </button>`;
+  };
+
+  const panelMarkup = (tab) => {
+    const active = state.activeTab === tab;
+    return `<div
+      class="speckit-workspace-panel"
+      id="speckit-tabpanel-${tab}"
+      role="tabpanel"
+      aria-labelledby="speckit-tab-${tab}"
+      data-speckit-panel="${tab}"
+      ${active ? "" : "hidden"}
+    >
+      <aside class="speckit-side-pane" data-speckit-side="${tab}" aria-label="${escapeHtml(TAB_LABELS[tab])}側邊欄"></aside>
+      <section class="speckit-main-pane" data-speckit-main="${tab}"></section>
+    </div>`;
+  };
+
+  root.innerHTML = `<section class="page speckit-page">
+    <div class="page-header speckit-page-header">
+      <div>
+        <div class="eyebrow">SPEC KIT WORKSPACE</div>
+        <h1 class="page-title">人工驗收</h1>
+        <p class="page-subtitle">瀏覽 specs/ 與 .specify/ 的 speckit 文件，執行人工驗收，並查詢驗收記錄。</p>
+      </div>
+      <div class="speckit-header-actions">
+        <button class="btn btn-secondary btn-sm" type="button" data-speckit-refresh>
+          ${icon("refresh", 14)}<span>重新整理</span>
+        </button>
+      </div>
+    </div>
+    <div class="speckit-tabs" role="tablist" aria-label="Spec 工作台分頁">
+      ${SPECKIT_TABS.map(tabMarkup).join("")}
+    </div>
+    <div class="speckit-workspace">
+      ${SPECKIT_TABS.map(panelMarkup).join("")}
+    </div>
+  </section>`;
+
+  const sideEl = (tab) =>
+    root.querySelector(`[data-speckit-side="${tab}"]`);
+  const mainEl = (tab) =>
+    root.querySelector(`[data-speckit-main="${tab}"]`);
+
+  const updateTabState = () => {
+    root.querySelectorAll("[data-speckit-tab]").forEach((button) => {
+      const active = button.dataset.speckitTab === state.activeTab;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-selected", active ? "true" : "false");
+      button.tabIndex = active ? 0 : -1;
+    });
+    root.querySelectorAll("[data-speckit-panel]").forEach((panel) => {
+      panel.hidden = panel.dataset.speckitPanel !== state.activeTab;
+    });
+  };
+
+  const updateTabCounts = () => {
+    const pending = Number(
+      state.acceptance.payload?.summary?.pending || 0,
+    );
+    const badge = root.querySelector(
+      '[data-speckit-tab-count="acceptance"]',
+    );
+    if (badge) {
+      badge.hidden = pending <= 0;
+      badge.textContent = pending > 99 ? "99+" : String(pending);
+    }
+  };
+
+  // ------------------------------------------------------------- Spec tab
+  const specGroupsMarkup = () => {
+    const spec = state.spec;
+    const payload = spec.payload;
+    if (!payload) return "";
+    const filtered = filterDocuments(payload.documents || [], spec.query);
+    const groups = [];
+    const groupIndex = new Map();
+    for (const doc of filtered) {
+      let group = groupIndex.get(doc.group);
+      if (!group) {
+        group = {
+          name: doc.group,
+          count: 0,
+          documents: [],
+        };
+        groupIndex.set(doc.group, group);
+        groups.push(group);
+      }
+      group.count += 1;
+      group.documents.push(doc);
+    }
+    if (!groups.length) {
+      return `<p class="speckit-side-empty">找不到符合的文件。</p>`;
+    }
+    return groups
+      .map(
+        (group) => `<section class="speckit-doc-group">
+          <h3 class="speckit-doc-group-title">
+            <span>${escapeHtml(group.name)}</span>
+            <span class="speckit-doc-group-count">${group.count}</span>
+          </h3>
+          <div class="speckit-doc-list">
+            ${group.documents
+              .map((doc) => {
+                const selected = doc.path === spec.selectedPath;
+                return `<button
+                  class="speckit-doc-item${selected ? " is-selected" : ""}"
+                  type="button"
+                  data-speckit-doc="${escapeHtml(doc.path)}"
+                  aria-current="${selected ? "true" : "false"}"
+                >
+                  <span class="speckit-doc-kind">${escapeHtml(kindLabel(doc.kind))}</span>
+                  <span class="speckit-doc-title">${escapeHtml(doc.title || doc.name)}</span>
+                  <span class="speckit-doc-path">${escapeHtml(doc.path)}</span>
+                </button>`;
+              })
+              .join("")}
+          </div>
+        </section>`,
+      )
+      .join("");
+  };
+
+  const updateSpecDocList = () => {
+    const list = sideEl("spec")?.querySelector("[data-speckit-spec-list]");
+    if (list) list.innerHTML = specGroupsMarkup();
+  };
+
+  const renderSpecSide = () => {
+    const holder = sideEl("spec");
+    if (!holder) return;
+    const spec = state.spec;
+    if (spec.loading && !spec.payload) {
+      holder.innerHTML = `<div class="speckit-side-inner">${loadingMarkup("載入 Spec 文件列表…")}</div>`;
+      return;
+    }
+    if (spec.error && !spec.payload) {
+      holder.innerHTML = `<div class="speckit-side-inner">${errorMarkup("文件列表載入失敗", spec.error, "spec")}</div>`;
+      return;
+    }
+    if (!spec.payload) {
+      holder.innerHTML = "";
+      return;
+    }
+    holder.innerHTML = `<div class="speckit-side-inner">
+      <div class="speckit-side-head">
+        <div>
+          <h2 class="speckit-side-title">Spec 文件</h2>
+          <p class="speckit-side-subtitle">specs/ 與 .specify/ 的 Markdown 文件</p>
+        </div>
+        <span class="speckit-side-count">${spec.payload.total || 0} 份</span>
+      </div>
+      <input
+        class="speckit-search"
+        type="search"
+        data-speckit-doc-query
+        placeholder="搜尋文件標題、路徑或群組"
+        aria-label="搜尋 Spec 文件"
+        value="${escapeHtml(spec.query)}"
+      />
+      <div class="speckit-spec-groups" data-speckit-spec-list>
+        ${specGroupsMarkup()}
+      </div>
+    </div>`;
+  };
+
+  const renderSpecMain = () => {
+    const holder = mainEl("spec");
+    if (!holder) return;
+    const spec = state.spec;
+    if (spec.loading && !spec.payload) {
+      holder.innerHTML = `<div class="speckit-main-card">${loadingMarkup("載入 Spec 文件…")}</div>`;
+      return;
+    }
+    if (spec.error && !spec.payload) {
+      holder.innerHTML = `<div class="speckit-main-card">${errorMarkup("Spec 文件載入失敗", spec.error, "spec")}</div>`;
+      return;
+    }
+    if (!spec.payload) {
+      holder.innerHTML = "";
+      return;
+    }
+    if (!spec.selectedPath) {
+      holder.innerHTML = `<div class="speckit-main-card">${emptyState({
+        iconName: "file",
+        title: "沒有可瀏覽的 Spec 文件",
+        text: "找不到 specs/ 或 .specify/ 下的 Markdown 文件。",
+      })}</div>`;
+      return;
+    }
+    if (spec.docLoading) {
+      holder.innerHTML = `<div class="speckit-main-card">${loadingMarkup("讀取文件內容…")}</div>`;
+      return;
+    }
+    if (spec.docError) {
+      holder.innerHTML = `<div class="speckit-main-card">${errorMarkup(
+        "文件內容讀取失敗",
+        spec.docError,
+        "spec",
+      )}</div>`;
+      return;
+    }
+    const doc = spec.currentDoc;
+    if (!doc) {
+      holder.innerHTML = `<div class="speckit-main-card">${emptyState({
+        iconName: "file",
+        title: "選擇一份 Spec 文件",
+        text: "從左側列表選擇文件以瀏覽內容。",
+      })}</div>`;
+      return;
+    }
+    holder.innerHTML = `<article class="report-card speckit-doc-card">
+      <div class="report-head speckit-doc-head">
+        <div class="report-title-group">
+          <div class="report-kicker">${escapeHtml(kindLabel(doc.kind))} · SPEC KIT</div>
+          <div class="report-title">${escapeHtml(doc.title || doc.name)}</div>
+          <div class="report-sub speckit-doc-path-line">${escapeHtml(doc.path)}</div>
+        </div>
+        <div class="speckit-doc-meta">
+          <span class="badge badge-neutral badge-mono">${escapeHtml(kindLabel(doc.kind))}</span>
+          <span class="speckit-meta-text">${Number(doc.line_count) || 0} 行</span>
+          <span class="speckit-meta-text">${escapeHtml(formatBytes(doc.size))}</span>
+          <span class="speckit-meta-text">${formatDateTime(doc.modified_at)}</span>
+        </div>
+      </div>
+      <div class="speckit-markdown">
+        ${renderMarkdown(doc.content)}
+      </div>
+    </article>`;
+  };
+
+  const loadSpecDocument = async (path, { force = false } = {}) => {
+    const spec = state.spec;
+    spec.selectedPath = path;
+    spec.docError = "";
+    if (!force && spec.docCache.has(path)) {
+      spec.currentDoc = spec.docCache.get(path);
+      spec.docLoading = false;
+      renderSpecSide();
+      renderSpecMain();
+      return;
+    }
+    const seq = ++spec.docSeq;
+    spec.docLoading = true;
+    spec.currentDoc = null;
+    renderSpecSide();
+    renderSpecMain();
+    try {
+      const doc = await api.speckitDocument(path);
+      if (state.disposed || seq !== spec.docSeq) return;
+      spec.docCache.set(path, doc);
+      spec.currentDoc = doc;
+      spec.docLoading = false;
+      renderSpecSide();
+      renderSpecMain();
+    } catch (error) {
+      if (state.disposed || seq !== spec.docSeq) return;
+      spec.docLoading = false;
+      spec.docError = error?.message || "讀取文件失敗。";
+      renderSpecSide();
+      renderSpecMain();
+    }
+  };
+
+  const loadSpec = async ({ force = false } = {}) => {
+    const spec = state.spec;
+    if (spec.loading) return;
+    if (spec.loaded && !force) return;
+    if (force) {
+      spec.docCache.clear();
+      spec.docSeq += 1;
+    }
+    spec.loading = true;
+    spec.error = "";
+    renderSpecSide();
+    renderSpecMain();
+    try {
+      const payload = await api.speckitDocuments();
+      if (state.disposed) return;
+      spec.payload = payload;
+      spec.loaded = true;
+      spec.loading = false;
+      const documents = payload.documents || [];
+      if (!spec.selectedPath || !documents.some((doc) => doc.path === spec.selectedPath)) {
+        const preferred =
+          documents.find((doc) => doc.kind === "spec") || documents[0];
+        spec.selectedPath = preferred?.path || "";
+        spec.currentDoc = null;
+      }
+      renderSpecSide();
+      renderSpecMain();
+      if (spec.selectedPath) {
+        await loadSpecDocument(spec.selectedPath, { force });
+      }
+    } catch (error) {
+      if (state.disposed) return;
+      spec.loading = false;
+      spec.error = error?.message || "載入文件列表失敗。";
+      renderSpecSide();
+      renderSpecMain();
+    }
+  };
+
+  // ------------------------------------------------------- Acceptance tab
+  const acceptanceItemsForDoc = (documentPath) => {
+    const payload = state.acceptance.payload;
+    if (!payload) return [];
+    return (payload.items || []).filter(
+      (item) => item.document === documentPath,
+    );
+  };
+
+  const filteredAcceptanceItems = () => {
+    const acceptance = state.acceptance;
+    const items = acceptanceItemsForDoc(acceptance.selectedDoc);
+    return items.filter((item) =>
+      matchesQuery(acceptance.query, [
+        item.label,
+        item.code,
+        item.text,
+        item.section,
+        item.note,
+      ]),
+    );
+  };
+
+  const acceptanceDocsMarkup = () => {
+    const acceptance = state.acceptance;
+    const payload = acceptance.payload;
+    if (!payload) return "";
+    const docs = (payload.documents || []).filter((doc) =>
+      matchesQuery(acceptance.query, [doc.title, doc.document, doc.group]),
+    );
+    if (!docs.length) {
+      return `<p class="speckit-side-empty">找不到符合的驗收文件。</p>`;
+    }
+    return docs
+      .map((doc) => {
+        const selected = doc.document === acceptance.selectedDoc;
+        const reviewed = Number(doc.pass || 0) + Number(doc.fail || 0);
+        return `<button
+          class="speckit-acceptance-doc${selected ? " is-selected" : ""}"
+          type="button"
+          data-speckit-acceptance-doc="${escapeHtml(doc.document)}"
+          aria-current="${selected ? "true" : "false"}"
+        >
+          <span class="speckit-doc-title">${escapeHtml(doc.title || doc.document)}</span>
+          <span class="speckit-doc-path">${escapeHtml(doc.document)}</span>
+          <span class="speckit-doc-progress">
+            <span class="speckit-progress-count">${reviewed}/${doc.total}</span>
+            ${Number(doc.pending || 0) > 0
+              ? `<span class="speckit-progress-pending">${doc.pending} 待驗收</span>`
+              : `<span class="speckit-progress-done">已完成</span>`}
+          </span>
+        </button>`;
+      })
+      .join("");
+  };
+
+  const acceptanceItemsMarkup = () => {
+    const acceptance = state.acceptance;
+    if (!acceptance.selectedDoc) {
+      return `<p class="speckit-side-empty">請選擇一份文件。</p>`;
+    }
+    const items = filteredAcceptanceItems();
+    if (!items.length) {
+      return `<p class="speckit-side-empty">找不到符合的驗收項目。</p>`;
+    }
+    return `<ul class="speckit-acceptance-list">
+      ${items
+        .map((item) => {
+          const selected = item.id === acceptance.selectedItemId;
+          return `<li>
+            <button
+              class="speckit-acceptance-item${selected ? " is-selected" : ""} is-${escapeHtml(item.status)}"
+              type="button"
+              data-speckit-acceptance-item="${escapeHtml(item.id)}"
+              aria-current="${selected ? "true" : "false"}"
+            >
+              <span class="speckit-item-head">
+                <span class="speckit-item-label">${escapeHtml(item.code || item.label)}</span>
+                ${statusBadge(item.status)}
+              </span>
+              <span class="speckit-item-snippet">${escapeHtml(truncateText(item.text, 110))}</span>
+              <span class="speckit-item-section">${escapeHtml(item.section || "")}</span>
+            </button>
+          </li>`;
+        })
+        .join("")}
+    </ul>`;
+  };
+
+  const updateAcceptanceLists = () => {
+    const side = sideEl("acceptance");
+    if (!side) return;
+    const docs = side.querySelector("[data-speckit-acceptance-docs]");
+    if (docs) docs.innerHTML = acceptanceDocsMarkup();
+    const items = side.querySelector("[data-speckit-acceptance-items]");
+    if (items) items.innerHTML = acceptanceItemsMarkup();
+  };
+
+  const renderAcceptanceSide = () => {
+    const holder = sideEl("acceptance");
+    if (!holder) return;
+    const acceptance = state.acceptance;
+    if (acceptance.loading && !acceptance.payload) {
+      holder.innerHTML = `<div class="speckit-side-inner">${loadingMarkup("載入驗收項目…")}</div>`;
+      return;
+    }
+    if (acceptance.error && !acceptance.payload) {
+      holder.innerHTML = `<div class="speckit-side-inner">${errorMarkup(
+        "驗收項目載入失敗",
+        acceptance.error,
+        "acceptance",
+      )}</div>`;
+      return;
+    }
+    const payload = acceptance.payload;
+    if (!payload) {
+      holder.innerHTML = "";
+      return;
+    }
+    const summary = payload.summary || {};
+    holder.innerHTML = `<div class="speckit-side-inner">
+      <div class="speckit-side-head">
+        <div>
+          <h2 class="speckit-side-title">人工驗收</h2>
+          <p class="speckit-side-subtitle">依文件逐項確認並記錄結果</p>
+        </div>
+        <span class="speckit-side-count">${summary.total || 0} 項</span>
+      </div>
+      <div class="speckit-summary-grid" aria-label="驗收進度統計">
+        <div class="speckit-summary-cell is-pending"><strong>${summary.pending || 0}</strong><span>待驗收</span></div>
+        <div class="speckit-summary-cell is-pass"><strong>${summary.pass || 0}</strong><span>已通過</span></div>
+        <div class="speckit-summary-cell is-fail"><strong>${summary.fail || 0}</strong><span>未通過</span></div>
+        <div class="speckit-summary-cell"><strong>${summary.documents || 0}</strong><span>文件</span></div>
+      </div>
+      <input
+        class="speckit-search"
+        type="search"
+        data-speckit-acceptance-query
+        placeholder="搜尋文件或驗收項目內容"
+        aria-label="搜尋驗收文件與項目"
+        value="${escapeHtml(acceptance.query)}"
+      />
+      <section class="speckit-side-section" aria-label="驗收文件">
+        <h3 class="speckit-side-section-title">文件（${payload.documents?.length || 0}）</h3>
+        <div class="speckit-acceptance-docs" data-speckit-acceptance-docs>
+          ${acceptanceDocsMarkup()}
+        </div>
+      </section>
+      <section class="speckit-side-section" aria-label="驗收項目">
+        <h3 class="speckit-side-section-title">驗收項目</h3>
+        <div data-speckit-acceptance-items>
+          ${acceptanceItemsMarkup()}
+        </div>
+      </section>
+    </div>`;
+  };
+
+  const currentAcceptanceItem = () => {
+    const acceptance = state.acceptance;
+    return (
+      acceptance.payload?.items?.find(
+        (item) => item.id === acceptance.selectedItemId,
+      ) || null
+    );
+  };
+
+  const renderAcceptanceMain = () => {
+    const holder = mainEl("acceptance");
+    if (!holder) return;
+    const acceptance = state.acceptance;
+    if (acceptance.loading && !acceptance.payload) {
+      holder.innerHTML = `<div class="speckit-main-card">${loadingMarkup("載入驗收項目…")}</div>`;
+      return;
+    }
+    if (acceptance.error && !acceptance.payload) {
+      holder.innerHTML = `<div class="speckit-main-card">${errorMarkup(
+        "驗收項目載入失敗",
+        acceptance.error,
+        "acceptance",
+      )}</div>`;
+      return;
+    }
+    const item = currentAcceptanceItem();
+    if (!item) {
+      holder.innerHTML = `<div class="speckit-main-card">${emptyState({
+        iconName: "shield",
+        title: "選擇驗收項目",
+        text: "從左側文件清單選擇項目後，即可標記通過、未通過或填寫備註。",
+      })}</div>`;
+      return;
+    }
+    const updatedAt = item.updated_at
+      ? formatDateTime(item.updated_at)
+      : "—";
+    holder.innerHTML = `<article class="report-card speckit-acceptance-card" data-speckit-item="${escapeHtml(item.id)}">
+      <div class="report-head speckit-acceptance-head">
+        <div class="report-title-group">
+          <div class="report-kicker">人工驗收 · ${escapeHtml(kindLabel("checklist"))}</div>
+          <div class="report-title">${escapeHtml(item.code || item.label)}</div>
+          <div class="report-sub speckit-doc-path-line">${escapeHtml(item.document)} · ${escapeHtml(item.section || "")}</div>
+        </div>
+        <div class="speckit-acceptance-head-status">
+          ${statusBadge(item.status, "speckit-status-large")}
+        </div>
+      </div>
+      <div class="speckit-acceptance-body">
+        <section class="speckit-acceptance-scenario" aria-label="驗收項目內容">
+          <div class="speckit-section-label">驗收情境</div>
+          <div class="speckit-acceptance-text">${renderMarkdown(item.text || "")}</div>
+        </section>
+        <dl class="speckit-meta-grid">
+          <div><dt>文件</dt><dd>${escapeHtml(item.document_title || item.document)}</dd></div>
+          <div><dt>章節</dt><dd>${escapeHtml(item.section || "—")}</dd></div>
+          <div><dt>類型</dt><dd>${escapeHtml(item.kind === "scenario" ? "Acceptance Scenario" : "驗收清單")}</dd></div>
+          <div><dt>最近更新</dt><dd>${updatedAt}${item.updated_by ? ` · ${escapeHtml(item.updated_by)}` : ""}</dd></div>
+        </dl>
+        <div class="field speckit-note-field">
+          <label for="speckit-acceptance-note">驗收備註</label>
+          <textarea
+            id="speckit-acceptance-note"
+            data-speckit-note
+            rows="4"
+            maxlength="4000"
+            placeholder="記錄驗收方式、結果或待修正事項"
+          >${escapeHtml(item.note || "")}</textarea>
+        </div>
+        <div class="speckit-acceptance-actions">
+          <button
+            class="btn btn-primary btn-sm speckit-status-action${item.status === "pass" ? " is-current" : ""}"
+            type="button"
+            data-speckit-status="pass"
+            aria-pressed="${item.status === "pass" ? "true" : "false"}"
+          >
+            ${icon("check", 14)}<span>通過</span>
+          </button>
+          <button
+            class="btn btn-secondary btn-sm speckit-status-action${item.status === "fail" ? " is-current" : ""}"
+            type="button"
+            data-speckit-status="fail"
+            aria-pressed="${item.status === "fail" ? "true" : "false"}"
+          >
+            ${icon("x", 14)}<span>未通過</span>
+          </button>
+          <button
+            class="btn btn-secondary btn-sm speckit-status-action${item.status === "pending" ? " is-current" : ""}"
+            type="button"
+            data-speckit-status="pending"
+            aria-pressed="${item.status === "pending" ? "true" : "false"}"
+          >
+            ${icon("history", 14)}<span>重設待驗收</span>
+          </button>
+          <button
+            class="btn btn-secondary btn-sm"
+            type="button"
+            data-speckit-save-note
+          >
+            ${icon("edit", 14)}<span>儲存備註</span>
+          </button>
+        </div>
+        <p class="speckit-note-hint">「通過」與「未通過」會同時儲存目前備註，並寫入驗收記錄。</p>
+      </div>
+    </article>`;
+  };
+
+  const selectAcceptanceTarget = (target) => {
+    const acceptance = state.acceptance;
+    if (!acceptance.payload || !target?.itemId) return false;
+    const item = acceptance.payload.items.find(
+      (entry) => entry.id === target.itemId,
+    );
+    if (!item) return false;
+    acceptance.selectedDoc = item.document;
+    acceptance.selectedItemId = item.id;
+    return true;
+  };
+
+  const loadAcceptance = async ({ force = false } = {}) => {
+    const acceptance = state.acceptance;
+    if (acceptance.loading) return;
+    if (acceptance.loaded && !force) return;
+    acceptance.loading = true;
+    acceptance.error = "";
+    renderAcceptanceSide();
+    renderAcceptanceMain();
+    try {
+      const payload = await api.speckitAcceptance();
+      if (state.disposed) return;
+      acceptance.payload = payload;
+      acceptance.loaded = true;
+      acceptance.loading = false;
+      const items = payload.items || [];
+      const documents = payload.documents || [];
+      if (acceptance.pendingTarget) {
+        selectAcceptanceTarget(acceptance.pendingTarget);
+        acceptance.pendingTarget = null;
+      }
+      if (
+        !acceptance.selectedDoc ||
+        !documents.some((doc) => doc.document === acceptance.selectedDoc)
+      ) {
+        const preferred =
+          documents.find((doc) => Number(doc.pending || 0) > 0) ||
+          documents[0];
+        acceptance.selectedDoc = preferred?.document || "";
+        acceptance.selectedItemId = "";
+      }
+      if (
+        !acceptance.selectedItemId ||
+        !items.some(
+          (item) =>
+            item.id === acceptance.selectedItemId &&
+            item.document === acceptance.selectedDoc,
+        )
+      ) {
+        const first = items.find(
+          (item) => item.document === acceptance.selectedDoc,
+        );
+        acceptance.selectedItemId = first?.id || "";
+      }
+      renderAcceptanceSide();
+      renderAcceptanceMain();
+      updateTabCounts();
+    } catch (error) {
+      if (state.disposed) return;
+      acceptance.loading = false;
+      acceptance.error = error?.message || "載入驗收項目失敗。";
+      renderAcceptanceSide();
+      renderAcceptanceMain();
+    }
+  };
+
+  const updateAcceptanceItem = async (status, button, { saveOnly = false } = {}) => {
+    const acceptance = state.acceptance;
+    const item = currentAcceptanceItem();
+    if (!item || acceptance.savingId) return;
+    const noteValue = mainEl("acceptance")?.querySelector("[data-speckit-note]")?.value;
+    const note = noteValue === undefined ? item.note || "" : String(noteValue);
+    acceptance.savingId = item.id;
+    setBusy(button, true, "儲存中…");
+    try {
+      const result = await api.speckitUpdateAcceptance(item.id, {
+        status,
+        note,
+      });
+      if (state.disposed) return;
+      const payload = acceptance.payload;
+      if (payload && result?.item) {
+        const index = payload.items.findIndex((entry) => entry.id === item.id);
+        if (index >= 0) {
+          payload.items[index] = { ...payload.items[index], ...result.item };
+        }
+        if (result.summary) payload.summary = result.summary;
+        if (result.documents) payload.documents = result.documents;
+      }
+      state.records.stale = true;
+      acceptance.savingId = "";
+      renderAcceptanceSide();
+      renderAcceptanceMain();
+      updateTabCounts();
+      if (!result?.changed) {
+        toast("沒有需要儲存的變更。", "info");
+      } else if (saveOnly) {
+        toast("已儲存驗收備註。", "ok");
+      } else if (status === "pass") {
+        toast("已標記為通過。", "ok");
+      } else if (status === "fail") {
+        toast("已標記為未通過。", "warn");
+      } else {
+        toast("已重設為待驗收。", "info");
+      }
+    } catch (error) {
+      if (state.disposed) return;
+      acceptance.savingId = "";
+      setBusy(button, false);
+      toast(error?.message || "更新驗收項目失敗。", "danger");
+    }
+  };
+
+  // ---------------------------------------------------------- Records tab
+  const recordsListMarkup = () => {
+    const records = state.records;
+    const list = records.payload?.records || [];
+    if (!list.length) {
+      return `<p class="speckit-side-empty">${
+        records.status || records.query
+          ? "找不到符合的驗收記錄。"
+          : "尚無驗收記錄。"
+      }</p>`;
+    }
+    return `<ul class="speckit-records-list">
+      ${list
+        .map((record) => {
+          const target = record.item || {};
+          const selected = record.id === records.selectedId;
+          const note = truncateText(record.note, 70);
+          return `<li>
+            <button
+              class="speckit-record-item${selected ? " is-selected" : ""}"
+              type="button"
+              data-speckit-record="${escapeHtml(record.id)}"
+              aria-current="${selected ? "true" : "false"}"
+            >
+              <span class="speckit-record-head">
+                ${statusBadge(record.status)}
+                <span class="speckit-record-time">${formatDateTime(record.created_at)}</span>
+              </span>
+              <span class="speckit-record-target">${escapeHtml(
+                target.code || target.label || target.document || record.item_id,
+              )}</span>
+              <span class="speckit-record-path">${escapeHtml(target.document || "")}</span>
+              ${note ? `<span class="speckit-record-note">${escapeHtml(note)}</span>` : ""}
+            </button>
+          </li>`;
+        })
+        .join("")}
+    </ul>`;
+  };
+
+  const renderRecordsSide = () => {
+    const holder = sideEl("records");
+    if (!holder) return;
+    const records = state.records;
+    if (records.loading && !records.payload) {
+      holder.innerHTML = `<div class="speckit-side-inner">${loadingMarkup("載入驗收記錄…")}</div>`;
+      return;
+    }
+    if (records.error && !records.payload) {
+      holder.innerHTML = `<div class="speckit-side-inner">${errorMarkup(
+        "驗收記錄載入失敗",
+        records.error,
+        "records",
+      )}</div>`;
+      return;
+    }
+    const payload = records.payload;
+    if (!payload) {
+      holder.innerHTML = "";
+      return;
+    }
+    const counts = payload.counts || {};
+    const statusOptions = [
+      ["", "全部狀態"],
+      ["pass", "已通過"],
+      ["fail", "未通過"],
+      ["pending", "待驗收"],
+    ];
+    const hasMore = (payload.records?.length || 0) < Number(payload.total || 0);
+    holder.innerHTML = `<div class="speckit-side-inner">
+      <div class="speckit-side-head">
+        <div>
+          <h2 class="speckit-side-title">驗收記錄</h2>
+          <p class="speckit-side-subtitle">查詢已儲存的驗收變更歷史</p>
+        </div>
+        <span class="speckit-side-count">${payload.total || 0} 筆</span>
+      </div>
+      <form class="speckit-records-filter" data-speckit-records-filter>
+        <label class="speckit-filter-field">
+          <span>狀態</span>
+          <select data-speckit-records-status>
+            ${statusOptions
+              .map(
+                ([value, label]) =>
+                  `<option value="${escapeHtml(value)}"${records.status === value ? " selected" : ""}>${escapeHtml(label)}</option>`,
+              )
+              .join("")}
+          </select>
+        </label>
+        <label class="speckit-filter-field">
+          <span>關鍵字</span>
+          <input
+            type="search"
+            data-speckit-records-query
+            placeholder="文件、項目、備註或操作者"
+            aria-label="搜尋驗收記錄"
+            value="${escapeHtml(records.query)}"
+          />
+        </label>
+        <div class="speckit-filter-actions">
+          <button class="btn btn-secondary btn-sm" type="submit">${icon("search", 13)}<span>查詢</span></button>
+          <button class="btn btn-secondary btn-sm" type="button" data-speckit-records-reset>清除篩選</button>
+        </div>
+      </form>
+      <div class="speckit-records-counts">
+        <span>總記錄 ${counts.total || 0}</span>
+        <span>通過 ${counts.pass || 0}</span>
+        <span>未通過 ${counts.fail || 0}</span>
+        <span>待驗收 ${counts.pending || 0}</span>
+      </div>
+      <div class="speckit-records-list-wrap">
+        ${recordsListMarkup()}
+      </div>
+      ${hasMore ? `<button class="btn btn-secondary btn-sm speckit-load-more" type="button" data-speckit-records-more ${records.loading ? "disabled" : ""}>${records.loading ? "載入中…" : "載入更多"}</button>` : ""}
+    </div>`;
+  };
+
+  const selectedRecord = () => {
+    const records = state.records;
+    const list = records.payload?.records || [];
+    return list.find((record) => record.id === records.selectedId) || null;
+  };
+
+  const renderRecordsMain = () => {
+    const holder = mainEl("records");
+    if (!holder) return;
+    const records = state.records;
+    if (records.loading && !records.payload) {
+      holder.innerHTML = `<div class="speckit-main-card">${loadingMarkup("載入驗收記錄…")}</div>`;
+      return;
+    }
+    if (records.error && !records.payload) {
+      holder.innerHTML = `<div class="speckit-main-card">${errorMarkup(
+        "驗收記錄載入失敗",
+        records.error,
+        "records",
+      )}</div>`;
+      return;
+    }
+    const record = selectedRecord();
+    if (!record) {
+      holder.innerHTML = `<div class="speckit-main-card">${emptyState({
+        iconName: "history",
+        title: records.status || records.query ? "找不到符合的驗收記錄" : "尚無驗收記錄",
+        text:
+          records.status || records.query
+            ? "請調整狀態或關鍵字後重新查詢。"
+            : "完成人工驗收後，通過、未通過與備註變更會記錄在此處。",
+      })}</div>`;
+      return;
+    }
+    const target = record.item || {};
+    const previous = record.previous_status
+      ? acceptanceStatusLabel(record.previous_status)
+      : "—";
+    holder.innerHTML = `<article class="report-card speckit-record-card">
+      <div class="report-head speckit-acceptance-head">
+        <div class="report-title-group">
+          <div class="report-kicker">驗收記錄 · RECORD</div>
+          <div class="report-title">${escapeHtml(target.code || target.label || "驗收項目")}</div>
+          <div class="report-sub speckit-doc-path-line">${escapeHtml(target.document || record.item_id || "")}${target.section ? ` · ${escapeHtml(target.section)}` : ""}</div>
+        </div>
+        <div class="speckit-acceptance-head-status">
+          ${statusBadge(record.status, "speckit-status-large")}
+        </div>
+      </div>
+      <div class="speckit-record-body">
+        <dl class="speckit-meta-grid">
+          <div><dt>狀態變更</dt><dd>${escapeHtml(previous)} → ${acceptanceStatusLabel(record.status)}</dd></div>
+          <div><dt>操作者</dt><dd>${escapeHtml(record.actor || "—")}</dd></div>
+          <div><dt>時間</dt><dd>${formatDateTime(record.created_at)}</dd></div>
+          <div><dt>項目 ID</dt><dd class="speckit-mono">${escapeHtml(record.item_id || "—")}</dd></div>
+        </dl>
+        <section class="speckit-record-target" aria-label="驗收項目快照">
+          <div class="speckit-section-label">驗收項目內容</div>
+          <div class="speckit-acceptance-text">${renderMarkdown(target.text || "（找不到此項目的快照文字）")}</div>
+        </section>
+        <section class="speckit-record-note-box" aria-label="驗收備註">
+          <div class="speckit-section-label">備註</div>
+          <p class="speckit-record-note-text">${record.note ? escapeHtml(record.note) : "（未填寫備註）"}</p>
+        </section>
+        <div class="speckit-acceptance-actions">
+          <button
+            class="btn btn-secondary btn-sm"
+            type="button"
+            data-speckit-open-item
+            data-item-id="${escapeHtml(record.item_id || "")}"
+            data-document="${escapeHtml(target.document || "")}"
+          >
+            ${icon("shield", 14)}<span>開啟人工驗收項目</span>
+          </button>
+        </div>
+      </div>
+    </article>`;
+  };
+
+  const loadRecords = async ({ force = false, append = false } = {}) => {
+    const records = state.records;
+    if (records.loading) return;
+    if (!append && records.loaded && !force && !records.stale) return;
+    records.loading = true;
+    records.error = "";
+    renderRecordsSide();
+    renderRecordsMain();
+    try {
+      const offset = append ? records.payload?.records?.length || 0 : 0;
+      const payload = await api.speckitRecords({
+        status: records.status,
+        q: records.query,
+        limit: records.limit,
+        offset,
+      });
+      if (state.disposed) return;
+      if (append && records.payload) {
+        const seen = new Set(records.payload.records.map((record) => record.id));
+        records.payload = {
+          ...payload,
+          records: [
+            ...records.payload.records,
+            ...(payload.records || []).filter((record) => !seen.has(record.id)),
+          ],
+          limit: records.limit,
+          offset: 0,
+        };
+      } else {
+        records.payload = payload;
+      }
+      records.loaded = true;
+      records.stale = false;
+      records.loading = false;
+      if (
+        !records.selectedId ||
+        !(records.payload.records || []).some(
+          (record) => record.id === records.selectedId,
+        )
+      ) {
+        records.selectedId = records.payload.records?.[0]?.id || "";
+      }
+      renderRecordsSide();
+      renderRecordsMain();
+    } catch (error) {
+      if (state.disposed) return;
+      records.loading = false;
+      records.error = error?.message || "載入驗收記錄失敗。";
+      if (!append) records.payload = null;
+      renderRecordsSide();
+      renderRecordsMain();
+    }
+  };
+
+  const activateTab = (tab, options = {}) => {
+    if (!SPECKIT_TABS.includes(tab)) return;
+    const changed = state.activeTab !== tab;
+    state.activeTab = tab;
+    if (changed || options.resetHash) {
+      setRouteSubTab("speckit", tab);
+    }
+    updateTabState();
+    if (tab === "spec") {
+      void loadSpec({ force: Boolean(options.force) });
+    } else if (tab === "acceptance") {
+      if (options.target) {
+        state.acceptance.pendingTarget = options.target;
+        if (state.acceptance.payload) {
+          selectAcceptanceTarget(options.target);
+          state.acceptance.pendingTarget = null;
+          renderAcceptanceSide();
+          renderAcceptanceMain();
+        }
+      }
+      void loadAcceptance({ force: Boolean(options.force) });
+    } else {
+      void loadRecords({ force: Boolean(options.force) });
+    }
+  };
+
+  const refreshActive = () => {
+    if (state.activeTab === "spec") void loadSpec({ force: true });
+    else if (state.activeTab === "acceptance") {
+      void loadAcceptance({ force: true });
+    } else void loadRecords({ force: true });
+  };
+
+  const onClick = (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const tabButton = target.closest("[data-speckit-tab]");
+    if (tabButton) {
+      event.preventDefault();
+      activateTab(tabButton.dataset.speckitTab);
+      return;
+    }
+    if (target.closest("[data-speckit-refresh]")) {
+      refreshActive();
+      return;
+    }
+    const retry = target.closest("[data-speckit-retry]");
+    if (retry) {
+      const tab = retry.dataset.speckitRetry;
+      if (tab === "spec") void loadSpec({ force: true });
+      else if (tab === "acceptance") void loadAcceptance({ force: true });
+      else if (tab === "records") void loadRecords({ force: true });
+      return;
+    }
+    const docButton = target.closest("[data-speckit-doc]");
+    if (docButton) {
+      void loadSpecDocument(docButton.dataset.speckitDoc || "");
+      return;
+    }
+    const acceptanceDoc = target.closest("[data-speckit-acceptance-doc]");
+    if (acceptanceDoc) {
+      const acceptance = state.acceptance;
+      acceptance.selectedDoc = acceptanceDoc.dataset.speckitAcceptanceDoc || "";
+      const first = acceptanceItemsForDoc(acceptance.selectedDoc)[0];
+      acceptance.selectedItemId = first?.id || "";
+      renderAcceptanceSide();
+      renderAcceptanceMain();
+      return;
+    }
+    const acceptanceItem = target.closest("[data-speckit-acceptance-item]");
+    if (acceptanceItem) {
+      const acceptance = state.acceptance;
+      acceptance.selectedItemId =
+        acceptanceItem.dataset.speckitAcceptanceItem || "";
+      renderAcceptanceSide();
+      renderAcceptanceMain();
+      return;
+    }
+    const statusButton = target.closest("[data-speckit-status]");
+    if (statusButton) {
+      void updateAcceptanceItem(
+        statusButton.dataset.speckitStatus || "pending",
+        statusButton,
+      );
+      return;
+    }
+    const saveNote = target.closest("[data-speckit-save-note]");
+    if (saveNote) {
+      const item = currentAcceptanceItem();
+      if (item) {
+        void updateAcceptanceItem(item.status || "pending", saveNote, {
+          saveOnly: true,
+        });
+      }
+      return;
+    }
+    const recordButton = target.closest("[data-speckit-record]");
+    if (recordButton) {
+      state.records.selectedId = recordButton.dataset.speckitRecord || "";
+      renderRecordsSide();
+      renderRecordsMain();
+      return;
+    }
+    if (target.closest("[data-speckit-records-more]")) {
+      void loadRecords({ append: true });
+      return;
+    }
+    if (target.closest("[data-speckit-records-reset]")) {
+      state.records.status = "";
+      state.records.query = "";
+      void loadRecords({ force: true });
+      return;
+    }
+    const openItem = target.closest("[data-speckit-open-item]");
+    if (openItem) {
+      activateTab("acceptance", {
+        target: {
+          itemId: openItem.dataset.itemId || "",
+          document: openItem.dataset.document || "",
+        },
+      });
+    }
+  };
+
+  const onInput = (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (target.matches("[data-speckit-doc-query]")) {
+      state.spec.query = target.value || "";
+      updateSpecDocList();
+    } else if (target.matches("[data-speckit-acceptance-query]")) {
+      state.acceptance.query = target.value || "";
+      updateAcceptanceLists();
+    } else if (target.matches("[data-speckit-records-query]")) {
+      state.records.query = target.value || "";
+    }
+  };
+
+  const onChange = (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (target.matches("[data-speckit-records-status]")) {
+      state.records.status = target.value || "";
+      void loadRecords({ force: true });
+    }
+  };
+
+  const onSubmit = (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (!target.matches("[data-speckit-records-filter]")) return;
+    event.preventDefault();
+    const input = target.querySelector("[data-speckit-records-query]");
+    if (input) state.records.query = input.value || "";
+    void loadRecords({ force: true });
+  };
+
+  const onKeyDown = (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const tabButton = target.closest("[data-speckit-tab]");
+    if (!tabButton) return;
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+      return;
+    }
+    event.preventDefault();
+    const currentIndex = SPECKIT_TABS.indexOf(state.activeTab);
+    let nextIndex = currentIndex;
+    if (event.key === "ArrowRight") {
+      nextIndex = (currentIndex + 1) % SPECKIT_TABS.length;
+    } else if (event.key === "ArrowLeft") {
+      nextIndex = (currentIndex - 1 + SPECKIT_TABS.length) % SPECKIT_TABS.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = SPECKIT_TABS.length - 1;
+    }
+    const nextTab = SPECKIT_TABS[nextIndex];
+    activateTab(nextTab);
+    root.querySelector(`[data-speckit-tab="${nextTab}"]`)?.focus();
+  };
+
+  const onSubnav = (event) => {
+    if (event.detail?.route !== "speckit") return;
+    const tab = TAB_ALIASES[event.detail?.tab] || event.detail?.tab;
+    if (SPECKIT_TABS.includes(tab) && tab !== state.activeTab) {
+      activateTab(tab);
+    }
+  };
+
+  root.addEventListener("click", onClick);
+  root.addEventListener("input", onInput);
+  root.addEventListener("change", onChange);
+  root.addEventListener("submit", onSubmit);
+  root.addEventListener("keydown", onKeyDown);
+  window.addEventListener("judgment:subnav", onSubnav);
+
+  setRouteSubTab("speckit", state.activeTab);
+  updateTabState();
+  activateTab(state.activeTab);
+
+  return () => {
+    state.disposed = true;
+    root.removeEventListener("click", onClick);
+    root.removeEventListener("input", onInput);
+    root.removeEventListener("change", onChange);
+    root.removeEventListener("submit", onSubmit);
+    root.removeEventListener("keydown", onKeyDown);
+    window.removeEventListener("judgment:subnav", onSubnav);
+  };
+}

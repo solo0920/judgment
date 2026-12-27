@@ -80,6 +80,10 @@
     "GET /api/rag/share/{share_id}": "DEMO_READ",
     "GET /api/rerank/status": "ADMIN_ONLY",
     "GET /api/schema/suggest": "DEMO_READ",
+    "GET /api/speckit/acceptance": "ADMIN_ONLY",
+    "GET /api/speckit/document": "ADMIN_ONLY",
+    "GET /api/speckit/documents": "ADMIN_ONLY",
+    "GET /api/speckit/records": "ADMIN_ONLY",
     "GET /api/status": "DEMO_READ",
     "GET /api/system-usage": "AUTH_READ",
     "GET /api/test-mode": "ADMIN_ONLY",
@@ -173,6 +177,7 @@
     "POST /api/rag/question-bank-candidate": "DEMO_ACTION",
     "POST /api/rag/share": "DEMO_QUERY",
     "POST /api/rerank/test": "ADMIN_ONLY",
+    "POST /api/speckit/acceptance/items/{item_id}": "ADMIN_WRITE",
     "POST /api/test-mode": "ADMIN_ONLY",
     "POST /api/updates/check": "ADMIN_WRITE",
     "PUT /api/admin/demo": "ADMIN_ONLY"
