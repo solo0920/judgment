@@ -197,7 +197,6 @@ let activeSettings = { ...savedSettings };
 let appearanceMode = loadAppearanceMode();
 let appliedGroupIds = new Set();
 let sidebar = null;
-let trigger = null;
 let panel = null;
 let optionsBox = null;
 let closeButton = null;
@@ -756,6 +755,34 @@ function handlePanelClick(event) {
   }
 }
 
+function currentTrigger() {
+  return document.getElementById("settings-trigger");
+}
+
+function setTriggerExpanded(expanded) {
+  const trigger = currentTrigger();
+  if (trigger) trigger.setAttribute("aria-expanded", String(expanded));
+}
+
+function focusTrigger() {
+  const accountTrigger = document.querySelector(
+    ".auth-user-trigger, .auth-login-trigger",
+  );
+  if (
+    accountTrigger instanceof HTMLElement &&
+    accountTrigger.getClientRects().length > 0
+  ) {
+    accountTrigger.focus({ preventScroll: true });
+    return;
+  }
+  const menuButton = document.getElementById("app-topbar-menu");
+  if (menuButton instanceof HTMLElement && menuButton.getClientRects().length > 0) {
+    menuButton.focus({ preventScroll: true });
+    return;
+  }
+  currentTrigger()?.focus({ preventScroll: true });
+}
+
 function openSidebar() {
   if (isOpen) return;
   isOpen = true;
@@ -763,7 +790,7 @@ function openSidebar() {
   document.body.classList.add("settings-open");
   sidebar.removeAttribute("inert");
   sidebar.setAttribute("aria-hidden", "false");
-  trigger.setAttribute("aria-expanded", "true");
+  setTriggerExpanded(true);
   renderPanel(currentPanel);
   applyFontSizes();
   window.requestAnimationFrame(() => {
@@ -781,19 +808,18 @@ function closeSidebar({ restoreFocus = true } = {}) {
   activeSettings = { ...savedSettings };
   applyFontSizes();
   document.body.classList.remove("settings-open");
-  if (restoreFocus) trigger.focus({ preventScroll: true });
+  if (restoreFocus) focusTrigger();
   sidebar.setAttribute("aria-hidden", "true");
   sidebar.setAttribute("inert", "");
-  trigger.setAttribute("aria-expanded", "false");
+  setTriggerExpanded(false);
 }
 
 export function initSettings() {
   sidebar = document.getElementById("settings-sidebar");
-  trigger = document.getElementById("settings-trigger");
   panel = document.getElementById("settings-panel");
   optionsBox = document.getElementById("settings-options");
   closeButton = document.getElementById("settings-close");
-  if (!sidebar || !trigger || !panel || !optionsBox) return;
+  if (!sidebar || !panel || !optionsBox) return;
 
   applyAppearance();
   applyTheme(getStoredTheme(), { persist: false });
@@ -802,7 +828,9 @@ export function initSettings() {
   observePageChanges();
   applyFontSizes();
 
-  trigger.addEventListener("click", () => {
+  document.addEventListener("click", (event) => {
+    const trigger = event.target.closest?.("#settings-trigger");
+    if (!trigger) return;
     if (isOpen) closeSidebar();
     else openSidebar();
   });

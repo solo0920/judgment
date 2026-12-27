@@ -1,0 +1,227 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import net from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import test from "node:test";
+import { pathToFileURL } from "node:url";
+
+const CHROME_CANDIDATES = [
+  process.env.CHROME_BIN,
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/usr/bin/google-chrome",
+  "/usr/bin/google-chrome-stable",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+].filter(Boolean);
+
+const chrome = CHROME_CANDIDATES.find((candidate) => existsSync(candidate));
+const indexUrl = pathToFileURL(
+  resolve("frontend/index.html"),
+);
+
+function freePort() {
+  return new Promise((resolvePort, reject) => {
+    const server = net.createServer();
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      const port = typeof address === "object" && address ? address.port : 0;
+      server.close(() => resolvePort(port));
+    });
+  });
+}
+
+function delay(ms) {
+  return new Promise((resolveDelay) => setTimeout(resolveDelay, ms));
+}
+
+async function waitFor(fn, timeoutMs = 8000) {
+  const deadline = Date.now() + timeoutMs;
+  let lastError = null;
+  while (Date.now() < deadline) {
+    try {
+      const value = await fn();
+      if (value) return value;
+    } catch (error) {
+      lastError = error;
+    }
+    await delay(100);
+  }
+  throw lastError || new Error("Timed out waiting for browser condition");
+}
+
+async function openCdp() {
+  const port = await freePort();
+  const profile = mkdtempSync(join(tmpdir(), "judgment-ui-e2e-"));
+  const child = spawn(
+    chrome,
+    [
+      "--headless=new",
+      "--disable-gpu",
+      "--no-sandbox",
+      "--disable-dev-shm-usage",
+      "--window-size=1280,900",
+      `--remote-debugging-port=${port}`,
+      `--user-data-dir=${profile}`,
+      "about:blank",
+    ],
+    { stdio: "ignore" },
+  );
+
+  const target = await waitFor(async () => {
+    const response = await fetch(`http://127.0.0.1:${port}/json/list`);
+    if (!response.ok) return null;
+    const pages = await response.json();
+    return pages.find((page) => page.type === "page") || null;
+  });
+
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolveOpen, rejectOpen) => {
+    socket.addEventListener("open", resolveOpen, { once: true });
+    socket.addEventListener("error", rejectOpen, { once: true });
+  });
+
+  let nextId = 0;
+  const pending = new Map();
+  socket.addEventListener("message", (event) => {
+    const message = JSON.parse(String(event.data));
+    if (!message.id || !pending.has(message.id)) return;
+    const { resolve: resolveCommand, reject } = pending.get(message.id);
+    pending.delete(message.id);
+    if (message.error) reject(new Error(message.error.message || "CDP failed"));
+    else resolveCommand(message.result || {});
+  });
+
+  const send = (method, params = {}) =>
+    new Promise((resolveSend, reject) => {
+      const id = ++nextId;
+      pending.set(id, { resolve: resolveSend, reject });
+      socket.send(JSON.stringify({ id, method, params }));
+    });
+
+  const evaluate = async (expression) => {
+    const result = await send("Runtime.evaluate", {
+      expression,
+      returnByValue: true,
+      awaitPromise: true,
+    });
+    if (result.exceptionDetails) {
+      throw new Error(
+        result.exceptionDetails.exception?.description ||
+          result.exceptionDetails.text ||
+          "Browser evaluation failed",
+      );
+    }
+    return result.result?.value;
+  };
+
+  const close = () => {
+    try {
+      socket.close();
+    } catch {
+      /* already closed */
+    }
+    try {
+      child.kill("SIGKILL");
+    } catch {
+      /* already exited */
+    }
+    try {
+      rmSync(profile, { recursive: true, force: true });
+    } catch {
+      /* temporary profile cleanup is best effort */
+    }
+  };
+
+  return { send, evaluate, close };
+}
+
+test(
+  "account menu opens UI settings for logged-out visitors",
+  { skip: !chrome, timeout: 25000 },
+  async () => {
+    const browser = await openCdp();
+    try {
+      await browser.send("Page.enable");
+      await browser.send("Runtime.enable");
+      const pageUrl = `${indexUrl.href}?api=${encodeURIComponent("http://127.0.0.1:1")}#/home`;
+      await browser.send("Page.navigate", { url: pageUrl });
+
+      await waitFor(() =>
+        browser.evaluate(
+          "Boolean(document.querySelector('#auth-login-trigger'))",
+        ),
+      );
+
+      const initial = await browser.evaluate(`(() => {
+        const menu = document.querySelector("#auth-menu");
+        const trigger = document.querySelector("#auth-login-trigger");
+        return {
+          menuHidden: Boolean(menu?.hidden),
+          expanded: trigger?.getAttribute("aria-expanded"),
+          inMenu: Boolean(menu?.querySelector("#settings-trigger")),
+          uiText: menu?.querySelector("#settings-trigger")?.textContent?.trim(),
+        };
+      })()`);
+      assert.equal(initial.menuHidden, true);
+      assert.equal(initial.expanded, "false");
+      assert.equal(initial.inMenu, true);
+      assert.equal(initial.uiText, "UI");
+
+      await browser.evaluate(
+        "document.querySelector('#auth-login-trigger').click()",
+      );
+      const opened = await browser.evaluate(`(() => {
+        const menu = document.querySelector("#auth-menu");
+        const ui = menu?.querySelector("#settings-trigger");
+        const rect = ui?.getBoundingClientRect();
+        return {
+          menuHidden: Boolean(menu?.hidden),
+          expanded: document.querySelector("#auth-login-trigger")?.getAttribute("aria-expanded"),
+          visible: Boolean(rect && rect.width > 0 && rect.height > 0),
+          text: ui?.textContent?.trim(),
+        };
+      })()`);
+      assert.equal(opened.menuHidden, false);
+      assert.equal(opened.expanded, "true");
+      assert.equal(opened.visible, true);
+      assert.equal(opened.text, "UI");
+
+      await browser.evaluate(
+        "document.querySelector('#settings-trigger').click()",
+      );
+      const afterOpen = await browser.evaluate(`(() => ({
+        settingsOpen: document.body.classList.contains("settings-open"),
+        sidebarHidden: document.querySelector("#settings-sidebar")?.getAttribute("aria-hidden"),
+        menuHidden: Boolean(document.querySelector("#auth-menu")?.hidden),
+        accountExpanded: document.querySelector("#auth-login-trigger")?.getAttribute("aria-expanded"),
+        uiExpanded: document.querySelector("#settings-trigger")?.getAttribute("aria-expanded"),
+        heading: document.querySelector("#settings-sidebar-title")?.textContent?.trim(),
+      }))()`);
+      assert.equal(afterOpen.settingsOpen, true);
+      assert.equal(afterOpen.sidebarHidden, "false");
+      assert.equal(afterOpen.menuHidden, true);
+      assert.equal(afterOpen.accountExpanded, "false");
+      assert.equal(afterOpen.uiExpanded, "true");
+      assert.equal(afterOpen.heading, "UI");
+
+      await browser.evaluate(
+        "document.querySelector('#settings-close').click()",
+      );
+      const afterClose = await browser.evaluate(`(() => ({
+        settingsOpen: document.body.classList.contains("settings-open"),
+        sidebarHidden: document.querySelector("#settings-sidebar")?.getAttribute("aria-hidden"),
+        uiExpanded: document.querySelector("#settings-trigger")?.getAttribute("aria-expanded"),
+        focusId: document.activeElement?.id,
+      }))()`);
+      assert.equal(afterClose.settingsOpen, false);
+      assert.equal(afterClose.sidebarHidden, "true");
+      assert.equal(afterClose.uiExpanded, "false");
+      assert.equal(afterClose.focusId, "auth-login-trigger");
+    } finally {
+      browser.close();
+    }
+  },
+);

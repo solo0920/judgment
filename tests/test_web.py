@@ -515,7 +515,8 @@ def test_static_console_is_served(web_client) -> None:
     css = web_client.get("/assets/styles.css")
     assert css.status_code == 200
     assert "margin-left: auto" in css.text
-    assert 'aria-label="設定選項"' in page.text
+    assert 'aria-label="UI"' in page.text
+    assert 'title="UI"' in page.text
     assert 'id="settings-sidebar"' in page.text
     assert 'id="settings-panel"' in page.text
     assert 'id="auth-slot"' in page.text
@@ -6829,3 +6830,40 @@ def test_site_version_admin_endpoints_and_ui_assets(web_client) -> None:
     assert ".site-release-grid" not in css
     assert "adminSiteVersion" in api_js
     assert "deploySiteVersion" in api_js
+
+
+def test_settings_trigger_lives_in_account_menu() -> None:
+    root = Path(__file__).resolve().parents[1]
+    static_assets = root / "src" / "judgment" / "web" / "static" / "assets"
+    index_html = (
+        root / "src" / "judgment" / "web" / "static" / "index.html"
+    ).read_text(encoding="utf-8")
+    auth_js = (static_assets / "js" / "auth.js").read_text(encoding="utf-8")
+    settings_js = (static_assets / "js" / "settings.js").read_text(
+        encoding="utf-8"
+    )
+    css = (static_assets / "styles.css").read_text(encoding="utf-8")
+
+    assert '<template id="settings-trigger-template">' in index_html
+    template = index_html.split('<template id="settings-trigger-template">', 1)[1]
+    assert 'id="settings-trigger"' in template
+    assert 'aria-label="UI"' in template
+    assert "<span>UI</span>" in template
+    assert ".app-sidebar-foot .settings-trigger" not in css
+    assert ".auth-menu .settings-trigger" in css
+
+    assert "function settingsMenuMarkup()" in auth_js
+    assert "document.getElementById(\"settings-trigger-template\")" in auth_js
+    assert auth_js.count("${settingsMenuMarkup()}") == 3
+    assert auth_js.count("bindSettingsMenuTrigger();") == 3
+    assert 'class="auth-user auth-guest"' in auth_js
+    assert 'id="auth-login-trigger"' in auth_js
+    assert '<span>Login</span>' in auth_js
+    assert 'aria-label="關閉 UI"' in index_html
+    assert '<h2 id="settings-sidebar-title">UI</h2>' in index_html
+
+    assert "let trigger = null;" not in settings_js
+    assert "function currentTrigger()" in settings_js
+    assert "document.addEventListener(\"click\", (event) => {" in settings_js
+    assert 'event.target.closest?.("#settings-trigger")' in settings_js
+    assert "focusTrigger()" in settings_js

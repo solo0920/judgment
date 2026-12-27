@@ -413,7 +413,8 @@ body.settings-open .toast-region {
     opacity 0.18s ease;
 }
 
-.auth-login:hover {
+.auth-login:hover,
+.auth-login[aria-expanded="true"] {
   border-color: var(--line-strong);
   box-shadow: var(--shadow-sm);
 }
@@ -23270,6 +23271,7 @@ body.rag-sidebar-active .app-sidebar-library {
 }
 
 .app-sidebar-foot .auth-login:hover,
+.app-sidebar-foot .auth-login[aria-expanded="true"],
 .app-sidebar-foot .auth-user-trigger:hover,
 .app-sidebar-foot .auth-user-trigger[aria-expanded="true"] {
   border-color: var(--line-strong);
@@ -23293,11 +23295,36 @@ body.rag-sidebar-active .app-sidebar-library {
   overflow-y: auto;
 }
 
-.app-sidebar-foot .settings-trigger {
-  flex: none;
-  border-color: var(--header-line);
-  background: color-mix(in srgb, var(--header-ink) 6%, transparent);
-  color: var(--header-ink);
+.auth-menu .settings-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: auto;
+  padding: 8px 9px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  box-shadow: none;
+}
+
+.auth-menu .settings-trigger:hover,
+.auth-menu .settings-trigger[aria-expanded="true"] {
+  border: 0;
+  background: var(--surface-2);
+  box-shadow: none;
+}
+
+.auth-menu .settings-trigger > svg:first-child {
+  width: 15px;
+  height: 15px;
+  color: currentColor;
+}
+
+.auth-menu .settings-trigger span {
+  font-size: 13.1px;
 }
 
 .app-sidebar-scrim {

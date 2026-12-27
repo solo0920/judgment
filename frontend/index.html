@@ -26,9 +26,9 @@
       href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="./assets/themes.css?v=20261212062044" />
-    <link rel="stylesheet" href="./assets/styles.css?v=20261212062044" />
-    <script src="./assets/js/boot.js?v=20261212062044"></script>
+    <link rel="stylesheet" href="./assets/themes.css?v=20261227061356" />
+    <link rel="stylesheet" href="./assets/styles.css?v=20261227061356" />
+    <script src="./assets/js/boot.js?v=20261227061356"></script>
   </head>
   <body>
     <a class="skip-link" href="#app-main">跳至主要內容</a>
@@ -331,21 +331,26 @@
 
         <div class="app-sidebar-foot">
           <div class="auth-slot" id="auth-slot"></div>
+        </div>
+
+        <template id="settings-trigger-template">
           <button
             type="button"
-            class="settings-trigger"
+            class="auth-menu-item settings-trigger"
             id="settings-trigger"
-            aria-label="設定選項"
-            title="設定選項"
+            aria-label="UI"
+            title="UI"
             aria-expanded="false"
             aria-controls="settings-sidebar"
+            role="menuitem"
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="3"/>
               <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6V21h-4v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1-2.8-2.8.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H3v-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1 2.8-2.8.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.6V3h4v.1a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1 2.8 2.8-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.1v4h-.1a1.7 1.7 0 0 0-1.6 1Z"/>
             </svg>
+            <span>UI</span>
           </button>
-        </div>
+        </template>
       </aside>
 
       <button
@@ -439,14 +444,14 @@
       <div class="settings-sidebar-head">
         <div>
           <div class="eyebrow">PREFERENCES</div>
-          <h2 id="settings-sidebar-title">設定選項</h2>
+          <h2 id="settings-sidebar-title">UI</h2>
         </div>
         <button
           class="settings-close"
           id="settings-close"
           type="button"
-          aria-label="關閉設定選項"
-          title="關閉設定選項"
+          aria-label="關閉 UI"
+          title="關閉 UI"
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="m6 6 12 12M18 6 6 18"/>
@@ -457,14 +462,14 @@
         class="settings-options"
         id="settings-options"
         role="tablist"
-        aria-label="設定分類"
+        aria-label="UI 分類"
       ></div>
       <div class="settings-divider" role="separator"></div>
       <div class="settings-panel" id="settings-panel" role="tabpanel"></div>
     </aside>
 
     <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
-    <script src="./config.js?v=20261212062044"></script>
-    <script src="./assets/js/app.js?v=20261212062044"></script>
+    <script src="./config.js?v=20261227061356"></script>
+    <script src="./assets/js/app.js?v=20261227061356"></script>
   </body>
 </html>
