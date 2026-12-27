@@ -779,9 +779,12 @@ export async function render(root) {
     </div>`;
   };
 
-  const acceptanceItemCardMarkup = (item) => {
+  const acceptanceItemCardMarkup = (item, actionsDisabled = false) => {
     const selected = item.id === state.acceptance.selectedItemId;
-    return `<article class="speckit-acceptance-entry${selected ? " is-selected" : ""}" data-speckit-item="${escapeHtml(item.id)}" aria-label="${escapeHtml(item.code || item.label || "驗收項目")}">
+    const disabledAttr = actionsDisabled
+      ? ' disabled title="此文件所有項目已通過，無法再變更"'
+      : "";
+    return `<article class="speckit-acceptance-entry${selected ? " is-selected" : ""}${actionsDisabled ? " is-locked" : ""}" data-speckit-item="${escapeHtml(item.id)}" aria-label="${escapeHtml(item.code || item.label || "驗收項目")}">
       <div class="speckit-acceptance-text">${renderMarkdown(item.text || "")}</div>
       <div class="speckit-acceptance-actions">
         <button
@@ -790,6 +793,7 @@ export async function render(root) {
           data-speckit-status="pass"
           data-speckit-item-id="${escapeHtml(item.id)}"
           aria-pressed="${item.status === "pass" ? "true" : "false"}"
+          ${disabledAttr}
         >
           ${icon("check", 14)}<span>通過</span>
         </button>
@@ -799,6 +803,7 @@ export async function render(root) {
           data-speckit-status="fail"
           data-speckit-item-id="${escapeHtml(item.id)}"
           aria-pressed="${item.status === "fail" ? "true" : "false"}"
+          ${disabledAttr}
         >
           ${icon("x", 14)}<span>未通過</span>
         </button>
@@ -808,6 +813,7 @@ export async function render(root) {
           data-speckit-status="pending"
           data-speckit-item-id="${escapeHtml(item.id)}"
           aria-pressed="${item.status === "pending" ? "true" : "false"}"
+          ${disabledAttr}
         >
           ${icon("history", 14)}<span>重設待驗收</span>
         </button>
@@ -846,6 +852,8 @@ export async function render(root) {
       Number(doc.total || 0) > 0 &&
       Number(doc.pass || 0) === Number(doc.total || 0);
     const bulkBusy = Boolean(acceptance.bulkSaving);
+    const lockItemActions =
+      allPassed || bulkBusy || Boolean(acceptance.savingId);
     holder.innerHTML = `<article class="report-card speckit-acceptance-card speckit-acceptance-article" data-speckit-document="${escapeHtml(doc.document)}">
       <div class="report-head speckit-acceptance-head">
         <div class="report-title-group">
@@ -871,7 +879,11 @@ export async function render(root) {
       <div class="speckit-acceptance-article-body">
         ${
           items.length
-            ? items.map(acceptanceItemCardMarkup).join("")
+            ? items
+                .map((item) =>
+                  acceptanceItemCardMarkup(item, lockItemActions),
+                )
+                .join("")
             : `<p class="speckit-side-empty">找不到符合的驗收內容。</p>`
         }
       </div>
@@ -996,6 +1008,15 @@ export async function render(root) {
     const acceptance = state.acceptance;
     const item = acceptance.payload?.items?.find((entry) => entry.id === itemId);
     if (!item || acceptance.savingId || acceptance.bulkSaving) return;
+    const doc = acceptanceDocFor(item.document);
+    if (
+      doc &&
+      Number(doc.total || 0) > 0 &&
+      Number(doc.pass || 0) === Number(doc.total || 0)
+    ) {
+      toast("此文件所有項目已通過，無法再變更。", "info");
+      return;
+    }
     const note = item.note || "";
     acceptance.savingId = item.id;
     setBusy(button, true, "儲存中…");

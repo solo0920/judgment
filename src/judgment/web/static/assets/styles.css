@@ -24849,9 +24849,8 @@ body.rag-sidebar-active .rag-page.has-conversation #rag-mode-notice {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  max-height: 210px;
-  overflow-y: auto;
-  scrollbar-width: thin;
+  max-height: none;
+  overflow-y: visible;
 }
 
 .speckit-acceptance-doc {
@@ -25245,6 +25244,23 @@ body.rag-sidebar-active .rag-page.has-conversation #rag-mode-notice {
   .speckit-summary-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+/* Keep the acceptance document list fully visible; the workspace grows with content. */
+.speckit-side-pane[data-speckit-side="acceptance"] .speckit-side-inner {
+  height: auto;
+  max-height: none;
+  overflow-y: visible;
+}
+
+.speckit-acceptance-entry.is-locked {
+  opacity: 1;
+}
+
+.speckit-acceptance-entry.is-locked .speckit-acceptance-actions .btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  box-shadow: none;
 }
 
 /* Acceptance items are grouped by document path; contents render inside the article. */
