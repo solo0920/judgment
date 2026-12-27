@@ -13,7 +13,17 @@ export const REQUIREMENT_ROLES = [
     title: "Data Architect, Knowledge Graph Engineer",
     scope: "知識語意資料結構",
     roles: ["知識圖譜設計工程師", "BI Engineer", "資料工程師"],
-    features: ["Power BI", "ETL", "Neo4j"],
+    features: [
+      { name: "Power BI", locations: [] },
+      {
+        name: "ETL",
+        locations: [
+          { label: "資料處理 › 處理總覽", href: "#/processing/overview" },
+          { label: "資料品質 › 品質總覽", href: "#/quality/overview" },
+        ],
+      },
+      { name: "Neo4j", locations: [] },
+    ],
   },
   {
     id: "ai-engineer",
@@ -24,9 +34,26 @@ export const REQUIREMENT_ROLES = [
     scope: "AI / GenAI / Agent / LLM / RAG",
     roles: [],
     features: [
-      "AI / GenAI / Agent / LLM / RAG",
-      "開發 Agent 流程與平台服務",
-      "LLM 調校",
+      {
+        name: "AI / GenAI / Agent / LLM / RAG",
+        locations: [
+          { label: "RAG 提問", href: "#/rag" },
+          { label: "資料品質 › 題庫新增", href: "#/quality/create" },
+          { label: "系統狀態 › Model Provider", href: "#/status/local-model" },
+        ],
+      },
+      {
+        name: "開發 Agent 流程與平台服務",
+        locations: [],
+      },
+      {
+        name: "LLM 調校",
+        locations: [
+          { label: "系統狀態 › Model Provider", href: "#/status/local-model" },
+          { label: "系統狀態 › 系統測試", href: "#/status/tests" },
+          { label: "效能報表 › RAG Benchmark", href: "#/performance/benchmark" },
+        ],
+      },
     ],
   },
   {
@@ -38,13 +65,54 @@ export const REQUIREMENT_ROLES = [
     scope: "資料 Pipeline / ETL 處理 / 系統開發設計工程師",
     roles: [],
     features: [
-      "資料 Pipeline",
-      "ETL 處理",
-      "系統開發設計",
-      "Ontology 搜尋資料庫",
-      "系統平台框架開發",
-      "資料串接整合與清洗",
-      "資料視覺化",
+      {
+        name: "資料 Pipeline",
+        locations: [
+          { label: "資料處理 › 處理總覽", href: "#/processing/overview" },
+          { label: "效能報表 › RAG Pipeline", href: "#/performance/pipeline" },
+        ],
+      },
+      {
+        name: "ETL 處理",
+        locations: [
+          { label: "資料處理 › 處理總覽", href: "#/processing/overview" },
+          { label: "資料品質 › 品質總覽", href: "#/quality/overview" },
+        ],
+      },
+      {
+        name: "系統開發設計",
+        locations: [
+          { label: "系統狀態 › 前後端架構", href: "#/status/architecture" },
+          { label: "系統狀態 › API 端點", href: "#/status/api" },
+        ],
+      },
+      {
+        name: "Ontology 搜尋資料庫",
+        locations: [],
+      },
+      {
+        name: "系統平台框架開發",
+        locations: [
+          { label: "系統狀態 › 前後端架構", href: "#/status/architecture" },
+          { label: "系統狀態 › API 端點", href: "#/status/api" },
+        ],
+      },
+      {
+        name: "資料串接整合與清洗",
+        locations: [
+          { label: "資料處理 › 處理總覽", href: "#/processing/overview" },
+          { label: "資料品質 › 品質總覽", href: "#/quality/overview" },
+          { label: "資料處理 › 法院名稱正規化", href: "#/processing/normalize_courts" },
+        ],
+      },
+      {
+        name: "資料視覺化",
+        locations: [
+          { label: "首頁", href: "#/home" },
+          { label: "效能報表 › 效能總覽", href: "#/performance/overview" },
+          { label: "資料品質 › 品質總覽", href: "#/quality/overview" },
+        ],
+      },
     ],
   },
   {
@@ -56,8 +124,20 @@ export const REQUIREMENT_ROLES = [
     scope: "平台前介面與 UX 設計",
     roles: [],
     features: [
-      "平台前介面",
-      "平台 UX/UI 設計與開發",
+      {
+        name: "平台前介面",
+        locations: [
+          { label: "首頁", href: "#/home" },
+          { label: "RAG 提問", href: "#/rag" },
+        ],
+      },
+      {
+        name: "平台 UX/UI 設計與開發",
+        locations: [
+          { label: "首頁", href: "#/home" },
+          { label: "帳號選單 › UI", href: "" },
+        ],
+      },
     ],
   },
 ];
@@ -81,6 +161,23 @@ export function initialRequirementTab() {
   return normalizeRequirementTab(
     routeSubTab("requirements", REQUIREMENT_TABS, DEFAULT_TAB),
   );
+}
+
+function locationsMarkup(locations) {
+  if (!Array.isArray(locations) || !locations.length) return "";
+  return `<span class="requirements-feature-locations">
+    ${locations
+      .map((location) => {
+        const label = escapeHtml(location.label);
+        if (location.href) {
+          return `<a class="requirements-feature-link" href="${escapeHtml(
+            location.href,
+          )}" title="前往 ${label}">${label}</a>`;
+        }
+        return `<span class="requirements-feature-location">${label}</span>`;
+      })
+      .join("")}
+  </span>`;
 }
 
 export function renderRequirementArticle(activeTab = DEFAULT_TAB) {
@@ -115,7 +212,8 @@ export function renderRequirementArticle(activeTab = DEFAULT_TAB) {
           .map(
             (feature, index) => `<li class="requirements-feature-item" data-requirement-feature>
               <span class="requirements-feature-index">${String(index + 1).padStart(2, "0")}</span>
-              <span class="requirements-feature-name">${escapeHtml(feature)}</span>
+              <span class="requirements-feature-name">${escapeHtml(feature.name)}</span>
+              ${locationsMarkup(feature.locations)}
             </li>`,
           )
           .join("")}

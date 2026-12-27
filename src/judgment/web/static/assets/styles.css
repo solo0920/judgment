@@ -25400,6 +25400,7 @@ body.rag-sidebar-active .rag-page.has-conversation #rag-mode-notice {
   display: flex;
   align-items: center;
   gap: 12px;
+  flex-wrap: wrap;
   min-height: 50px;
   padding: 11px 14px;
   border: 1px solid var(--line);
@@ -25425,12 +25426,53 @@ body.rag-sidebar-active .rag-page.has-conversation #rag-mode-notice {
 }
 
 .requirements-feature-name {
+  flex: 1 1 180px;
   min-width: 0;
   color: var(--ink);
   font-size: 13.2px;
   font-weight: 600;
   line-height: 1.5;
   overflow-wrap: anywhere;
+}
+
+.requirements-feature-locations {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.requirements-feature-link,
+.requirements-feature-location {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 10.8px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.requirements-feature-link {
+  color: var(--accent);
+  text-decoration: none;
+  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
+}
+
+.requirements-feature-link:hover {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+}
+
+.requirements-feature-location {
+  color: var(--muted);
 }
 
 @media (max-width: 900px) {

@@ -254,6 +254,15 @@ test(
           features: [...(article?.querySelectorAll("[data-requirement-feature]") || [])].map(
             (item) => item.querySelector(".requirements-feature-name")?.textContent?.trim(),
           ),
+          featureLinks: [...(article?.querySelectorAll("[data-requirement-feature]") || [])].map(
+            (item) => ({
+              name: item.querySelector(".requirements-feature-name")?.textContent?.trim(),
+              links: [...item.querySelectorAll(".requirements-feature-link")].map((link) => ({
+                label: link.textContent?.trim(),
+                href: link.getAttribute("href"),
+              })),
+            }),
+          ),
           hash: location.hash,
           text: article?.textContent || "",
         };
@@ -264,6 +273,17 @@ test(
       assert.equal(initial.articleCount, 1);
       assert.equal(initial.article, "knowledge-graph");
       assert.deepEqual(initial.features, ["Power BI", "ETL", "Neo4j"]);
+      assert.deepEqual(initial.featureLinks, [
+        { name: "Power BI", links: [] },
+        {
+          name: "ETL",
+          links: [
+            { label: "資料處理 › 處理總覽", href: "#/processing/overview" },
+            { label: "資料品質 › 品質總覽", href: "#/quality/overview" },
+          ],
+        },
+        { name: "Neo4j", links: [] },
+      ]);
       assert.equal(initial.hash, "#/requirements/knowledge-graph");
       assert.equal(initial.text.includes("LLM 調校"), false);
 
@@ -285,6 +305,15 @@ test(
           features: [...(article?.querySelectorAll("[data-requirement-feature]") || [])].map(
             (item) => item.querySelector(".requirements-feature-name")?.textContent?.trim(),
           ),
+          featureLinks: [...(article?.querySelectorAll("[data-requirement-feature]") || [])].map(
+            (item) => ({
+              name: item.querySelector(".requirements-feature-name")?.textContent?.trim(),
+              links: [...item.querySelectorAll(".requirements-feature-link")].map((link) => ({
+                label: link.textContent?.trim(),
+                href: link.getAttribute("href"),
+              })),
+            }),
+          ),
           activeTab: document.querySelector('[data-nav-group="requirements"] .nav-sublink.is-active')?.dataset.navTab,
           open: document.querySelector('[data-nav-group="requirements"]').classList.contains("is-open"),
           text: article?.textContent || "",
@@ -298,6 +327,18 @@ test(
         "開發 Agent 流程與平台服務",
         "LLM 調校",
       ]);
+      assert.deepEqual(
+        switched.featureLinks.find(
+          (item) => item.name === "開發 Agent 流程與平台服務",
+        ).links,
+        [],
+      );
+      assert.deepEqual(
+        switched.featureLinks
+          .find((item) => item.name === "AI / GenAI / Agent / LLM / RAG")
+          .links.map((link) => link.href),
+        ["#/rag", "#/quality/create", "#/status/local-model"],
+      );
       assert.equal(switched.activeTab, "ai-engineer");
       assert.equal(switched.open, true);
       assert.equal(switched.text.includes("Neo4j"), false);
@@ -317,6 +358,14 @@ test(
           features: [...(article?.querySelectorAll("[data-requirement-feature]") || [])].map(
             (item) => item.querySelector(".requirements-feature-name")?.textContent?.trim(),
           ),
+          featureLinks: [...(article?.querySelectorAll("[data-requirement-feature]") || [])].map(
+            (item) => ({
+              name: item.querySelector(".requirements-feature-name")?.textContent?.trim(),
+              links: [...item.querySelectorAll(".requirements-feature-link")].map((link) => ({
+                href: link.getAttribute("href"),
+              })),
+            }),
+          ),
           text: article?.textContent || "",
         };
       })()`);
@@ -324,6 +373,18 @@ test(
       assert.equal(fullStack.features.includes("Ontology 搜尋資料庫"), true);
       assert.equal(fullStack.features.includes("資料視覺化"), true);
       assert.equal(fullStack.text.includes("Power BI"), false);
+      assert.deepEqual(
+        fullStack.featureLinks.find(
+          (item) => item.name === "Ontology 搜尋資料庫",
+        ).links,
+        [],
+      );
+      assert.equal(
+        fullStack.featureLinks
+          .find((item) => item.name === "資料視覺化")
+          .links.some((link) => link.href === "#/performance/overview"),
+        true,
+      );
 
       await browser.evaluate(
         "document.querySelector('[data-nav-group=\"requirements\"] [data-nav-tab=\"frontend-ux\"]').click()",
@@ -340,6 +401,14 @@ test(
           features: [...(article?.querySelectorAll("[data-requirement-feature]") || [])].map(
             (item) => item.querySelector(".requirements-feature-name")?.textContent?.trim(),
           ),
+          locations: [...(article?.querySelectorAll("[data-requirement-feature]") || [])].map(
+            (item) => ({
+              name: item.querySelector(".requirements-feature-name")?.textContent?.trim(),
+              locations: [...item.querySelectorAll(".requirements-feature-location")].map(
+                (location) => location.textContent?.trim(),
+              ),
+            }),
+          ),
         };
       })()`);
       assert.equal(frontend.hash, "#/requirements/frontend-ux");
@@ -347,6 +416,12 @@ test(
         "平台前介面",
         "平台 UX/UI 設計與開發",
       ]);
+      assert.deepEqual(
+        frontend.locations.find(
+          (item) => item.name === "平台 UX/UI 設計與開發",
+        ).locations,
+        ["帳號選單 › UI"],
+      );
     } finally {
       browser.close();
     }

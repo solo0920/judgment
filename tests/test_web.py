@@ -6998,12 +6998,17 @@ def test_ai_requirements_sidebar_workspace_sources() -> None:
         "平台 UX/UI 設計與開發",
         "requirements-article",
         "data-requirement-feature",
+        "requirements-feature-link",
+        "#/processing/overview",
+        "#/quality/overview",
+        "帳號選單 › UI",
         "網站功能列表",
         "judgment:subnav",
     ):
         assert marker in page_js
     assert ".requirements-article" in css
     assert ".requirements-feature-list" in css
+    assert ".requirements-feature-link" in css
 
 
 def test_speckit_routes_are_admin_only_and_not_demo_features() -> None:
