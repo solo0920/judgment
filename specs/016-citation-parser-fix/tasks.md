@@ -12,7 +12,7 @@ description: "Task list for 016 Citation Parser Missing-Pattern Fix"
 
 **Organization**: 依 spec.md 的 User Stories；200 篇只作 dev；最終驗收另抽未看過判決。所有任務須等維護者核准 016 規劃後才開始實作。
 
-> **Agent 自我驗收閘門**：`T###` 任務只有在實作、測試與 agent 自驗通過後才可由 agent 勾選 `[x]`；人工驗收頁會讀取同一 feature 的 `tasks.md` `T###` 完成度，尚有未勾選任務時該文件人工驗收按鈕停用，全部完成後才開放；`G###` follow-up 不計入閘門。
+> **Agent 自我驗收閘門**：`T###` 任務只有在實作、測試與 agent 自驗通過後才可由 agent 勾選 `[x]`；未完成的 `tasks.md` 會先列在「尚未實作」分頁並逐項提供「實作」按鈕，全部 `T###` 完成後該 feature 文件才會移到「人工驗收」；`G###` follow-up 不計入閘門。
 
 ## Format: `[ID] [P?] [Story] Description`
 

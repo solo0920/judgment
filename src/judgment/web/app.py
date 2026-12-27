@@ -245,6 +245,7 @@ from .speckit import (
     SpeckitError,
     list_acceptance as list_speckit_acceptance,
     list_documents as list_speckit_documents,
+    list_implementation as list_speckit_implementation,
     list_records as list_speckit_records,
     read_document as read_speckit_document,
     update_acceptance_document as update_speckit_acceptance_document,
@@ -1517,6 +1518,7 @@ API_ENDPOINT_LABELS = {
     "/api/rag/opencode/batches/{batch_id}/accept": "OpenCode 批次驗收通過",
     "/api/speckit/documents": "Spec Kit 文件列表",
     "/api/speckit/document": "Spec Kit 文件內容",
+    "/api/speckit/implementation": "Spec Kit 尚未實作任務列表",
     "/api/speckit/acceptance": "Spec Kit 人工驗收項目",
     "/api/speckit/acceptance/bulk": "Spec Kit 文件驗收批次更新",
     "/api/speckit/acceptance/items/{item_id}": "Spec Kit 驗收項目更新",
@@ -5819,6 +5821,13 @@ def create_app(
         except SpeckitError as exc:
             return _speckit_error_response(exc)
         return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/speckit/implementation")
+    def speckit_implementation() -> JSONResponse:
+        return JSONResponse(
+            list_speckit_implementation(),
+            headers={"Cache-Control": "no-store"},
+        )
 
     @app.get("/api/speckit/acceptance")
     def speckit_acceptance() -> JSONResponse:

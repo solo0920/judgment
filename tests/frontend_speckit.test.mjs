@@ -2,10 +2,20 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  SPECKIT_TABS,
   acceptanceStatusLabel,
   filterDocuments,
   renderMarkdown,
 } from "../src/judgment/web/static/assets/js/pages/speckit.js";
+
+test("speckit tabs place unimplemented before manual acceptance", () => {
+  assert.deepEqual(SPECKIT_TABS, [
+    "spec",
+    "implementation",
+    "acceptance",
+    "records",
+  ]);
+});
 
 test("speckit markdown renderer escapes raw html and unsafe links", () => {
   const html = renderMarkdown(

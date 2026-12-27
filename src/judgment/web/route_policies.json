@@ -83,6 +83,7 @@
     "GET /api/speckit/acceptance": "ADMIN_ONLY",
     "GET /api/speckit/document": "ADMIN_ONLY",
     "GET /api/speckit/documents": "ADMIN_ONLY",
+    "GET /api/speckit/implementation": "ADMIN_ONLY",
     "GET /api/speckit/records": "ADMIN_ONLY",
     "GET /api/status": "DEMO_READ",
     "GET /api/system-usage": "AUTH_READ",

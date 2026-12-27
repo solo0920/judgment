@@ -6923,7 +6923,8 @@ def test_speckit_sidebar_workspace_sources() -> None:
     assert 'href="#/speckit/acceptance"' in index_html
     assert 'id="speckit-submenu"' in index_html
     assert '<span>人工驗收</span>' in index_html
-    for tab in ("spec", "acceptance", "records"):
+    assert '<span>尚未實作</span>' in index_html
+    for tab in ("spec", "implementation", "acceptance", "records"):
         assert f'data-nav-tab="{tab}"' in index_html
 
     assert 'import * as speckitPage from "./pages/speckit.js"' in app_js
@@ -6932,6 +6933,7 @@ def test_speckit_sidebar_workspace_sources() -> None:
     for marker in (
         "speckitDocuments()",
         "speckitDocument(path)",
+        "speckitImplementation()",
         "speckitAcceptance()",
         "speckitUpdateAcceptance(itemId",
         "speckitBulkAcceptance(documentPath",
@@ -6939,9 +6941,10 @@ def test_speckit_sidebar_workspace_sources() -> None:
     ):
         assert marker in api_js
     for marker in (
-        'export const SPECKIT_TABS = ["spec", "acceptance", "records"]',
+        'export const SPECKIT_TABS = ["spec", "implementation", "acceptance", "records"]',
         'DEFAULT_TAB = "acceptance"',
         "renderMarkdown",
+        "api.speckitImplementation()",
         "api.speckitAcceptance()",
         "api.speckitUpdateAcceptance",
         "api.speckitBulkAcceptance",
@@ -6949,22 +6952,31 @@ def test_speckit_sidebar_workspace_sources() -> None:
         "judgment:subnav",
         "data-speckit-status",
         "data-speckit-item-id",
+        "data-speckit-implementation-doc",
+        "data-speckit-task-implement",
+        "data-speckit-implement-all",
         "data-speckit-acceptance-pass-all",
+        "全部實作",
         "全部驗收通過",
         "檔案時間",
         "Agent 自驗收",
         "implementation_ready",
+        "待實作文件路徑",
+        "目前沒有尚未實作任務",
         "待驗收文件路徑",
         "目前沒有待驗收文件",
         "data-speckit-records-filter",
         "speckit-acceptance-doc-name",
         "speckit-acceptance-article",
+        "speckit-implementation-entry",
         "data-speckit-document",
     ):
         assert marker in page_js
     assert ".speckit-workspace-panel" in css
     assert ".speckit-markdown" in css
     assert ".speckit-pass-all" in css
+    assert ".speckit-implementation-entry" in css
+    assert ".speckit-implementation-hint" in css
 
 
 def test_ai_requirements_sidebar_workspace_sources() -> None:
@@ -7026,6 +7038,7 @@ def test_speckit_routes_are_admin_only_and_not_demo_features() -> None:
 
     assert policy_for("GET", "/api/speckit/documents") == "ADMIN_ONLY"
     assert policy_for("GET", "/api/speckit/document") == "ADMIN_ONLY"
+    assert policy_for("GET", "/api/speckit/implementation") == "ADMIN_ONLY"
     assert policy_for("GET", "/api/speckit/acceptance") == "ADMIN_ONLY"
     assert policy_for("GET", "/api/speckit/records") == "ADMIN_ONLY"
     assert (
@@ -7191,32 +7204,60 @@ def test_speckit_acceptance_gated_by_tasks_md_self_acceptance(
     monkeypatch.setenv("JUDGMENT_SPECKIT_ROOT", str(root))
 
     acceptance = web_client.get("/api/speckit/acceptance").json()
-    item = acceptance["items"][0]
-    doc = acceptance["documents"][0]
-    assert item["implementation_ready"] is False
-    assert item["tasks_total"] == 2
-    assert item["tasks_completed"] == 1
-    assert doc["implementation_ready"] is False
+    assert acceptance["items"] == []
+    assert acceptance["documents"] == []
+    assert acceptance["summary"]["total"] == 0
+
+    implementation_response = web_client.get("/api/speckit/implementation")
+    assert implementation_response.status_code == 200
+    assert implementation_response.headers.get("cache-control") == "no-store"
+    implementation = implementation_response.json()
+    assert implementation["summary"] == {
+        "documents": 1,
+        "tasks_total": 2,
+        "tasks_completed": 1,
+        "tasks_pending": 1,
+    }
+    doc = implementation["documents"][0]
+    assert doc["document"] == "specs/demo/tasks.md"
     assert doc["tasks_total"] == 2
     assert doc["tasks_completed"] == 1
+    assert doc["tasks_pending"] == 1
+    assert doc["implementation_ready"] is False
+    assert [item["task_id"] for item in implementation["items"]] == ["T001"]
+    task_item = implementation["items"][0]
+    assert task_item["text"] == "實作項目"
+    assert task_item["section"] == ""
+    assert task_item["completed"] is False
 
     item_response = web_client.post(
-        f"/api/speckit/acceptance/items/{item['id']}",
+        f"/api/speckit/acceptance/items/{task_item['id']}",
         json={"status": "pass"},
     )
-    assert item_response.status_code == 409
-    assert "尚未完成 tasks.md 實作任務（1/2）" in item_response.json()["detail"]
+    assert item_response.status_code == 404
 
     bulk_response = web_client.post(
         "/api/speckit/acceptance/bulk",
         json={"document": "specs/demo/spec.md"},
     )
     assert bulk_response.status_code == 409
+    assert "尚未完成 tasks.md 實作任務（1/2）" in bulk_response.json()["detail"]
 
     tasks_path.write_text(
         "- [x] T001 實作項目\n- [x] T002 已自驗項目\n- [ ] G001 後續 gate\n",
         encoding="utf-8",
     )
+    implementation_after = web_client.get(
+        "/api/speckit/implementation"
+    ).json()
+    assert implementation_after["items"] == []
+    assert implementation_after["documents"] == []
+    assert implementation_after["summary"] == {
+        "documents": 0,
+        "tasks_total": 0,
+        "tasks_completed": 0,
+        "tasks_pending": 0,
+    }
     ready = web_client.get("/api/speckit/acceptance").json()
     assert ready["items"][0]["implementation_ready"] is True
     assert ready["documents"][0]["tasks_completed"] == 2
@@ -7227,6 +7268,49 @@ def test_speckit_acceptance_gated_by_tasks_md_self_acceptance(
     )
     assert passed.status_code == 200
     assert passed.json()["changed_count"] == 1
+
+
+def test_speckit_implementation_parses_task_flags_and_skips_followups(
+    monkeypatch, tmp_path: Path
+) -> None:
+    from judgment.web import speckit
+
+    root = tmp_path / "speckit-implementation-parser"
+    spec_dir = root / "specs" / "demo"
+    spec_dir.mkdir(parents=True)
+    (spec_dir / "tasks.md").write_text(
+        "## Phase 1: Setup\n\n"
+        "- [x] T001 已完成\n"
+        "- [ ] T016a [P] [US1] 實作項目 A\n"
+        "- [ ] T016b [HUMAN] 人工核准項目 B\n"
+        "- [ ] G001 不計入\n"
+        "\n## Phase 2: Verify\n\n"
+        "- [ ] T017 [US2] 驗證項目 C\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("JUDGMENT_SPECKIT_ROOT", str(root))
+
+    payload = speckit.list_implementation()
+    assert payload["summary"] == {
+        "documents": 1,
+        "tasks_total": 4,
+        "tasks_completed": 1,
+        "tasks_pending": 3,
+    }
+    items = payload["items"]
+    assert [item["task_id"] for item in items] == [
+        "T016a",
+        "T016b",
+        "T017",
+    ]
+    assert items[0]["text"] == "實作項目 A"
+    assert items[0]["parallel"] is True
+    assert items[0]["story"] == "US1"
+    assert items[0]["section"] == "Phase 1: Setup"
+    assert items[1]["human"] is True
+    assert items[1]["text"] == "人工核准項目 B"
+    assert items[2]["section"] == "Phase 2: Verify"
+    assert all("G001" not in item["task_id"] for item in items)
 
 
 def test_speckit_bulk_acceptance_marks_document_items_pass(

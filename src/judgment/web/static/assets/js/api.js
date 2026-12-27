@@ -1578,6 +1578,13 @@ export const api = {
     );
   },
 
+  speckitImplementation() {
+    return request("/api/speckit/implementation", {
+      timeout: 45000,
+      trackClient: false,
+    });
+  },
+
   speckitAcceptance() {
     return request("/api/speckit/acceptance", {
       timeout: 45000,

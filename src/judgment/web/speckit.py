@@ -41,7 +41,10 @@ _SCENARIO_ITEM_RE = re.compile(r"^\s{0,3}(\d+)\.\s+(.*)$")
 _BULLET_RE = re.compile(r"^\s*[-*+]\s+(?:\[([ xX])\]\s+)?(.*)$")
 _CODE_RE = re.compile(r"^\*\*([A-Z][A-Z0-9]{0,15}(?:-[A-Z0-9]+)+)\*\*")
 _FENCE_RE = re.compile(r"^\s*(```+|~~~+)")
-_TASK_LINE_RE = re.compile(r"^\s*[-*+]\s+\[([ xX])\]\s+(T\d+[A-Za-z]?)(?:\s|$)")
+_TASK_LINE_RE = re.compile(
+    r"^\s*[-*+]\s+\[([ xX])\]\s+(T\d+[A-Za-z]?)(?:\s+(.*))?$"
+)
+_TASK_FLAG_RE = re.compile(r"^\[([A-Z][A-Z0-9]*)\]\s*")
 
 
 class SpeckitError(ValueError):
@@ -443,27 +446,15 @@ def _extract_acceptance_from_text(
     return raw_items
 
 
-def _task_progress_for_document(
-    root: Path, rel_path: str
-) -> Optional[Dict[str, Any]]:
-    """Read same-feature tasks.md and return agent self-acceptance progress.
+def _parse_tasks_from_text(text: str) -> List[Dict[str, Any]]:
+    """Extract ``T###`` implementation tasks from a tasks.md document.
 
-    Only T### task lines count; G### follow-up gates are excluded so later
-    cross-feature work does not block acceptance of this feature.
+    ``G###`` follow-up gates are intentionally ignored: they are cross-feature
+    work and must not block a feature from moving to manual acceptance.
     """
 
-    parts = PurePosixPath(rel_path).parts
-    if len(parts) < 2 or parts[0] not in ACCEPTANCE_ROOTS:
-        return None
-    tasks_path = root / parts[0] / parts[1] / "tasks.md"
-    if not tasks_path.is_file():
-        return None
-    try:
-        text = _read_text(tasks_path)
-    except OSError:
-        return None
-    total = 0
-    completed = 0
+    tasks: List[Dict[str, Any]] = []
+    current_section = ""
     fence_marker = ""
     for line in text.splitlines():
         fence_match = _FENCE_RE.match(line)
@@ -477,19 +468,165 @@ def _task_progress_for_document(
                 continue
         if fence_marker:
             continue
+        heading_match = _HEADING_RE.match(line)
+        if heading_match:
+            current_section = _plain_text(heading_match.group(2))
+            continue
         match = _TASK_LINE_RE.match(line)
         if not match:
             continue
-        total += 1
-        if match.group(1).lower() == "x":
-            completed += 1
+        task_id = match.group(2)
+        raw_body = str(match.group(3) or "").strip()
+        flags: List[str] = []
+        body = raw_body
+        while True:
+            flag_match = _TASK_FLAG_RE.match(body)
+            if not flag_match:
+                break
+            flags.append(flag_match.group(1))
+            body = body[flag_match.end() :]
+        upper_flags = {flag.upper() for flag in flags}
+        story = next(
+            (flag for flag in flags if flag.upper().startswith("US")), ""
+        )
+        tasks.append(
+            {
+                "task_id": task_id,
+                "text": body.strip() or raw_body,
+                "completed": match.group(1).lower() == "x",
+                "section": current_section,
+                "human": "HUMAN" in upper_flags,
+                "parallel": "P" in upper_flags,
+                "story": story,
+            }
+        )
+    return tasks
+
+
+def _task_progress_from_tasks(
+    tasks: List[Dict[str, Any]],
+) -> Optional[Dict[str, Any]]:
+    total = len(tasks)
     if total == 0:
         return None
+    completed = sum(1 for task in tasks if task.get("completed"))
     return {
         "tasks_total": total,
         "tasks_completed": completed,
+        "tasks_pending": total - completed,
         "implementation_ready": completed == total,
     }
+
+
+def _task_progress_for_document(
+    root: Path, rel_path: str
+) -> Optional[Dict[str, Any]]:
+    """Read same-feature tasks.md and return agent self-acceptance progress."""
+
+    parts = PurePosixPath(rel_path).parts
+    if len(parts) < 2 or parts[0] not in ACCEPTANCE_ROOTS:
+        return None
+    tasks_path = root / parts[0] / parts[1] / "tasks.md"
+    if not tasks_path.is_file():
+        return None
+    try:
+        text = _read_text(tasks_path)
+    except OSError:
+        return None
+    return _task_progress_from_tasks(_parse_tasks_from_text(text))
+
+
+def list_implementation(root: Optional[Path] = None) -> Dict[str, Any]:
+    """List pending ``T###`` tasks across ``tasks.md`` files.
+
+    Only tasks.md documents with unfinished implementation tasks are returned.
+    Completed tasks stay in tasks.md as history; pending tasks are listed as
+    actionable items for the agent implementation workflow.
+    """
+
+    base = project_root(root)
+    documents: List[Dict[str, Any]] = []
+    items: List[Dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    summary = {
+        "documents": 0,
+        "tasks_total": 0,
+        "tasks_completed": 0,
+        "tasks_pending": 0,
+    }
+    for rel_path, path in _iter_markdown_paths(base, ACCEPTANCE_ROOTS):
+        if path.name != "tasks.md":
+            continue
+        try:
+            stat = path.stat()
+            if stat.st_size > MAX_DOCUMENT_BYTES:
+                continue
+            text = _read_text(path)
+        except OSError:
+            continue
+        tasks = _parse_tasks_from_text(text)
+        progress = _task_progress_from_tasks(tasks)
+        if progress is None or progress["implementation_ready"]:
+            continue
+        document_title = _document_title(text, Path(path.name).stem)
+        document_modified_at = datetime.fromtimestamp(
+            stat.st_mtime, tz=timezone.utc
+        ).isoformat()
+        doc_key = rel_path
+        documents.append(
+            {
+                "document": doc_key,
+                "group": _document_group(rel_path),
+                "title": document_title,
+                "status": _document_status(text),
+                "modified_at": document_modified_at,
+                "tasks_total": progress["tasks_total"],
+                "tasks_completed": progress["tasks_completed"],
+                "tasks_pending": progress["tasks_pending"],
+                "implementation_ready": False,
+            }
+        )
+        summary["documents"] += 1
+        summary["tasks_total"] += progress["tasks_total"]
+        summary["tasks_completed"] += progress["tasks_completed"]
+        summary["tasks_pending"] += progress["tasks_pending"]
+        ordinal = 0
+        for task in tasks:
+            ordinal += 1
+            if task["completed"]:
+                continue
+            digest = hashlib.sha1(
+                f"{rel_path}\0{task['task_id']}\0{ordinal}".encode("utf-8")
+            ).hexdigest()[:16]
+            item_id = f"sk-task-{digest}"
+            if item_id in seen_ids:
+                item_id = f"sk-task-{digest}{ordinal:02d}"
+            seen_ids.add(item_id)
+            items.append(
+                {
+                    "id": item_id,
+                    "task_id": task["task_id"],
+                    "document": doc_key,
+                    "group": _document_group(rel_path),
+                    "document_title": document_title,
+                    "document_modified_at": document_modified_at,
+                    "section": task["section"],
+                    "label": task["task_id"],
+                    "ordinal": ordinal,
+                    "text": task["text"],
+                    "completed": False,
+                    "human": bool(task["human"]),
+                    "parallel": bool(task["parallel"]),
+                    "story": task["story"],
+                }
+            )
+    return {"items": items, "documents": documents, "summary": summary}
+
+
+def _ready_acceptance_items(
+    items: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    return [item for item in items if item.get("implementation_ready", True)]
 
 
 def _extract_all_acceptance(root: Path) -> List[Dict[str, Any]]:
@@ -690,7 +827,7 @@ def _build_acceptance_payload(
 
 def list_acceptance(root: Optional[Path] = None) -> Dict[str, Any]:
     base = project_root(root)
-    derived = _extract_all_acceptance(base)
+    derived = _ready_acceptance_items(_extract_all_acceptance(base))
     with _LOCK:
         state = _load_state(_state_path(base))
     return _build_acceptance_payload(derived, state)
@@ -794,7 +931,9 @@ def update_acceptance_item(
             if isinstance(entry, dict) and entry.get("item_id") == item_id
         )
         item_after["history_count"] = history_count
-    payload = _build_acceptance_payload(derived, state)
+    payload = _build_acceptance_payload(
+        _ready_acceptance_items(derived), state
+    )
     return {
         "item": item_after,
         "record": record,
@@ -876,7 +1015,9 @@ def update_acceptance_document(
                 history = history[-MAX_HISTORY:]
             state["history"] = history
             _save_state(state_path, state)
-    payload = _build_acceptance_payload(derived, state)
+    payload = _build_acceptance_payload(
+        _ready_acceptance_items(derived), state
+    )
     target_ids = {item["id"] for item in targets}
     updated_items = [
         item for item in payload["items"] if item["id"] in target_ids

@@ -1,5 +1,6 @@
 import { api } from "../api.js";
 import {
+  copyText,
   emptyState,
   escapeHtml,
   formatBytes,
@@ -11,17 +12,19 @@ import {
   toast,
 } from "../utils.js";
 
-export const SPECKIT_TABS = ["spec", "acceptance", "records"];
+export const SPECKIT_TABS = ["spec", "implementation", "acceptance", "records"];
 const DEFAULT_TAB = "acceptance";
 
 const TAB_LABELS = {
   spec: "Spec",
+  implementation: "尚未實作",
   acceptance: "人工驗收",
   records: "驗收記錄",
 };
 
 const TAB_ALIASES = {
   "acceptance-records": "records",
+  unimplemented: "implementation",
 };
 
 const KIND_LABELS = {
@@ -300,6 +303,7 @@ export async function render(root) {
     acceptance: {
       loading: false,
       loaded: false,
+      stale: false,
       error: "",
       payload: null,
       query: "",
@@ -308,6 +312,15 @@ export async function render(root) {
       pendingTarget: null,
       savingId: "",
       bulkSaving: false,
+    },
+    implementation: {
+      loading: false,
+      loaded: false,
+      stale: false,
+      error: "",
+      payload: null,
+      query: "",
+      selectedDoc: "",
     },
     records: {
       loading: false,
@@ -358,8 +371,8 @@ export async function render(root) {
     <div class="page-header speckit-page-header">
       <div>
         <div class="eyebrow">SPEC KIT WORKSPACE</div>
-        <h1 class="page-title">人工驗收</h1>
-        <p class="page-subtitle">瀏覽 specs/ 與 .specify/ 的 speckit 文件，執行人工驗收，並查詢驗收記錄。</p>
+        <h1 class="page-title">Spec 工作台</h1>
+        <p class="page-subtitle">瀏覽 specs/ 與 .specify/ 的 speckit 文件，追蹤尚未實作任務、執行人工驗收，並查詢驗收記錄。</p>
       </div>
       <div class="speckit-header-actions">
         <button class="btn btn-secondary btn-sm" type="button" data-speckit-refresh>
@@ -393,15 +406,23 @@ export async function render(root) {
   };
 
   const updateTabCounts = () => {
-    const pending = Number(
-      state.acceptance.payload?.summary?.pending || 0,
-    );
-    const badge = root.querySelector(
-      '[data-speckit-tab-count="acceptance"]',
-    );
-    if (badge) {
-      badge.hidden = pending <= 0;
-      badge.textContent = pending > 99 ? "99+" : String(pending);
+    const counts = [
+      [
+        "implementation",
+        Number(state.implementation.payload?.summary?.tasks_pending || 0),
+      ],
+      [
+        "acceptance",
+        Number(state.acceptance.payload?.summary?.pending || 0),
+      ],
+    ];
+    for (const [tab, count] of counts) {
+      const badge = root.querySelector(
+        `[data-speckit-tab-count="${tab}"]`,
+      );
+      if (!badge) continue;
+      badge.hidden = count <= 0;
+      badge.textContent = count > 99 ? "99+" : String(count);
     }
   };
 
@@ -637,6 +658,370 @@ export async function render(root) {
       renderSpecSide();
       renderSpecMain();
     }
+  };
+
+  // --------------------------------------------------- Implementation tab
+  const implementationDocFor = (documentPath) => {
+    const payload = state.implementation.payload;
+    if (!payload) return null;
+    return (
+      (payload.documents || []).find(
+        (doc) => doc.document === documentPath,
+      ) || null
+    );
+  };
+
+  const implementationItemsForDoc = (documentPath) => {
+    const payload = state.implementation.payload;
+    if (!payload) return [];
+    return (payload.items || []).filter(
+      (item) => item.document === documentPath,
+    );
+  };
+
+  const implementationItemMatchesQuery = (item, doc = null) =>
+    matchesQuery(state.implementation.query, [
+      item.task_id,
+      item.label,
+      item.text,
+      item.section,
+      item.document,
+      item.document_title,
+      doc?.title,
+      doc?.status,
+    ]);
+
+  const filteredImplementationItems = () => {
+    const implementation = state.implementation;
+    const doc = implementationDocFor(implementation.selectedDoc);
+    return implementationItemsForDoc(implementation.selectedDoc).filter(
+      (item) => implementationItemMatchesQuery(item, doc),
+    );
+  };
+
+  const ensureImplementationSelection = () => {
+    const implementation = state.implementation;
+    if (!implementation.payload) return;
+    const docs = implementation.payload.documents || [];
+    if (
+      !docs.some((doc) => doc.document === implementation.selectedDoc)
+    ) {
+      implementation.selectedDoc = docs[0]?.document || "";
+    }
+  };
+
+  const implementationDocsMarkup = () => {
+    const implementation = state.implementation;
+    const payload = implementation.payload;
+    if (!payload) return "";
+    const docs = (payload.documents || []).filter(
+      (doc) =>
+        matchesQuery(implementation.query, [
+          doc.title,
+          doc.document,
+          doc.group,
+        ]) ||
+        implementationItemsForDoc(doc.document).some((item) =>
+          implementationItemMatchesQuery(item, doc),
+        ),
+    );
+    if (!docs.length) {
+      return `<p class="speckit-side-empty">${
+        implementation.query
+          ? "找不到符合的待實作文件。"
+          : "目前沒有尚未實作的 tasks.md 任務。"
+      }</p>`;
+    }
+    return docs
+      .map((doc) => {
+        const selected = doc.document === implementation.selectedDoc;
+        const completed = Number(doc.tasks_completed || 0);
+        const total = Number(doc.tasks_total || 0);
+        const pending = Number(doc.tasks_pending || 0);
+        return `<button
+          class="speckit-acceptance-doc${selected ? " is-selected" : ""}"
+          type="button"
+          data-speckit-implementation-doc="${escapeHtml(doc.document)}"
+          aria-current="${selected ? "true" : "false"}"
+        >
+          <span class="speckit-doc-title speckit-acceptance-doc-name">${escapeHtml(doc.document)}</span>
+          <span class="speckit-doc-path">${escapeHtml(doc.title || "")}</span>
+          <span class="speckit-doc-progress">
+            <span class="speckit-progress-count">${completed}/${total}</span>
+            <span class="speckit-progress-pending">${pending} 待實作</span>
+          </span>
+        </button>`;
+      })
+      .join("");
+  };
+
+  const updateImplementationLists = () => {
+    const side = sideEl("implementation");
+    if (!side) return;
+    const docs = side.querySelector("[data-speckit-implementation-docs]");
+    if (docs) docs.innerHTML = implementationDocsMarkup();
+    if (state.implementation.selectedDoc) {
+      renderImplementationMain();
+    }
+  };
+
+  const renderImplementationSide = () => {
+    const holder = sideEl("implementation");
+    if (!holder) return;
+    const implementation = state.implementation;
+    if (implementation.loading && !implementation.payload) {
+      holder.innerHTML = `<div class="speckit-side-inner">${loadingMarkup("載入待實作任務…")}</div>`;
+      return;
+    }
+    if (implementation.error && !implementation.payload) {
+      holder.innerHTML = `<div class="speckit-side-inner">${errorMarkup(
+        "待實作任務載入失敗",
+        implementation.error,
+        "implementation",
+      )}</div>`;
+      return;
+    }
+    const payload = implementation.payload;
+    if (!payload) {
+      holder.innerHTML = "";
+      return;
+    }
+    const summary = payload.summary || {};
+    const docs = payload.documents || [];
+    holder.innerHTML = `<div class="speckit-side-inner">
+      <div class="speckit-side-head">
+        <div>
+          <h2 class="speckit-side-title">尚未實作</h2>
+          <p class="speckit-side-subtitle">tasks.md 中尚未完成的 T### 實作任務</p>
+        </div>
+        <span class="speckit-side-count">${summary.tasks_pending || 0} 項</span>
+      </div>
+      <div class="speckit-summary-grid" aria-label="實作進度統計">
+        <div class="speckit-summary-cell is-pending"><strong>${summary.tasks_pending || 0}</strong><span>待實作</span></div>
+        <div class="speckit-summary-cell is-pass"><strong>${summary.tasks_completed || 0}</strong><span>已完成</span></div>
+        <div class="speckit-summary-cell"><strong>${summary.tasks_total || 0}</strong><span>任務總數</span></div>
+        <div class="speckit-summary-cell"><strong>${summary.documents || 0}</strong><span>文件</span></div>
+      </div>
+      <input
+        class="speckit-search"
+        type="search"
+        data-speckit-implementation-query
+        placeholder="搜尋文件路徑、任務編號或內容"
+        aria-label="搜尋待實作任務"
+        value="${escapeHtml(implementation.query)}"
+      />
+      <section class="speckit-side-section" aria-label="待實作文件">
+        <h3 class="speckit-side-section-title">待實作文件路徑（${docs.length}）</h3>
+        <div class="speckit-acceptance-docs" data-speckit-implementation-docs>
+          ${implementationDocsMarkup()}
+        </div>
+      </section>
+    </div>`;
+  };
+
+  const implementationPromptFor = (item, doc) => {
+    const feature = String(doc?.group || "").replace(/^specs\//, "");
+    return [
+      `/speckit.implement ${feature} ${item.task_id}`,
+      "",
+      `請只實作 ${item.document} 的 ${item.task_id}，不要更動其他任務狀態。`,
+      "",
+      "任務內容：",
+      item.text || "",
+      "",
+      "完成實作、測試與 agent 自我驗收後，才可將 tasks.md 的此任務勾選為 [x]；若需要人工核准、遇到阻塞或無法驗證，請停止並回報，不要勾選。",
+    ].join("\n");
+  };
+
+  const implementationAllPromptFor = (doc, items) => {
+    const feature = String(doc?.group || "").replace(/^specs\//, "");
+    const taskLines = items.map(
+      (item) =>
+        `- ${item.task_id}: ${String(item.text || "")
+          .replace(/\s+/g, " ")
+          .trim()}`,
+    );
+    return [
+      `/speckit.implement ${feature}`,
+      "",
+      `請依 ${doc.document} 實作以下全部尚未完成的 T### 任務（共 ${items.length} 項），並維持其他任務狀態不變：`,
+      "",
+      ...taskLines,
+      "",
+      "每項任務完成實作、測試與 agent 自我驗收後，才可將該任務在 tasks.md 勾選為 [x]；若需要人工核准、遇到阻塞或無法驗證，請停止並回報，不要勾選。",
+    ].join("\n");
+  };
+
+  const implementationCardMarkup = (item) => {
+    const taskId = item.task_id || item.label || "";
+    return `<article class="speckit-implementation-entry" data-speckit-implementation-item="${escapeHtml(item.id)}" aria-label="${escapeHtml(taskId)}">
+      <div class="speckit-implementation-entry-head">
+        <div class="speckit-implementation-entry-meta">
+          <span class="badge badge-warn badge-mono">${escapeHtml(taskId)}</span>
+          ${item.human ? '<span class="badge badge-neutral">需人工</span>' : ""}
+          ${item.story ? `<span class="badge badge-neutral badge-mono">${escapeHtml(item.story)}</span>` : ""}
+          ${item.parallel ? '<span class="badge badge-neutral badge-mono">P</span>' : ""}
+        </div>
+        <button
+          class="btn btn-primary btn-sm speckit-implementation-button"
+          type="button"
+          data-speckit-task-implement
+          data-speckit-item-id="${escapeHtml(item.id)}"
+          title="複製 ${escapeHtml(taskId)} 的實作指令"
+        >
+          ${icon("play", 13)}<span>實作</span>
+        </button>
+      </div>
+      <div class="speckit-acceptance-text">${renderMarkdown(item.text || "")}</div>
+    </article>`;
+  };
+
+  const renderImplementationMain = () => {
+    const holder = mainEl("implementation");
+    if (!holder) return;
+    const implementation = state.implementation;
+    if (implementation.loading && !implementation.payload) {
+      holder.innerHTML = `<div class="speckit-main-card">${loadingMarkup("載入待實作任務…")}</div>`;
+      return;
+    }
+    if (implementation.error && !implementation.payload) {
+      holder.innerHTML = `<div class="speckit-main-card">${errorMarkup(
+        "待實作任務載入失敗",
+        implementation.error,
+        "implementation",
+      )}</div>`;
+      return;
+    }
+    const doc = implementationDocFor(implementation.selectedDoc);
+    if (!doc) {
+      const hasDocs = (implementation.payload?.documents || []).length > 0;
+      holder.innerHTML = `<div class="speckit-main-card">${emptyState({
+        iconName: "terminal",
+        title: hasDocs ? "選擇待實作文件" : "目前沒有尚未實作任務",
+        text: hasDocs
+          ? "從左側選擇 tasks.md 後，即可檢視待實作任務並取得實作指令。"
+          : "所有 tasks.md 的 T### 任務都已完成，相關文件已可進入「人工驗收」。",
+      })}</div>`;
+      return;
+    }
+    const items = filteredImplementationItems();
+    const groups = [];
+    const groupIndex = new Map();
+    for (const item of items) {
+      const name = item.section || "未分類";
+      let group = groupIndex.get(name);
+      if (!group) {
+        group = { name, items: [] };
+        groupIndex.set(name, group);
+        groups.push(group);
+      }
+      group.items.push(item);
+    }
+    const completed = Number(doc.tasks_completed || 0);
+    const total = Number(doc.tasks_total || 0);
+    const pending = Number(doc.tasks_pending || 0);
+    holder.innerHTML = `<article class="report-card speckit-acceptance-card speckit-implementation-card" data-speckit-document="${escapeHtml(doc.document)}" data-speckit-implementation-document="${escapeHtml(doc.document)}">
+      <div class="report-head speckit-acceptance-head">
+        <div class="report-title-group">
+          <div class="report-kicker">尚未實作 · TASKS${doc.modified_at ? ` · 檔案時間 ${escapeHtml(formatDateTime(doc.modified_at))}` : ""}</div>
+          <div class="report-title speckit-acceptance-doc-title">${escapeHtml(doc.document)}</div>
+          <div class="report-sub speckit-doc-path-line">${escapeHtml(doc.title || "")}${doc.status ? ` · ${escapeHtml(doc.status)}` : ""}</div>
+        </div>
+        <div class="speckit-acceptance-head-actions">
+          <span class="badge badge-warn badge-mono speckit-agent-progress">Agent 自驗收 ${completed}/${total}</span>
+          <span class="badge badge-neutral badge-mono">${pending} 待實作</span>
+          <button
+            class="btn btn-primary btn-sm speckit-implement-all"
+            type="button"
+            data-speckit-implement-all
+            data-speckit-document="${escapeHtml(doc.document)}"
+            title="複製此文件全部待實作任務的實作指令"
+          >
+            ${icon("play", 13)}<span>全部實作</span>
+          </button>
+        </div>
+      </div>
+      <div class="speckit-implementation-body">
+        <p class="speckit-implementation-hint">點擊「實作」或「全部實作」會複製 OpenCode 實作指令；實作完成並在 tasks.md 勾選 <code>[x]</code> 後，全部 T### 完成時文件才會移到「人工驗收」。</p>
+        ${
+          groups.length
+            ? groups
+                .map(
+                  (group) => `<section class="speckit-implementation-group">
+                    <h3 class="speckit-implementation-group-title">${escapeHtml(group.name)}</h3>
+                    <div class="speckit-implementation-list">
+                      ${group.items.map(implementationCardMarkup).join("")}
+                    </div>
+                  </section>`,
+                )
+                .join("")
+            : `<p class="speckit-side-empty">找不到符合的待實作任務。</p>`
+        }
+      </div>
+    </article>`;
+  };
+
+  const loadImplementation = async ({ force = false } = {}) => {
+    const implementation = state.implementation;
+    if (implementation.loading) return;
+    if (implementation.loaded && !force && !implementation.stale) return;
+    implementation.loading = true;
+    implementation.error = "";
+    renderImplementationSide();
+    renderImplementationMain();
+    try {
+      const payload = await api.speckitImplementation();
+      if (state.disposed) return;
+      implementation.payload = payload;
+      implementation.loaded = true;
+      implementation.stale = false;
+      implementation.loading = false;
+      state.acceptance.stale = true;
+      ensureImplementationSelection();
+      renderImplementationSide();
+      renderImplementationMain();
+      updateTabCounts();
+    } catch (error) {
+      if (state.disposed) return;
+      implementation.loading = false;
+      implementation.error =
+        error?.message || "載入待實作任務失敗。";
+      renderImplementationSide();
+      renderImplementationMain();
+    }
+  };
+
+  const copyImplementationPrompt = async (itemId) => {
+    const implementation = state.implementation;
+    const item = implementation.payload?.items?.find(
+      (entry) => entry.id === itemId,
+    );
+    if (!item) return;
+    const doc = implementationDocFor(item.document);
+    const prompt = implementationPromptFor(item, doc);
+    const ok = await copyText(prompt);
+    toast(
+      ok
+        ? `已複製 ${item.task_id} 的實作指令；完成並勾選 tasks.md 後才會移到「人工驗收」。`
+        : "無法複製實作指令，請確認瀏覽器剪貼簿權限。",
+      ok ? "ok" : "warn",
+    );
+  };
+
+  const copyAllImplementationPrompts = async (documentPath) => {
+    const doc = implementationDocFor(documentPath);
+    const items = implementationItemsForDoc(documentPath);
+    if (!doc || !items.length) {
+      toast("目前沒有符合的待實作任務。", "info");
+      return;
+    }
+    const ok = await copyText(implementationAllPromptFor(doc, items));
+    toast(
+      ok
+        ? `已複製 ${doc.document} 的 ${items.length} 項實作指令。`
+        : "無法複製實作指令，請確認瀏覽器剪貼簿權限。",
+      ok ? "ok" : "warn",
+    );
   };
 
   // ------------------------------------------------------- Acceptance tab
@@ -981,7 +1366,7 @@ export async function render(root) {
   const loadAcceptance = async ({ force = false } = {}) => {
     const acceptance = state.acceptance;
     if (acceptance.loading) return;
-    if (acceptance.loaded && !force) return;
+    if (acceptance.loaded && !force && !acceptance.stale) return;
     acceptance.loading = true;
     acceptance.error = "";
     renderAcceptanceSide();
@@ -991,6 +1376,7 @@ export async function render(root) {
       if (state.disposed) return;
       acceptance.payload = payload;
       acceptance.loaded = true;
+      acceptance.stale = false;
       acceptance.loading = false;
       const items = payload.items || [];
       const documents = payload.documents || [];
@@ -1400,6 +1786,8 @@ export async function render(root) {
     updateTabState();
     if (tab === "spec") {
       void loadSpec({ force: Boolean(options.force) });
+    } else if (tab === "implementation") {
+      void loadImplementation({ force: Boolean(options.force) });
     } else if (tab === "acceptance") {
       if (options.target) {
         state.acceptance.pendingTarget = options.target;
@@ -1417,10 +1805,17 @@ export async function render(root) {
   };
 
   const refreshActive = () => {
-    if (state.activeTab === "spec") void loadSpec({ force: true });
-    else if (state.activeTab === "acceptance") {
+    if (state.activeTab === "spec") {
+      void loadSpec({ force: true });
+    } else if (state.activeTab === "implementation") {
+      state.acceptance.stale = true;
+      void loadImplementation({ force: true });
+    } else if (state.activeTab === "acceptance") {
+      state.implementation.stale = true;
       void loadAcceptance({ force: true });
-    } else void loadRecords({ force: true });
+    } else {
+      void loadRecords({ force: true });
+    }
   };
 
   const onClick = (event) => {
@@ -1440,13 +1835,41 @@ export async function render(root) {
     if (retry) {
       const tab = retry.dataset.speckitRetry;
       if (tab === "spec") void loadSpec({ force: true });
-      else if (tab === "acceptance") void loadAcceptance({ force: true });
-      else if (tab === "records") void loadRecords({ force: true });
+      else if (tab === "implementation") {
+        void loadImplementation({ force: true });
+      } else if (tab === "acceptance") {
+        void loadAcceptance({ force: true });
+      } else if (tab === "records") void loadRecords({ force: true });
       return;
     }
     const docButton = target.closest("[data-speckit-doc]");
     if (docButton) {
       void loadSpecDocument(docButton.dataset.speckitDoc || "");
+      return;
+    }
+    const implementationDoc = target.closest(
+      "[data-speckit-implementation-doc]",
+    );
+    if (implementationDoc) {
+      const implementation = state.implementation;
+      implementation.selectedDoc =
+        implementationDoc.dataset.speckitImplementationDoc || "";
+      renderImplementationSide();
+      renderImplementationMain();
+      return;
+    }
+    const implementAllButton = target.closest("[data-speckit-implement-all]");
+    if (implementAllButton) {
+      void copyAllImplementationPrompts(
+        implementAllButton.dataset.speckitDocument || "",
+      );
+      return;
+    }
+    const implementButton = target.closest("[data-speckit-task-implement]");
+    if (implementButton) {
+      void copyImplementationPrompt(
+        implementButton.dataset.speckitItemId || "",
+      );
       return;
     }
     const acceptanceDoc = target.closest("[data-speckit-acceptance-doc]");
@@ -1512,6 +1935,9 @@ export async function render(root) {
     if (target.matches("[data-speckit-doc-query]")) {
       state.spec.query = target.value || "";
       updateSpecDocList();
+    } else if (target.matches("[data-speckit-implementation-query]")) {
+      state.implementation.query = target.value || "";
+      updateImplementationLists();
     } else if (target.matches("[data-speckit-acceptance-query]")) {
       state.acceptance.query = target.value || "";
       updateAcceptanceLists();
@@ -1582,6 +2008,8 @@ export async function render(root) {
   setRouteSubTab("speckit", state.activeTab);
   updateTabState();
   activateTab(state.activeTab);
+  if (state.activeTab !== "implementation") void loadImplementation();
+  if (state.activeTab !== "acceptance") void loadAcceptance();
 
   return () => {
     state.disposed = true;
