@@ -2249,29 +2249,21 @@ uv run ruff check .
 - 操作與限制詳見 `documents/citation-graph-runbook.md`。
 
 
-## Power BI 營運監理儀表板（本機 Windows 工作目錄）
+## Power BI AI 工程師職務需求儀表板（本機 Windows 工作目錄）
 
 - 專案路徑：Windows 本機工作目錄的 `judgment.pbip`（例如 `C:\Users\<使用者>\projects\pbi_judgment\judgment.pbip`）；不使用 OneDrive。
 - 在 Windows 開啟：以 Power BI Desktop 直接開啟本機工作目錄的 `judgment.pbip`（需在「選項 › 預覽功能」啟用 PBIP 儲存選項）。`judgment.Report` 與 `judgment.SemanticModel` 需保持同層。
 - `powerbi/skeleton/` 保存 PBIP 骨架（主題與報表／模型進入點設定），不存放資料；每次重建都從骨架與 `snapshot.json` 產生完整 PBIP。
-- 報表為 13 頁營運監理儀表板（71 張內嵌快照資料表、無關聯、215 個全域唯一 DAX 量值、無外部資料來源與自訂視覺）：
-  1. `01 營運總覽`
-  2. `02 服務健康與警示`（D01）
-  3. `03 資料資產與索引`（D03）
-  4. `04 資料管線與下載更新`（D02）
-  5. `05 資料品質`（D04）
-  6. `06 版本治理`（D05）
-  7. `07 RAG 品質與回饋`（D06）
-  8. `08 題庫與評測`（D07）
-  9. `09 效能與模型服務`（D08）
-  10. `10 系統健康與資源`（D09）
-  11. `11 知識圖譜與本體`（D10）
-  12. `12 平台架構與資料模型`（D11）
-  13. `13 網站部署與安全治理`（D12）
-- 每頁上方有 12 個資料域的擷取時間與新鮮度列（正常 ≤ 2 小時、注意 ≤ 24 小時、待更新 ≤ 168 小時、過期 > 168 小時），右上顯示快照時間與「內嵌快照（非即時連線）」；第 13 頁含 `RefreshGuide` 更新指引。
-- 擷取與重建流程（腳本只讀 repo 根目錄 `.env` 的環境變數，不把權杖、密碼寫入報表）：
-  1. 在 `.env` 設定 `JUDGMENT_ADMIN_TOKEN`、`DATABASE_URL`、`QDRANT_URL`／`QDRANT_API_KEY`、`NEO4J_URI`／`NEO4J_USER`／`NEO4J_PASSWORD` 等。
-  2. 執行 `uv run python scripts/powerbi_snapshot.py`：抓取 status、processing、updates、quality(cached)、versioning、feedback、benchmark、performance、system-usage、LLM、admin、graph 等 API，並補充 PostgreSQL／Qdrant／Neo4j 統計，輸出 `build/powerbi/snapshot.json`。
-  3. 執行 `uv run python scripts/powerbi_build.py --snapshot build/powerbi/snapshot.json --out build/powerbi/pbip`：預設從 `powerbi/skeleton` 骨架重建 `judgment.Report` 的 13 頁 PBIR 與 `judgment.SemanticModel` 的 71 張 TMDL 資料表，並更新 `README.md`。
-  4. Windows 端執行 `pwsh -File scripts\refresh_from_mbp.ps1`：以金鑰 SSH 到 MBP 擷取 `snapshot.json`、`powerbi/skeleton` 與建置腳本，在本機重建並更新工作目錄的 PBIP（更新前先關閉 Power BI Desktop）。
-- 相關腳本：`scripts/powerbi_snapshot.py`（擷取）、`scripts/powerbi_transform.py`（轉成快照資料表）、`scripts/powerbi_build.py`（產生 PBIP）。來源涵蓋 Web API、PostgreSQL、Qdrant 與 Neo4j 引用圖譜。
+- 報表聚焦 AI 工程師職務需求（6 頁、5 張內嵌資料表、70 列、9 個 DAX 量值、無外部資料來源與自訂視覺），資料來源為 `src/judgment/web/static/assets/js/pages/requirements.js` 與平台模組／技術棧靜態資料：
+  1. `總覽`：四類職務 KPI、職務角色總覽、各角色功能數、各角色入口數與角色職務摘要。
+  2. `01 知識圖譜／BI／資料工程`：Data Architect, Knowledge Graph Engineer 的角色資訊、功能清單與入口清單。
+  3. `02 AI Engineer`：AI Engineer 的角色資訊、功能清單與入口清單。
+  4. `03 Full Stack Developer`：Full Stack Developer 的角色資訊、功能清單與入口清單。
+  5. `04 Frontend / UX`：Frontend / UX 平台前介面與 UX 設計工程師的角色資訊、功能清單與入口清單。
+  6. `資料模型與平台技術棧`：平台技術棧、平台場域入口數、平台模組、語意模型與開啟方式。
+- 語意模型：`Role`（4 列）、`Feature`（15 列）、`FeatureLocation`（31 列）、`ProductModule`（11 列）、`TechStack`（9 列）；關聯 `Feature[角色代碼]` → `Role[角色代碼]`、`FeatureLocation[功能代碼]` → `Feature[功能代碼]`；角色頁面以頁面篩選 `Role[角色代碼]` 連動功能與入口。
+- 擷取與重建流程：
+  1. 執行 `uv run python scripts/powerbi_requirements.py`：讀取 `requirements.js` 與平台模組／技術棧資料，輸出 `build/powerbi/snapshot.json`。
+  2. 執行 `uv run python scripts/powerbi_build.py --snapshot build/powerbi/snapshot.json --out build/powerbi/pbip`：預設從 `powerbi/skeleton` 骨架重建 `judgment.Report` 的 6 頁 PBIR 與 `judgment.SemanticModel` 的 5 張 TMDL 資料表，並更新 `README.md`。
+  3. Windows 端執行 `pwsh -File scripts\refresh_from_mbp.ps1`：以金鑰 SSH 到 MBP 擷取 `snapshot.json`、`powerbi/skeleton` 與建置腳本，在本機重建並更新工作目錄的 PBIP（更新前先關閉 Power BI Desktop；若 Power BI Desktop 正在執行，腳本會自動略過且不覆寫開啟中的 PBIP）。
+- 相關腳本：`scripts/powerbi_requirements.py`（擷取需求資料）、`scripts/powerbi_build.py`（產生 PBIP）。原本的 `scripts/powerbi_snapshot.py`／`scripts/powerbi_transform.py` 為舊版 13 頁營運監控報表使用，已不在重建流程中。
