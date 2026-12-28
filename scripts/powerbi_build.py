@@ -3731,6 +3731,7 @@ def build_readme() -> str:
 
 - 專案路徑：Windows 本機工作目錄的 `judgment.pbip`（例如 `%USERPROFILE%\\projects\\pbi_judgment\\judgment.pbip`）。
 - 以 Power BI Desktop 直接開啟本機工作目錄的 `judgment.pbip`；報表資料已內嵌，不需要外部資料來源。
+- PBIP 不保存資料快取，首次開啟若顯示「部分資料表資料不完整或沒有資料」，請按功能區「重新整理」或橫幅「立即重新整理」載入內嵌快照（約 1 分鐘）；之後在 Desktop 按重新整理也只會重載同一份內嵌快照，不會取得新資料。
 - 報表與語意模型（`judgment.Report`、`judgment.SemanticModel`）必須保持在同一資料夾。
 - 若 Power BI Desktop 無法直接開啟 `.pbip`，請到「檔案 › 選項與設定 › 選項 › 預覽功能」啟用「Power BI Project (.pbip) 儲存選項」後重新開啟。
 - 語意模型資料以 M 查詢內嵌，開啟不需要外部資料來源、資料庫連線或自訂視覺。
@@ -3760,9 +3761,9 @@ def build_readme() -> str:
 1. 在 repo 根目錄 `.env` 設定 `JUDGMENT_ADMIN_TOKEN`、`POSTGRES_PASSWORD`、`QDRANT_API_KEY` 等環境變數；腳本只讀 `.env`，不把權杖或密碼寫入報表。
 2. 執行 `python scripts/powerbi_snapshot.py`（或 `uv run python scripts/powerbi_snapshot.py`）擷取即時監控資料，輸出 `build/powerbi/snapshot.json`；若 `/api/quality` 逾時會沿用快取並由 D04 新鮮度標示過期。
 3. 執行 `python scripts/powerbi_build.py --snapshot build/powerbi/snapshot.json --out build/powerbi/pbip`（預設讀取 `powerbi/skeleton`）從骨架重新產生 TMDL 語意模型與 13 頁 PBIR 報表（不使用外部資料來源）。
-4. 在 Windows 執行 `pwsh -File scripts\\refresh_from_mbp.ps1`：以金鑰 SSH 到 MBP 擷取 `snapshot.json`、`powerbi/skeleton` 與建置腳本，在本機重建並更新工作目錄的 `judgment.pbip`；更新前請先關閉 Power BI Desktop。
+4. 在 Windows 執行 `pwsh -File scripts\\refresh_from_mbp.ps1`：以金鑰 SSH 到 MBP 擷取 `snapshot.json`、`powerbi/skeleton` 與建置腳本，在本機重建並更新工作目錄的 `judgment.pbip`；更新前請先關閉 Power BI Desktop。若排程執行時 Power BI Desktop 正在執行，腳本會自動略過且不覆寫開啟中的 PBIP，關閉後下一小時再自動更新。
 
-`RefreshGuide` 資料表（第 13 頁）亦內嵌相同步驟；Power BI Desktop 開啟後若需重新整理，請先重新執行上述腳本產生新 PBIP，而非在 Desktop 直接連線外部資料庫。
+`RefreshGuide` 資料表（第 13 頁）亦內嵌相同步驟；Power BI Desktop 內的「重新整理」只會重載目前 PBIP 的內嵌快照，不會連線外部資料庫或取得新資料。要更新資料請重新執行 `refresh_from_mbp.ps1` 重建 PBIP 後重新開啟。
 
 ## 資料域與新鮮度
 

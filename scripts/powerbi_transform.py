@@ -1586,8 +1586,8 @@ def main(argv=None):
         ("2", "擷取即時快照", "執行 python scripts/powerbi_snapshot.py；呼叫 status、processing、updates、quality(cached)、versioning、feedback、benchmark、performance、system-usage、LLM、admin、graph 等 API 與 DB／Qdrant 補充查詢。", "本機 terminal"),
         ("3", "更新品質快照（需要時）", "完整品質掃描較久；先執行 scripts/run_quality_report.sh 產生新快取，再以 quality?cached=true 重新擷取。", "本機 terminal"),
         ("4", "從骨架重建 PBIP 專案", "執行 uv run python scripts/powerbi_build.py --snapshot build/powerbi/snapshot.json --out build/powerbi/pbip；以 powerbi/skeleton 骨架重寫 13 頁 PBIR 與 TMDL 語意模型。", "本機 repo"),
-        ("5", "更新 Windows 工作目錄", "在 Windows 執行 pwsh -File scripts\\refresh_from_mbp.ps1：金鑰 SSH 擷取 snapshot.json、骨架與腳本，重建並更新本機工作目錄的 PBIP。", "Windows / SSH"),
-        ("6", "在 Power BI Desktop 開啟", "以 Power BI Desktop 開啟本機工作目錄的 judgment.pbip；若無法開啟，先到選項 › 預覽功能啟用 PBIP 儲存選項。", "Windows 筆電"),
+        ("5", "更新 Windows 工作目錄", "在 Windows 執行 pwsh -File scripts\\refresh_from_mbp.ps1：金鑰 SSH 擷取 snapshot.json、骨架與腳本，重建並更新本機工作目錄的 PBIP；若 Power BI Desktop 正在執行會自動略過，關閉後下一小時再更新。", "Windows / SSH"),
+        ("6", "在 Power BI Desktop 開啟並載入快照", "以 Power BI Desktop 開啟本機工作目錄的 judgment.pbip；PBIP 不保存快取，首次開啟若顯示「部分資料表資料不完整或沒有資料」，請按「重新整理」或「立即重新整理」載入內嵌快照（約 1 分鐘，不會連線外部資料庫）。", "Windows 筆電"),
         ("7", "檢視新鮮度與警示", "開啟後先看營運總覽：確認快照時間、Snapshot 新鮮度表與 Alert 清單；逾期資料域會自動標示。", "Power BI"),
     ]
     rows["RefreshGuide"] = [
