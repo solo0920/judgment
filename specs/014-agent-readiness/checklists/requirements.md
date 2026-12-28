@@ -33,3 +33,5 @@
 
 - Holdout 內容刻意不由實作代理生成或讀取；P0 僅驗證治理規則與 metadata，避免污染 holdout 有效性。
 - P1–P5 為後續獨立 Spec Kit feature，不在本規格範圍。
+- v1.1（2026-12-27）：反映基線 `14dd857` 已 push 公開（改為驗證與公開內容稽核、不重做）；探測題增為 12 題（2 no-tool、2 連續兩工具、最多 5 次工具呼叫）；補 TTFT 串流量測、cold/warm 分離、GPU 資源、Schema 邊界（含 enum）、follow-up 品質拆分；Pilot 30 找不到 suite 時停止不 seed。
+- 對應修訂：`spec.md`、`plan.md`、`research.md`、`data-model.md`、`quickstart.md`、`contracts/*`、`tasks.md`。

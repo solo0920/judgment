@@ -108,7 +108,8 @@ def test_up_keeps_configured_mbp_fallback_when_temporarily_offline() -> None:
 
 def test_docker_services_restart_after_reboot() -> None:
     compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
-    assert compose.count("restart: unless-stopped") == 2
+    # postgres, qdrant, neo4j-quality, neo4j-demo; neo4j-test uses restart: "no"
+    assert compose.count("restart: unless-stopped") == 4
     up = (ROOT / "up.sh").read_text(encoding="utf-8")
     assert "timeout 60 docker compose up -d" in up
     assert 'docker start "judgment-${service}"' in up

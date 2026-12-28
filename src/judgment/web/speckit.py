@@ -45,6 +45,7 @@ _TASK_LINE_RE = re.compile(
     r"^\s*[-*+]\s+\[([ xX])\]\s+(T\d+[A-Za-z]?)(?:\s+(.*))?$"
 )
 _TASK_FLAG_RE = re.compile(r"^\[([A-Z][A-Z0-9]*)\]\s*")
+_HUMAN_ACCEPTANCE_MARKER = "<!-- speckit:human-acceptance-visible -->"
 
 
 class SpeckitError(ValueError):
@@ -669,6 +670,12 @@ def _extract_all_acceptance(root: Path) -> List[Dict[str, Any]]:
             if task_progress is not None
             else 0
         )
+        if _HUMAN_ACCEPTANCE_MARKER in text:
+            # Explicit human-gate checklists are allowed to surface in
+            # 人工驗收 while implementation tasks remain in 尚未實作.
+            implementation_ready = True
+            tasks_total = 0
+            tasks_completed = 0
         extracted = _extract_acceptance_from_text(text)
         doc_ordinal = 0
         for raw in extracted:

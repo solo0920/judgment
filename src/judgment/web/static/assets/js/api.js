@@ -1616,6 +1616,55 @@ export const api = {
     });
   },
 
+  graphArticleRelations(params = {}) {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value === undefined || value === null || value === "") continue;
+      query.set(key, String(value));
+    }
+    return request(`/api/graph/articles/relations?${query.toString()}`, {
+      timeout: 45000,
+      trackClient: false,
+    });
+  },
+
+  graphArticleSearch(q, limit = 20, lawName = "") {
+    const query = new URLSearchParams({
+      q: String(q || ""),
+      limit: String(limit),
+    });
+    if (String(lawName || "").trim()) {
+      query.set("law_name", String(lawName).trim());
+    }
+    return request(`/api/graph/articles/search?${query.toString()}`, {
+      timeout: 30000,
+      trackClient: false,
+    });
+  },
+
+  graphNodeSearch(q, limit = 12) {
+    const query = new URLSearchParams({
+      q: String(q || ""),
+      limit: String(limit),
+    });
+    return request(`/api/graph/nodes/search?${query.toString()}`, {
+      timeout: 60000,
+      trackClient: false,
+    });
+  },
+
+  graphNodeNeighborhood(params = {}) {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value === undefined || value === null || value === "") continue;
+      query.set(key, String(value));
+    }
+    return request(`/api/graph/nodes/neighborhood?${query.toString()}`, {
+      timeout: 60000,
+      trackClient: false,
+    });
+  },
+
   speckitRecords(params = {}) {
     const query = new URLSearchParams();
     for (const [key, value] of Object.entries(params)) {

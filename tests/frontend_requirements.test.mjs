@@ -57,40 +57,102 @@ test("requirements define the four roles and their website feature names", () =>
   assert.equal(normalizeRequirementTab("missing"), "knowledge-graph");
 });
 
-test("requirements leave features without matching site functions blank", () => {
-  assert.deepEqual(
-    requirementRoleByTab("knowledge-graph").features[0].locations,
-    [],
-  );
+test("requirements link Neo4j and Ontology to the verified graph pages", () => {
+  const graphLocations = [
+    { label: "知識圖譜 › 條文關聯搜尋", href: "#/graph/relations" },
+    { label: "知識圖譜 › 圖形關聯搜尋", href: "#/graph/explorer" },
+  ];
   assert.deepEqual(
     requirementRoleByTab("knowledge-graph").features[2].locations,
-    [],
+    graphLocations,
+  );
+  assert.deepEqual(
+    requirementRoleByTab("full-stack").features[3].locations,
+    graphLocations,
+  );
+  assert.deepEqual(
+    requirementRoleByTab("knowledge-graph").features[0].locations,
+    [
+      {
+        label: "MSI 筆電 › %OneDrive%\\powerbi\\judgment.pbip",
+      },
+    ],
   );
   assert.deepEqual(
     requirementRoleByTab("ai-engineer").features[1].locations,
     [],
   );
-  assert.deepEqual(
-    requirementRoleByTab("full-stack").features[3].locations,
-    [],
+});
+
+test("requirements render hover tooltips for features and location links", () => {
+  const first = renderRequirementArticle("knowledge-graph");
+  const etlBlock = featureBlock(first, "ETL");
+  assert.equal(
+    etlBlock.includes('title="從法規與判決原始資料進行下載、解析、清洗、匯入與品質檢查的資料處理流程。"'),
+    true,
   );
+  assert.equal(
+    etlBlock.includes('title="查看目前處理流程、進度、歷史執行紀錄與各階段狀態。"'),
+    true,
+  );
+  const neoBlock = featureBlock(first, "Neo4j");
+  assert.equal(
+    neoBlock.includes('title="輸入法規與條號，查詢共引條文及引用該條文的判決。"'),
+    true,
+  );
+  assert.equal(
+    neoBlock.includes(
+      'title="以模糊搜尋建立 2 層互動引用圖，hover 節點看說明並可點選重新置中。"',
+    ),
+    true,
+  );
+  assert.equal(
+    featureBlock(first, "Power BI").includes("以 Power BI 進行法規與判決資料分析"),
+    true,
+  );
+  const fourth = renderRequirementArticle("frontend-ux");
+  const uxBlock = featureBlock(fourth, "平台 UX/UI 設計與開發");
+  assert.equal(
+    uxBlock.includes('title="開啟帳號選單調整主題、字型等 UI 偏好設定。"'),
+    true,
+  );
+  assert.equal(uxBlock.includes('class="requirements-feature-location"'), true);
 });
 
 test("requirements render the selected role article with site locations", () => {
   const first = renderRequirementArticle("knowledge-graph");
   assert.equal(first.includes('data-requirement-article="knowledge-graph"'), true);
   assert.equal(first.includes('data-requirement-article="ai-engineer"'), false);
-  assert.equal((first.match(/data-requirement-feature>/g) || []).length, 3);
+  assert.equal((first.match(/data-requirement-feature(?=[ >])/g) || []).length, 3);
   for (const feature of ["Power BI", "ETL", "Neo4j"]) {
     assert.equal(first.includes(`>${feature}<`), true);
   }
+  const powerBiBlock = featureBlock(first, "Power BI");
+  assert.equal(powerBiBlock.includes("requirements-feature-link"), false);
+  assert.equal(powerBiBlock.includes("requirements-feature-location"), true);
   assert.equal(
-    featureBlock(first, "Power BI").includes("requirements-feature-link"),
-    false,
+    powerBiBlock.includes("MSI 筆電 › %OneDrive%\\powerbi\\judgment.pbip"),
+    true,
   );
   assert.equal(
-    featureBlock(first, "Neo4j").includes("requirements-feature-link"),
-    false,
+    powerBiBlock.includes("Power BI Desktop 專案"),
+    true,
+  );
+  assert.equal(
+    featureBlock(first, "Neo4j").includes('href="#/graph/relations"'),
+    true,
+  );
+  assert.equal(
+    featureBlock(first, "Neo4j").includes('href="#/graph/explorer"'),
+    true,
+  );
+  assert.equal(
+    featureBlock(first, "Neo4j").includes("知識圖譜 › 條文關聯搜尋"),
+    true,
+  );
+  assert.equal(
+    featureBlock(first, "Neo4j").includes("知識圖譜 › 圖形關聯搜尋"),
+    true,
   );
   const etlBlock = featureBlock(first, "ETL");
   assert.equal(etlBlock.includes('href="#/processing/overview"'), true);
@@ -121,9 +183,9 @@ test("requirements render the selected role article with site locations", () => 
   assert.equal(third.includes('data-requirement-article="full-stack"'), true);
   assert.equal(
     featureBlock(third, "Ontology 搜尋資料庫").includes(
-      "requirements-feature-link",
+      'href="#/graph/relations"',
     ),
-    false,
+    true,
   );
   assert.equal(
     featureBlock(third, "資料串接整合與清洗").includes(

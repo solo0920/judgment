@@ -197,6 +197,9 @@ def build(
         STATIC_DIR / "assets" / "js" / "boot.js",
         assets_dir / "js" / "boot.js",
     )
+    vendor_dir = STATIC_DIR / "assets" / "vendor"
+    if vendor_dir.is_dir():
+        shutil.copytree(vendor_dir, assets_dir / "vendor")
     shutil.copy2(STATIC_DIR / "favicon.svg", out_dir / "favicon.svg")
 
     command = [

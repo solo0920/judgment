@@ -273,6 +273,10 @@ test(
       assert.equal(initial.articleCount, 1);
       assert.equal(initial.article, "knowledge-graph");
       assert.deepEqual(initial.features, ["Power BI", "ETL", "Neo4j"]);
+      assert.equal(
+        initial.text.includes("MSI 筆電 › %OneDrive%\\powerbi\\judgment.pbip"),
+        true,
+      );
       assert.deepEqual(initial.featureLinks, [
         { name: "Power BI", links: [] },
         {
@@ -282,7 +286,19 @@ test(
             { label: "資料品質 › 品質總覽", href: "#/quality/overview" },
           ],
         },
-        { name: "Neo4j", links: [] },
+        {
+          name: "Neo4j",
+          links: [
+            {
+              label: "知識圖譜 › 條文關聯搜尋",
+              href: "#/graph/relations",
+            },
+            {
+              label: "知識圖譜 › 圖形關聯搜尋",
+              href: "#/graph/explorer",
+            },
+          ],
+        },
       ]);
       assert.equal(initial.hash, "#/requirements/knowledge-graph");
       assert.equal(initial.text.includes("LLM 調校"), false);
@@ -377,7 +393,10 @@ test(
         fullStack.featureLinks.find(
           (item) => item.name === "Ontology 搜尋資料庫",
         ).links,
-        [],
+        [
+          { href: "#/graph/relations" },
+          { href: "#/graph/explorer" },
+        ],
       );
       assert.equal(
         fullStack.featureLinks

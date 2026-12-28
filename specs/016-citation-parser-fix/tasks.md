@@ -54,18 +54,18 @@ description: "Task list for 016 Citation Parser Missing-Pattern Fix"
 
 ## Phase 4: Re-extraction Scope & Dry-run（US2）
 
-- [ ] T014 實作展示子集全文候選搜尋：**從原始 `raw.parquet`／raw archive 找候選判決，包含舊 parser 完全未匯入 PostgreSQL 的判決**，並列入重抽後的新增匯入清單；不可只搜 PostgreSQL `full_text` 或舊 `citations`／`matched_laws`。若第一版不做 raw 匯入，必須在規格與展示頁明確標示「範圍限舊 parser 已匯入判決」。記錄查詢條件、耗時與候選數；**quality sample manifest 由 016 依 015 已核准抽樣規則產生並封存**（記錄 seed、SQL、priority、jid、快照時間與 hash），015 後續只能使用此封存 manifest，不得重新抽樣改變驗收母體
-- [ ] T015 建立 `scripts/reextract_citations.py`：`--scope quality_sample_v1|demo_securities_v1`、`--manifest`、`--dry-run`、`--apply`、`--backup-dir`、`--report-dir`；先完成 dry-run，輸出 before/after citations、matched_laws、citation_count、各 pattern 增量、範例，以及 `matched_laws` 變更對 Qdrant 索引的影響清單（哪些判決 payload／嵌入文字含 matched_laws 需要後續重建）；不改 DB
-- [ ] T016a 實作 apply／backup／rollback 程式與測試：在**專用測試 DB**驗證只更新 manifest 指定 `jid` 的 `citations`、`matched_laws`、`matched_laws_text`、`citation_count`；不改 `full_text`、`content_hash`、其他欄位；計算並輸出 `citations_hash`／`parser_version` 供下游同步；備份舊值並驗證 rollback；不碰正式 DB
-- [ ] T016b（**最後才執行**）只有在 T018、T020 人工驗收通過、T015 dry-run 報告經核准且 T016a 測試通過後，才允許對正式 PostgreSQL 執行 manifest 範圍 apply；apply 後驗證備份／rollback 可用，且不碰全量 4,714,967 筆
-- [ ] T017 在測試 DB／測試資料驗證 dry-run、apply 範圍、rollback、重跑冪等；確認 quality sample 與 demo subset 的輸出可交付 015，且不污染其他列
+- [x] T014 實作展示子集全文候選搜尋：**從原始 `raw.parquet`／raw archive 找候選判決，包含舊 parser 完全未匯入 PostgreSQL 的判決**，並列入重抽後的新增匯入清單；不可只搜 PostgreSQL `full_text` 或舊 `citations`／`matched_laws`。若第一版不做 raw 匯入，必須在規格與展示頁明確標示「範圍限舊 parser 已匯入判決」。記錄查詢條件、耗時與候選數；**quality sample manifest 由 016 依 015 已核准抽樣規則產生並封存**（記錄 seed、SQL、priority、jid、快照時間與 hash），015 後續只能使用此封存 manifest，不得重新抽樣改變驗收母體
+- [x] T015 建立 `scripts/reextract_citations.py`：`--scope quality_sample_v1|demo_securities_v1`、`--manifest`、`--dry-run`、`--apply`、`--backup-dir`、`--report-dir`；先完成 dry-run，輸出 before/after citations、matched_laws、citation_count、各 pattern 增量、範例，以及 `matched_laws` 變更對 Qdrant 索引的影響清單（哪些判決 payload／嵌入文字含 matched_laws 需要後續重建）；不改 DB
+- [x] T016a 實作 apply／backup／rollback 程式與測試：在**專用測試 DB**驗證只更新 manifest 指定 `jid` 的 `citations`、`matched_laws`、`matched_laws_text`、`citation_count`；不改 `full_text`、`content_hash`、其他欄位；計算並輸出 `citations_hash`／`parser_version` 供下游同步；備份舊值並驗證 rollback；不碰正式 DB
+- [x] T016b（**最後才執行**）只有在 T018、T020 人工驗收通過、T015 dry-run 報告經核准且 T016a 測試通過後，才允許對正式 PostgreSQL 執行 manifest 範圍 apply；apply 後驗證備份／rollback 可用，且不碰全量 4,714,967 筆
+- [x] T017 在測試 DB／測試資料驗證 dry-run、apply 範圍、rollback、重跑冪等；確認 quality sample 與 demo subset 的輸出可交付 015，且不污染其他列
 
 ## Phase 5: Acceptance Review（US3；未看過樣本）
 
-- [ ] T018 [HUMAN] 凍結 parser 候選（commit/版本）後才打開 acceptance sample：執行 30 篇人工全文召回率審閱（目標 ≥90%）與 50 條引用原文精確率審閱（目標 ≥48/50）；逐筆保存分子／分母、漏抓原因與新增誤抓分類
-- [ ] T019 若未達門檻或發現新增誤抓：只在 dev 樣本修正，再重新封存新的未看過 acceptance split 重驗；不得修改已看過的驗收答案或降低門檻
-- [ ] T020 確認 `source_text`／offset 可回查原文、同引用不重複、RAG public payload／prompt 無退化；撰寫 `.run/citation-graph/acceptance/parser-report.md` 並由人工簽核
-- [ ] T021 執行完整 `uv run pytest -q`、`uv run ruff check .` 與相關既有 RAG／import 測試；確認沒有修改 015／Neo4j／Docker／前端 UI；保存 016 交接摘要供 015 重抽使用
+- [x] T018 [HUMAN] 凍結 parser 候選（commit/版本）後才打開 acceptance sample：執行 30 篇人工全文召回率審閱（目標 ≥90%）與 50 條引用原文精確率審閱（目標 ≥48/50）；逐筆保存分子／分母、漏抓原因與新增誤抓分類
+- [x] T019 若未達門檻或發現新增誤抓：只在 dev 樣本修正，再重新封存新的未看過 acceptance split 重驗；不得修改已看過的驗收答案或降低門檻
+- [x] T020 確認 `source_text`／offset 可回查原文、同引用不重複、RAG public payload／prompt 無退化；撰寫 `.run/citation-graph/acceptance/parser-report.md` 並由人工簽核
+- [x] T021 執行完整 `uv run pytest -q`、`uv run ruff check .` 與相關既有 RAG／import 測試；確認沒有修改 015／Neo4j／Docker／前端 UI；保存 016 交接摘要供 015 重抽使用
 
 ## Follow-up（016 驗收後才可開始）
 

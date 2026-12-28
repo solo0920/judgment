@@ -34,6 +34,7 @@ import * as qualityPage from "./pages/quality.js";
 import * as statusPage from "./pages/status.js";
 import * as testsPage from "./pages/tests.js";
 import * as speckitPage from "./pages/speckit.js";
+import * as graphPage from "./pages/graph.js";
 import * as requirementsPage from "./pages/requirements.js";
 
 const DEFAULT_ROUTE = "home";
@@ -48,6 +49,7 @@ const ROUTES = {
   status: { page: statusPage },
   tests: { page: testsPage },
   speckit: { page: speckitPage },
+  graph: { page: graphPage },
   requirements: { page: requirementsPage },
   admin: { page: adminPage },
 };
@@ -182,7 +184,7 @@ async function renderRoute() {
 
   applyDemoShell();
   if (!isAdmin()) {
-    if (route === "admin" || route === "speckit") {
+    if (route === "admin" || route === "speckit" || route === "graph") {
       document.title = SITE_TITLE;
       main.innerHTML = demoAdminGuardMarkup();
       return;

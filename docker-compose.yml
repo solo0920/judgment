@@ -30,6 +30,76 @@ services:
     volumes:
       - judgment_qdrant:/qdrant/storage
 
+  neo4j-quality:
+    image: neo4j:5.26-community@sha256:1d8d184679210c332c1ce719bc6b4d17dbed03ee80c419d0c10296fe6ecf3fd5
+    container_name: judgment-neo4j-quality
+    restart: unless-stopped
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_QUALITY_PASSWORD:?set NEO4J_QUALITY_PASSWORD in .env}
+      NEO4J_server_memory_heap_initial__size: 512m
+      NEO4J_server_memory_heap_max__size: 1g
+      NEO4J_server_memory_pagecache_size: 512m
+    ports:
+      - "127.0.0.1:7688:7687"
+    volumes:
+      - judgment_neo4j_quality:/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - cypher-shell -u "$${NEO4J_USER:-neo4j}" -p "$${NEO4J_AUTH#neo4j/}" "RETURN 1" >/dev/null 2>&1
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  neo4j-demo:
+    image: neo4j:5.26-community@sha256:1d8d184679210c332c1ce719bc6b4d17dbed03ee80c419d0c10296fe6ecf3fd5
+    container_name: judgment-neo4j-demo
+    restart: unless-stopped
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:?set NEO4J_PASSWORD in .env}
+      NEO4J_server_memory_heap_initial__size: 512m
+      NEO4J_server_memory_heap_max__size: 1g
+      NEO4J_server_memory_pagecache_size: 512m
+    ports:
+      - "127.0.0.1:7687:7687"
+    volumes:
+      - judgment_neo4j_demo:/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - cypher-shell -u "$${NEO4J_USER:-neo4j}" -p "$${NEO4J_AUTH#neo4j/}" "RETURN 1" >/dev/null 2>&1
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  neo4j-test:
+    image: neo4j:5.26-community@sha256:1d8d184679210c332c1ce719bc6b4d17dbed03ee80c419d0c10296fe6ecf3fd5
+    container_name: judgment-neo4j-test
+    profiles: ["test"]
+    restart: "no"
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_TEST_PASSWORD:?set NEO4J_TEST_PASSWORD in .env}
+      NEO4J_server_memory_heap_initial__size: 256m
+      NEO4J_server_memory_heap_max__size: 512m
+      NEO4J_server_memory_pagecache_size: 256m
+    ports:
+      - "127.0.0.1:7689:7687"
+    volumes:
+      - judgment_neo4j_test:/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - cypher-shell -u "$${NEO4J_USER:-neo4j}" -p "$${NEO4J_AUTH#neo4j/}" "RETURN 1" >/dev/null 2>&1
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
 volumes:
   judgment_pgdata:
   judgment_qdrant:
+  judgment_neo4j_quality:
+  judgment_neo4j_demo:
+  judgment_neo4j_test:

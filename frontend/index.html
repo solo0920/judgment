@@ -26,9 +26,9 @@
       href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="./assets/themes.css?v=20261227151309" />
-    <link rel="stylesheet" href="./assets/styles.css?v=20261227151309" />
-    <script src="./assets/js/boot.js?v=20261227151309"></script>
+    <link rel="stylesheet" href="./assets/themes.css?v=20261228143316" />
+    <link rel="stylesheet" href="./assets/styles.css?v=20261228143316" />
+    <script src="./assets/js/boot.js?v=20261228143316"></script>
   </head>
   <body>
     <a class="skip-link" href="#app-main">跳至主要內容</a>
@@ -215,6 +215,37 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.2 12a8.8 8.8 0 1 0 2.8-6.3L3.2 8.5"/><path d="M3 3.5v5h5"/><path d="M12 7.5V12l3 1.8"/></svg>
                   </span>
                   <span>驗收記錄</span>
+                </a>
+              </div>
+            </div>
+            <div class="nav-group" data-nav-group="graph">
+              <a class="nav-link" data-route="graph" href="#/graph/relations" aria-expanded="false" aria-controls="graph-submenu" title="知識圖譜：圖形關聯搜尋、圖形關聯說明與條文關聯查詢">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="6" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="12" cy="18" r="2"/><path d="m7.4 7.6 3.2 8.4M16.6 7.6 13.4 16M8 6h8"/>
+                </svg>
+                <span>知識圖譜</span>
+                <svg class="nav-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6"/>
+                </svg>
+              </a>
+              <div class="nav-submenu" id="graph-submenu" hidden>
+                <a class="nav-sublink" data-nav-tab="relations" href="#/graph/relations" title="依條文查詢共引條文與引用判決">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="18" cy="18" r="2"/><path d="m8 11 8-4M8 13l8 4"/></svg>
+                  </span>
+                  <span>條文關聯搜尋</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="explorer" href="#/graph/explorer" title="模糊搜尋法規、條文或判決並展開 2 層互動關聯圖">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2.2"/><circle cx="5" cy="5" r="1.8"/><circle cx="19" cy="6" r="1.8"/><circle cx="6" cy="19" r="1.8"/><circle cx="19" cy="18" r="1.8"/><path d="m10.4 10.6-4-4M13.6 10.8l3.9-3.9M10.5 13.6l-3.4 4M13.6 13.4l4 3.6"/></svg>
+                  </span>
+                  <span>圖形關聯搜尋</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="guide" href="#/graph/guide" title="Neo4j 原生圖形資料庫特色、圖譜模型與常見應用場景說明">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+                  </span>
+                  <span>圖形關聯說明</span>
                 </a>
               </div>
             </div>
@@ -544,7 +575,7 @@
     </aside>
 
     <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
-    <script src="./config.js?v=20261227151309"></script>
-    <script src="./assets/js/app.js?v=20261227151309"></script>
+    <script src="./config.js?v=20261228143316"></script>
+    <script src="./assets/js/app.js?v=20261228143316"></script>
   </body>
 </html>

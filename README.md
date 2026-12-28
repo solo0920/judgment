@@ -2237,3 +2237,41 @@ uv run ruff check .
 - Qdrant、Embedding、RAG 回答管線與 LLM 未設定或離線時，主控台會明確標示 `preview`、`not_configured`、`unavailable`、`not_indexed`、`degraded` 或 `retrieval_only`；RAG 只會顯示可驗證的檢索結果或法規內容，不會生成虛構答案。
 - 判決向量索引需要 PostgreSQL、Qdrant 與 Ollama；全量 4,714,967 筆已完成，後續增量以 `--build-version --activate` 或 `scripts/run_scheduled_update.sh` 執行，也可用 `--stride` 建立抽樣索引。
 - 本階段 Web 查詢涵蓋法規／命令、已篩選判決、Qdrant 向量檢索與效能紀錄；RAG 回答會標示引用編號並可回到判決原文，但不是法律意見。
+
+## Citation Graph & Ontology Search (015)
+
+- 法規條文引用圖譜以 PostgreSQL 為唯一權威來源，經 016 parser 重抽後單向投影到兩個獨立 Neo4j Community 5.26 容器：quality（`127.0.0.1:7688`）與 demo（`127.0.0.1:7687`）；另備 `--profile test` 的第三測試容器（`127.0.0.1:7689`）。
+- 環境變數：`NEO4J_URI`／`NEO4J_USER`／`NEO4J_PASSWORD`（demo，Graph API 只讀）、`NEO4J_QUALITY_URI`／`NEO4J_QUALITY_USER`／`NEO4J_QUALITY_PASSWORD`、`NEO4J_TEST_URI`／`NEO4J_TEST_USER`／`NEO4J_TEST_PASSWORD`；密碼只放本機 `.env`。
+- 圖譜契約：`specs/015-citation-graph/contracts/ontology.json`（`Law`、`Article`、`Judgment`、`PART_OF`、`CITES`；`citation_count` 不寫入圖譜）。`CITES` 只代表引用，不代表違反或判決結果。
+- 匯入流程：先用 `scripts/build_citation_graph_manifest.py` 驗證 016 sealed manifests，再以 `scripts/import_citation_graph.py --profile quality_sample_v1|demo_securities_v1 --manifest ... --dry-run` 預檢，確認後才正式匯入；`scripts/audit_citation_graph.py` 產出 PostgreSQL vs Neo4j 完整性與 unresolved 報告。
+- Graph API v1 為唯讀 `ADMIN_ONLY`：`GET /api/graph/articles/relations`、`GET /api/graph/articles/search`、`GET /api/graph/nodes/search` 與 `GET /api/graph/nodes/neighborhood`；前端入口為側邊欄「知識圖譜 › 條文關聯搜尋」(`#/graph/relations`)、「圖形關聯搜尋」(`#/graph/explorer`) 與「圖形關聯說明」(`#/graph/guide`)；Neo4j 特色與應用場景說明獨立於說明頁，讓圖形搜尋頁開啟後直接顯示搜尋與選項。圖形頁含 fuzzy 搜尋、預設 2 層關聯圖、節點 hover tooltip 與點選節點重新置中；顯示套件可切換內建 SVG、Canvas 3D、Apache ECharts 6.1.0、PyVis 的 vis-network 10.3.18 引擎、AntV G6 5.1.1 與 3d-force-graph 1.82.0；選取套件後會列出該套件支援的圖形種類：內建 SVG（環形／輻射、力導向、階層樹狀、3D 球體、關聯清單）、Canvas 3D（純 Canvas 2D、無外部套件；10 種可切換 3D 特效：深空光暈、極光流幕、日冕軌道、星雲螺旋、水晶晶格、霓虹脈衝、翡翠星環、紫晶雙螺旋、冰晶雙錐、全息藍圖；支援深藍漸層光暈、引用線流光粒子、拖曳旋轉、滾輪／雙指縮放與點選聚焦相鄰關聯）、ECharts（力導向、環形、同心分層、階層樹狀、3D 球體投影）、vis-network（ForceAtlas2、Barnes-Hut、Repulsion、階層上→下／左→右、環形／輻射）、G6（D3 Force、Force、Force Atlas 2、Fruchterman、MDS、Circular、Concentric、Grid、Radial、Dagre、AntV Dagre）、3d-force-graph（3D 力導向 d3、DAG 上→下／放射向外、3D 環形／階層／球體投影；ngraph 引擎因需 unsafe-eval 受 CSP 限制而停用並列示原因）、NVL（Force Directed、D3 Force、Hierarchical、Circular、Grid、Free；授權限制未內嵌）；配色可切換 10 組業界主題（賽博深藍、暗夜霓虹、黑金奢華、深邃森林、星雲紫羅蘭、極簡商務白、學術期刊風、柔和莫蘭迪、Okabe-Ito 色盲友善、暖陽拿鐵）；節點依資料類型著色：法院／判決使用獨立色系，法規名稱使用深色，同一法規的條號使用該法規的淺色，不同法規自動分配不同色相；展開層數可選 1～4 層（預設 2 層）。套件以本機靜態檔延遲載入（`src/judgment/web/static/assets/vendor/`）以維持 CSP 與離線可用；Neo4j NVL 因授權僅限 Aura／商用版本，列為停用選項並標示原因。
+- 第一版只匯入 quality sample（1,000 筆）與 PostgreSQL 現行證券交易法展示子集（20,808 筆）；016 raw-only 7,362 筆列於 `.run/citation-graph/graph-manifests/demo_securities_v1.raw-only.jsonl`，未匯入 PostgreSQL，也不納入 015 Graph 投影。
+- 操作與限制詳見 `documents/citation-graph-runbook.md`。
+
+
+## Power BI 營運監理儀表板（本機 Windows 工作目錄）
+
+- 專案路徑：Windows 本機工作目錄的 `judgment.pbip`（例如 `C:\Users\<使用者>\projects\pbi_judgment\judgment.pbip`）；不使用 OneDrive。
+- 在 Windows 開啟：以 Power BI Desktop 直接開啟本機工作目錄的 `judgment.pbip`（需在「選項 › 預覽功能」啟用 PBIP 儲存選項）。`judgment.Report` 與 `judgment.SemanticModel` 需保持同層。
+- `powerbi/skeleton/` 保存 PBIP 骨架（主題與報表／模型進入點設定），不存放資料；每次重建都從骨架與 `snapshot.json` 產生完整 PBIP。
+- 報表為 13 頁營運監理儀表板（71 張內嵌快照資料表、無關聯、215 個全域唯一 DAX 量值、無外部資料來源與自訂視覺）：
+  1. `01 營運總覽`
+  2. `02 服務健康與警示`（D01）
+  3. `03 資料資產與索引`（D03）
+  4. `04 資料管線與下載更新`（D02）
+  5. `05 資料品質`（D04）
+  6. `06 版本治理`（D05）
+  7. `07 RAG 品質與回饋`（D06）
+  8. `08 題庫與評測`（D07）
+  9. `09 效能與模型服務`（D08）
+  10. `10 系統健康與資源`（D09）
+  11. `11 知識圖譜與本體`（D10）
+  12. `12 平台架構與資料模型`（D11）
+  13. `13 網站部署與安全治理`（D12）
+- 每頁上方有 12 個資料域的擷取時間與新鮮度列（正常 ≤ 2 小時、注意 ≤ 24 小時、待更新 ≤ 168 小時、過期 > 168 小時），右上顯示快照時間與「內嵌快照（非即時連線）」；第 13 頁含 `RefreshGuide` 更新指引。
+- 擷取與重建流程（腳本只讀 repo 根目錄 `.env` 的環境變數，不把權杖、密碼寫入報表）：
+  1. 在 `.env` 設定 `JUDGMENT_ADMIN_TOKEN`、`DATABASE_URL`、`QDRANT_URL`／`QDRANT_API_KEY`、`NEO4J_URI`／`NEO4J_USER`／`NEO4J_PASSWORD` 等。
+  2. 執行 `uv run python scripts/powerbi_snapshot.py`：抓取 status、processing、updates、quality(cached)、versioning、feedback、benchmark、performance、system-usage、LLM、admin、graph 等 API，並補充 PostgreSQL／Qdrant／Neo4j 統計，輸出 `build/powerbi/snapshot.json`。
+  3. 執行 `uv run python scripts/powerbi_build.py --snapshot build/powerbi/snapshot.json --out build/powerbi/pbip`：預設從 `powerbi/skeleton` 骨架重建 `judgment.Report` 的 13 頁 PBIR 與 `judgment.SemanticModel` 的 71 張 TMDL 資料表，並更新 `README.md`。
+  4. Windows 端執行 `pwsh -File scripts\refresh_from_mbp.ps1`：以金鑰 SSH 到 MBP 擷取 `snapshot.json`、`powerbi/skeleton` 與建置腳本，在本機重建並更新工作目錄的 PBIP（更新前先關閉 Power BI Desktop）。
+- 相關腳本：`scripts/powerbi_snapshot.py`（擷取）、`scripts/powerbi_transform.py`（轉成快照資料表）、`scripts/powerbi_build.py`（產生 PBIP）。來源涵蓋 Web API、PostgreSQL、Qdrant 與 Neo4j 引用圖譜。

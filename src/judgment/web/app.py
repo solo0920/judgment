@@ -251,6 +251,7 @@ from .speckit import (
     update_acceptance_document as update_speckit_acceptance_document,
     update_acceptance_item as update_speckit_acceptance_item,
 )
+from ..graph.queries import GraphQueryError, GraphQueryService
 from .demo_mode import (
     DemoConflict,
     DemoRateLimiter,
@@ -1523,6 +1524,10 @@ API_ENDPOINT_LABELS = {
     "/api/speckit/acceptance/bulk": "Spec Kit 文件驗收批次更新",
     "/api/speckit/acceptance/items/{item_id}": "Spec Kit 驗收項目更新",
     "/api/speckit/records": "Spec Kit 驗收記錄",
+    "/api/graph/articles/relations": "引用圖譜條文關聯查詢",
+    "/api/graph/articles/search": "引用圖譜條文搜尋",
+    "/api/graph/nodes/search": "引用圖譜節點模糊搜尋",
+    "/api/graph/nodes/neighborhood": "引用圖譜節點關聯展開",
     "/api/question-bank/stats": "題庫統計",
     "/api/question-bank/items": "題庫題目",
     "/api/question-bank/tags": "題庫標籤",
@@ -1671,6 +1676,14 @@ def _speckit_error_response(exc: SpeckitError) -> JSONResponse:
     return JSONResponse(
         status_code=exc.status_code,
         content={"detail": str(exc)},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def _graph_error_response(exc: GraphQueryError) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": str(exc), "code": exc.code},
         headers={"Cache-Control": "no-store"},
     )
 
@@ -2486,6 +2499,7 @@ def create_app(
     app.state.site_version = SiteVersionService(settings)
     app.state.data_dir = resolved_data_dir
     app.state.session_factory = session_factory
+    app.state.graph_service = None
     app.state.engine = None
     app.state.demo_query_engine = None
     app.state.demo_query_session_factory = None
@@ -5884,6 +5898,102 @@ def create_app(
             )
         except SpeckitError as exc:
             return _speckit_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    def _graph_service() -> Any:
+        service = getattr(app.state, "graph_service", None)
+        if service is None:
+            service = GraphQueryService.from_env()
+            app.state.graph_service = service
+        return service
+
+    @app.get("/api/graph/articles/search")
+    def graph_article_search(
+        q: str = Query("", max_length=100),
+        law_name: str = Query("", max_length=200),
+        limit: int = Query(20, ge=1, le=50),
+    ) -> JSONResponse:
+        if not str(q or "").strip():
+            return _graph_error_response(
+                GraphQueryError(
+                    "查詢字串不可為空。",
+                    status_code=422,
+                    code="invalid_query",
+                )
+            )
+        try:
+            items = _graph_service().search_articles(
+                q,
+                limit=limit,
+                law_name=law_name,
+            )
+        except GraphQueryError as exc:
+            return _graph_error_response(exc)
+        return JSONResponse(
+            {"items": items, "count": len(items)},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/api/graph/articles/relations")
+    def graph_article_relations(
+        law_name: str = Query("", max_length=200),
+        article_no: str = Query("", max_length=100),
+        source_type: str = Query("", max_length=20),
+        limit: int = Query(10, ge=1, le=100),
+        offset: int = Query(0, ge=0),
+        co_cited_limit: int = Query(20, ge=1, le=50),
+    ) -> JSONResponse:
+        try:
+            payload = _graph_service().article_relations(
+                law_name=law_name,
+                article_no=article_no,
+                source_type=source_type,
+                limit=limit,
+                offset=offset,
+                co_cited_limit=co_cited_limit,
+            )
+        except GraphQueryError as exc:
+            return _graph_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/graph/nodes/search")
+    def graph_node_search(
+        q: str = Query("", max_length=200),
+        limit: int = Query(12, ge=1, le=30),
+    ) -> JSONResponse:
+        if not str(q or "").strip():
+            return _graph_error_response(
+                GraphQueryError(
+                    "查詢字串不可為空。",
+                    status_code=422,
+                    code="invalid_query",
+                )
+            )
+        try:
+            items = _graph_service().search_nodes(q, limit=limit)
+        except GraphQueryError as exc:
+            return _graph_error_response(exc)
+        return JSONResponse(
+            {"items": items, "count": len(items)},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/api/graph/nodes/neighborhood")
+    def graph_node_neighborhood(
+        node_type: str = Query("", max_length=20),
+        node_id: str = Query("", max_length=200),
+        q: str = Query("", max_length=200),
+        depth: int = Query(2, ge=1, le=4),
+    ) -> JSONResponse:
+        try:
+            payload = _graph_service().node_neighborhood(
+                node_type=node_type,
+                node_id=node_id,
+                query=q,
+                depth=depth,
+            )
+        except GraphQueryError as exc:
+            return _graph_error_response(exc)
         return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/rag/feedback")

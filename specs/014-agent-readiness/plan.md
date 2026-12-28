@@ -1,54 +1,54 @@
 # Implementation Plan: Agent 前置準備與工具呼叫實測（P0）
 
-**Branch**: `014-agent-readiness` | **Date**: 2026-12-27 | **Spec**: [specs/014-agent-readiness/spec.md](./spec.md)
+**Branch**: `014-agent-readiness`（實作分支 `p0/agent-tool-probe`） | **Date**: 2026-12-27 | **Spec**: [spec.md](./spec.md)
 
 **Input**: Feature specification from `/specs/014-agent-readiness/spec.md`
 
 ## Summary
 
-在**不修改既有應用程式碼與模型設定**的前提下完成五件事：把目前工作目錄（含未 commit 變更）固化為獨立分支的基線 commit（不 push）；以基於該 commit 的 worktree 執行獨立工具呼叫探測腳本，量測所有可達 chat 模型的原生 tool calling 與結構化 JSON fallback；跑一次 Pilot 30 baseline；定義 repo 外的 holdout 治理與狀態；產出比較表與 P1 技術選型建議，交由維護者決定是否進入 P1。
+在**不修改既有應用程式碼與模型設定**的前提下完成：驗證已 push 的公開基線 `14dd857` 與公開內容稽核；在基於該 commit 的 worktree 執行獨立工具呼叫探測腳本；以 12 個固定問題（含 2 題 no-tool、2 題連續兩工具）、最多 5 次工具呼叫、12 題 × 至少 3 次 × 原生 tool calling／結構化 JSON、串流 TTFT 與 GPU 資源量測所有可達 chat 模型；先跑 2 模型、重複 1 次的 smoke 驗證腳本，再跑完整矩陣；執行一次 Pilot 30 baseline（不再自動 seed）；定義 repo 外 holdout 治理與狀態；產出比較表與 P1 選型決策，停在人工核准閘門。
 
-### Git 處理評估結論
+### Git 現況與決策
 
-| 方案 | 優點 | 問題 |
-|---|---|---|
-| 直接以 `af31e1e` 開乾淨 worktree（ChatGPT 建議） | 不動目前工作目錄 | **測到舊版 `rag.py`（5,673 行 vs 目前 5,731 行）與缺少本機新功能**，baseline 不對應實際運作版本；目前工作目錄有 75 個 tracked 修改與 33 個 untracked 檔案（含 `llm_health.py`、`judgmentctl`、`menubar/` 等新元件） |
-| 直接 commit／push 到 `main`（風險高） | 簡單 | 公開 repo，未審核變更會進正式歷史；不應 push |
-| **採用：新分支 commit（不 push）＋由該 commit 開 worktree 實測** | 保留目前實際版本為基線、`main` 不受污染、可審核、可重現；worktree 隔離測試產物 | 提交前需逐一審核 tracked diff 與 untracked 檔案 |
+| 項目 | 狀態 |
+|---|---|
+| 基線分支 | `chore/pre-agent-baseline`，已 push 至 `origin/chore/pre-agent-baseline` |
+| 基線 commit | `14dd857005ab36a6c1820f9273dbc2a65a788dc2` `chore: baseline before agent work`（124 files，+41,877 / −13,269） |
+| `main` | 維持 `af31e1e` 不變 |
+| P0 實作分支／worktree | `p0/agent-tool-probe` / `/Users/leesolomon/projects/judgment-p0`，基於 `14dd857` |
+| 原則 | 不重做、amend、reset 或 force-push 基線；不 push worktree 變更；原工作目錄不再被 P0 修改 |
 
-**決定**：以目前工作目錄建立 `chore/pre-agent-baseline` 分支並選擇性 commit（`chore: baseline before agent work`），**不 push**；再由該 commit 建立 `../judgment-p0` worktree（分支 `p0/agent-tool-probe`）執行 P0 實測與新增檔案。原工作目錄不再被測試產物修改。
+**結論**：先前「commit 不 push」的規劃已被實際操作取代。公開基線必須視為正式公開內容，P0 先做公開內容稽核（`.run/p0-agent-probe/public-audit.md`），不再重複基線提交步驟。
 
 ## Technical Context
 
-**Language/Version**: Python 3.12（`.python-version`、`.venv/`、`uv`）
+**Language/Version**: Python 3.12（`.python-version`；執行使用專案 `.venv` 的 Python）
 
-**Primary Dependencies**: `httpx`（既有依賴，用於 HTTP 請求）；`psutil`（既有依賴，可選用於本機程序資源取樣）；標準庫 `argparse`、`json`、`time`、`datetime`、`pathlib`。**不新增依賴**。
+**Primary Dependencies**: `httpx`（HTTP/SSE streaming）、`psutil`（程序 RSS）、標準庫 `argparse`、`json`、`csv`、`re`、`subprocess`、`threading`。**不新增依賴**。
 
-**Storage**: 無新增資料表。原始回應與摘要寫入 `.run/p0-agent-probe/<UTC timestamp>/`（已由 `.gitignore` 忽略）；最終比較表與決策文件寫入 `specs/014-agent-readiness/`。Pilot 30 baseline 透過既有 `BenchmarkManager`／API 建立正式 benchmark run（既有資料表）。
+**Storage**: 無新增資料表。原始事件與摘要寫入 `.run/p0-agent-probe/`（gitignored）；最終比較表／決策文件寫入 `specs/014-agent-readiness/`。Pilot 30 baseline 透過既有 `/api/benchmark/runs` 建立一筆 benchmark run（既有資料表）。
 
-**Testing**: 探測腳本提供 `--self-test` 以內建假回應驗證解析／schema 判定邏輯；執行時對每個模型模式產生 JSON 原始輸出與 summary。不新增／修改既有 pytest 測試（既有應用程式未改動）。
+**Testing**: 腳本 `--self-test` 覆蓋 schema 驗證（required/type/enum/additionalProperties/空字串/空物件/arguments 字串或非物件/缺必填/未知工具）、JSON 解析、SSE chunk 累積、多輪 tool calls 與 outcome 分類；smoke（2 模型、repeats=1）先於完整矩陣。
 
-**Target Platform**: macOS 本機（開發機）；本機服務 `127.0.0.1:11436` llama-server、`127.0.0.1:11434` Ollama，選配探測 `x570:11436`。
+**Target Platform**: macOS 本機（Apple Silicon GPU 以 `ioreg` 取樣）；本機服務 `127.0.0.1:11436` llama-server、`127.0.0.1:11434` Ollama；`x570:11436` 動態探測（目前不可達）。
 
-**Project Type**: 單一 Python 專案（FastAPI 後端 + SPA 前端）；本 feature 只新增獨立 CLI 腳本與規格文件。
+**Project Type**: 單一 Python 專案；P0 只新增獨立 CLI 腳本與文件。
 
-**Performance Goals**: 探測以完整矩陣為準（10 題 × 至少 3 次 × 2 模式 × 可達 chat 模型），可設定每請求逾時（預設 120 秒）與模型篩選；報表記錄 p50／p95 延遲、Token 用量與逾時次數。
+**Performance Goals**: 完整矩陣 = 所有可達 chat 模型 × 2 模式 × 12 題 × 3 次；每請求逾時預設 120 秒；記錄 TTFT、分輪 p50/p95、cold/warm 首次呼叫、Token 與資源。smoke 為 2 模型（`llama-server:gemma3:4b` + `ollama:granite4:small-h`）× 重複 1 次。
 
-**Constraints**: 不修改既有應用程式碼、`.env`、模型設定、Docker Compose、前端；不 push；不呼叫外部付費 API；原始輸出不得含密碼／token（不輸出 `.env` 內容）；holdout 題目與答案不得進入 repo 或 log。
+**Constraints**: 不修改既有應用程式碼、`.env`、模型設定、Docker Compose、前端；不 push；不呼叫外部付費 API；不輸出密碼／token；holdout 題目與答案不得進入 repo 或 log；Pilot 30 suite 不存在時停止回報，不自動 seed。
 
-**Scale/Scope**: 10 固定探測題、3 個假工具、2 種模式、預估 5 個本機 chat 模型（llama-server `gemma3:4b`；Ollama `gemma3:4b`、`gemma3:27b`、`granite4:small-h`、`command-r:latest`、`phonon:latest`，實際以探測時清單為準）；Pilot 30 一輪 baseline。
+**Scale/Scope**: 12 固定探測題、3 個假工具（含 enum 參數、key_tokens、可接續第二步的假回傳）、2 模式、目前可達 chat 模型 6 個（llama-server：`gemma3:4b`；Ollama：`gemma3:4b`、`gemma3:27b`、`granite4:small-h`、`command-r:latest`、`phonon:latest`）；Pilot 30 一輪 baseline。
 
 ## Constitution Check
 
-*GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
-
-- **I. 可追溯與不虛構**：PASS — 探測工具回傳值明確標示為假資料；比較表只引用實際原始回應；無證據時明確記錄失敗；決策報告不宣稱未量測的能力。
-- **II. 原始資料不可變，衍生資料版本化**：PASS — 不修改原始判決／法規；保留原始回應 JSON；Pilot 30 run 走既有版本化 benchmark；baseline commit 固定版本。
-- **III. 明確降級，不偽裝可用**：PASS — 模型／端點不可達、逾時、tool calling 不支援都明確記錄狀態；不以單次成功判定可用。
-- **IV. 查詢唯讀，管理操作顯式**：PASS — 探測工具為假回傳，不碰正式資料；Pilot 30 baseline 透過既有明確的 benchmark API；不執行寫入 workflow。
-- **V. 可驗證的變更**：PASS — 文件提供可重跑指令、原始輸出位置與判定規則；P0 不改應用程式，無須重建前端；新腳本以 `--self-test` 驗證。
-- 文件位置：使用者報告與決策摘要放 `specs/014-agent-readiness/`（feature artifacts），正式長期報告依憲章可放 `documents/agent/`；不新增 `docs/`。
-- 不提交 `.env`、`.run/`、資料檔、日誌或大型資料：PASS — 提交前掃描，`.run/` 已在 `.gitignore`。
+- **I. 可追溯與不虛構**：PASS — 假工具回傳明確標示；比較表只用實際原始事件；follow-up 捏造僅以啟發式標記並要求人工複核；無證據即記失敗。
+- **II. 原始資料不可變，衍生資料版本化**：PASS — 不動原始判決／法規；保留原始串流事件 JSON；Pilot 30 走既有版本化 run；基線 commit 固定不動。
+- **III. 明確降級，不偽裝可用**：PASS — 不可達／逾時／不支援 tools／串流失敗回退都明確記錄狀態；不以單次成功判定。
+- **IV. 查詢唯讀，管理操作顯式**：PASS — 探測工具為固定假回傳；Pilot 30 baseline 是明確的既有 benchmark API 寫入（新增一筆 run）；不執行資料庫 seed 或其他管理 workflow。
+- **V. 可驗證的變更**：PASS — 提供可重跑指令、原始輸出位置與判定規則；不改應用程式無須重建前端；`--self-test` 與合規檢查驗證。
+- 文件放 `specs/014-agent-readiness/`；正式長期報告可放 `documents/`（不使用 `docs/`）。
+- 不提交 `.env`、`.run/`、大型資料：PASS。
 
 ## Project Structure
 
@@ -56,112 +56,84 @@
 
 ```text
 specs/014-agent-readiness/
-├── spec.md                  # 已建立（需求規格）
-├── checklists/
-│   └── requirements.md      # 已建立（規格品質檢核）
-├── plan.md                  # 本檔（技術計畫）
-├── research.md              # 決策與研究筆記（含路由與模型現況）
-├── data-model.md            # 探測結果與比較表結構
-├── quickstart.md            # 可重現操作指令
+├── spec.md / plan.md / research.md / data-model.md / quickstart.md / tasks.md
+├── checklists/requirements.md
 ├── contracts/
-│   ├── probe-questions.json # 10 題固定探測題
-│   ├── probe-tools.json     # 3 個工具 Schema 與假回傳
-│   └── probe-result.schema.json # 原始結果 JSON 結構
-└── tasks.md                 # 任務清單（由 /speckit.tasks 產生風格）
+│   ├── probe-questions.json      # 12 題（2 no-tool、2 multi-step）
+│   ├── probe-tools.json          # 3 工具 schema（含 enum）、假回傳、key_tokens
+│   └── probe-result.schema.json  # v1.1 多輪結果 schema
+├── report.md                     # P0 結果報告（待產生）
+└── decision.md                   # P1 選型建議，Pending review（待產生）
 ```
 
-### Source Code (repository root)
+### Source Code / Runtime Outputs
 
 ```text
-scripts/
-└── agent_tool_probe.py      # 新增獨立探測腳本（唯一新增程式檔）
+scripts/agent_tool_probe.py       # 唯一新增程式檔
 
-# 執行時產物（gitignored，不提交）
-.run/p0-agent-probe/<UTC timestamp>/
-├── baseline.md              # 基線 commit、範圍與排除清單紀錄
-├── raw/<model>/<mode>/<question-id>-r<N>.json
-├── summary.json
-├── comparison.md
-└── comparison.csv
-
-# repo 外（維護者自行建立，實作代理不得讀取內容）
-~/judgment-holdout/          # 建議位置；實際位置由維護者決定
-└── v1/ ...                  # 題目與標準答案，版本化保存
+.run/p0-agent-probe/              # gitignored
+├── baseline.md / env.json / public-audit.md
+├── smoke/  (2 模型, repeats=1)
+├── run-<timestamp>/ (完整矩陣)
+├── pilot30/ (suite.json, run.json, summary.json/summary.md)
+├── holdout-owner-checklist.md
+└── holdout-status.json
 ```
 
-**Structure Decision**: 單一專案結構；P0 唯一新增程式為 `scripts/agent_tool_probe.py`，不觸碰 `src/judgment/`、`frontend/`、`.env`、`docker-compose.yml`。未來 P1 才會新增 `src/judgment/agent/` 模組（不在本 feature）。
+**Structure Decision**: 單一專案；不觸碰 `src/judgment/`、`frontend/`、`.env`、`docker-compose.yml`。未來 P1 才新增 `src/judgment/agent/`。
 
 ## P0 執行設計
 
-### 1. 基線固化（US1）
+### 1. 基線驗證與公開內容稽核（US1）
 
-1. `git status --short` 與 `git diff` 逐一審核；`git status --porcelain | grep '^??'` 逐一檢視 33 個 untracked 檔案。
-2. 排除：`.env`（已在 `.gitignore`）、`.run/`、`data/laws/`、`data/judgments/`、模型檔、日誌、個人設定；確認沒有 token／密碼字串（掃描 staged diff）。
-3. `git switch -c chore/pre-agent-baseline`；以明確檔案清單 `git add <files>`（不用 `git add -A`）；`git diff --cached --check`；`git commit -m "chore: baseline before agent work"`；`git log -1 --stat` 留存摘要；**不 push**。
-4. 由該 commit 建 worktree：`git worktree add ../judgment-p0 -b p0/agent-tool-probe`（後續 P0 檔案與輸出都在此 worktree，除非使用者另指定）。
-5. `.run/p0-agent-probe/baseline.md` 記錄 commit hash、日期、納入／排除清單與 `git status` 結果；必要時在本機建立 tag（不 push）。
+1. 確認 `chore/pre-agent-baseline` HEAD = `14dd857`、worktree HEAD 相同、`main` = `af31e1e`；不改寫歷史、不 push。
+2. 對 `af31e1e..14dd857` 新增行執行公開內容稽核（密鑰格式、Email、內部 IP、主機名稱／路徑、個資），寫入 `.run/p0-agent-probe/public-audit.md`；已知 main 既有 admin email／hostname 列為後續清理建議，P0 不改系統行為。
+3. 建立／確認 worktree `../judgment-p0`（`p0/agent-tool-probe`）基於 `14dd857`；記錄 `baseline.md`；原工作目錄不產生測試產物。
 
 ### 2. 探測腳本（US2）
 
-- 檔案：`scripts/agent_tool_probe.py`；執行：`uv run python scripts/agent_tool_probe.py`。
-- CLI 參數（建議）：
-  - `--output-dir`（預設 `.run/p0-agent-probe/<UTC timestamp>`）
-  - `--repeats`（預設 3，最低 1）
-  - `--modes native,json`（預設兩者）
-  - `--timeout`（單一 HTTP 請求秒數，預設 120）
-  - `--models`（可選；未指定時自動探索）
-  - `--self-test`（不呼叫網路，驗證解析與 schema 判定）
-- 端點探索：
-  - llama-server：`GET http://127.0.0.1:11436/v1/models`（逾時 2 秒）
-  - Ollama：`GET http://127.0.0.1:11434/v1/models`（逾時 2 秒）；chat 候選排除 embedding／rerank（`bge-*`、reranker）或依已知 chat 模型清單
-  - x570：`GET http://x570:11436/v1/models`（逾時 2 秒；不可達則記錄 skipped）
-- 工具定義與固定回傳放 `contracts/probe-tools.json`；問題放 `contracts/probe-questions.json`（10 題：8 題預期呼叫工具、2 題不應呼叫）。
-- 原生模式：`POST /v1/chat/completions`，帶 `tools`（function schemas）、`tool_choice: "auto"`、`temperature: 0`、`stream: false`；解析 `choices[0].message.tool_calls`。合法 tool call → 驗證名稱與參數 schema → 以 `role: "tool"` 附加假結果與 `tool_call_id` → 第二次請求取得最終回答；記錄耗時與結果。
-- 結構化 JSON 模式：不送 `tools`；system prompt 要求只輸出 JSON `{"tool": "<name>"|null, "arguments": {...}}`；解析（容許 code fence）→ 驗證 schema → 以第二輪訊息附上假結果要求回答。
-- 每次請求：記錄開始／結束時間、elapsed_ms、HTTP status、原始回應 json（完整，但請求內容不含任何密碼）、錯誤訊息（如「model does not support tools」）。
-- 資源取樣：探測開始／結束記錄主機 load average；若以 `psutil` 可識別對應 port 的監聽程序，記錄其 RSS 起始／結束值；回應若有 `usage` 欄位則記錄 prompt／completion tokens。
-- 逾時與例外：每請求逾時即記錄 `timeout`，不中斷其他模型／題目。
-- 指標（每個模型 × 模式）：
-  - `expected_tool_runs = 8 題 × repeats`；`valid_tool_call`（有合法 tool_calls）／`tool_name_correct`／`args_schema_valid`／`followup_answer_ok`
-  - `no_tool_runs = 2 題 × repeats`；`false_tool_call` 次數
-  - `repeat_consistency`：每題 3 次結果是否一致（列出一致題數／總題數）
-  - p50／p95 延遲（第一輪、第二輪分開或合併標示）
-  - 錯誤分類計數與樣本訊息
-- 輸出：`raw/` 每請求一檔 JSON；`summary.json` 完整結構化資料；`comparison.md` 表格；`comparison.csv`。
+- 檔案：`scripts/agent_tool_probe.py`；執行以專案 `.venv` Python（worktree 無 `.venv`，使用原 repo `.venv/bin/python` 或對應 uv 環境）。
+- CLI：`--output-dir`、`--repeats`（預設 3）、`--modes native,json`、`--timeout`（預設 120）、`--models host:model,...`（省略時自動探索）、`--max-tool-calls`（預設 5）、`--question-ids`（除錯用）、`--self-test`。
+- 端點探索：`{base}/v1/models`，超時 2 秒；llama-server `127.0.0.1:11436`、Ollama `127.0.0.1:11434`、x570 `x570:11436`；chat 模型過濾排除 `embed`／`rerank`／`bge-*`。
+- 合約：12 題固定問題（8 單工具、2 no-tool、2 連續兩工具）；3 個假工具含 enum 參數與 `key_tokens`；`search_judgment` 假回傳含 `cited_articles` 讓第二步 `verify_citation` 接續。
+- 請求：
+  - 每個請求 `max_tokens=512`（`--max-tokens` 可調，0 停用）並設絕對 wall-clock timeout（預設 120s，超過即中止並標 `timeout`），避免模型無界生成拖垮探測；smoke 與完整矩陣使用相同上限。
+  - 一律先以 `stream=true`（SSE，`stream_options.include_usage`）量測 TTFT（首個 content 或 tool_calls delta）與完整耗時；若端點 4xx/格式失敗，回退 `stream=false` 並在 turn 標記 `transport=nonstream_fallback`、TTFT=null。
+  - native 模式帶 `tools` + `tool_choice:auto`；每輪解析 tool_calls → schema 驗證 → 以 `role:tool` 附假結果 → 下一輪。支援單輪多 tool calls 與跨輪接續，每題總工具呼叫上限 5。
+  - json 模式不帶 `tools`；system prompt 要求只輸出 `{"tool":..., "arguments":{...}}` 或直接回答；`"null"`／`"none"` 字串視為無工具；以 user 訊息附假結果接續，最多 5 次工具呼叫。
+  - `temperature=0`；所有請求、事件、耗時、狀態寫入 raw JSON（`raw/<host__model>/<mode>/<qid>-r<N>.json`）。
+- Schema 驗證：遞迴檢查 required、type、enum、additionalProperties、空字串、空物件、arguments 非 JSON／非物件、未知工具名、缺必填、多工具 calls。
+- Follow-up 判定：`tool_result_consumed`（送出工具結果後有成功回應）、`followup_nonempty_answer`、`referenced_tool_result`（含假回傳 key_tokens）、`possible_fabrication`（回覆中出現不在問題與假回傳內的條號／案號／項次，啟發式人工複核）、`followup_answer_ok` = 前三者皆真；另記錄 `fabricated_identifiers`。
+- Outcome：`actual_tool_sequence` 與預期順序比對（`sequence_exact_match`、`missing_tools`、`unexpected_tools`、`tool_name_correct`）；分類 `ok_tool`／`ok_no_tool`／`miss_tool`／`false_tool`／`invalid_args`／`wrong_tool`／`followup_failed`／`max_tool_calls`／`http_error`／`timeout`／`unreachable`／`parse_error`。
+- 資源：背景 sampler 每 0.25 秒取樣；Apple GPU `ioreg`（Device Utilization %、In use/Alloc system memory）、NVIDIA `nvidia-smi`（utilization、VRAM、power，若存在）、監聽程序 RSS（含 child processes 加總）、load average；遠端 host 不冒充本機 GPU 數據，標記 unavailable。
+- 彙總：每模型 × 模式絕對次數（分子/分母）、一致性（每題重複 classify 相同題數）、TTFT（第一輪／後續）p50/p95、完整延遲、cold（該模型首次呼叫）／warm、Token、GPU/RSS、錯誤分類與樣本；輸出 `summary.json`、`comparison.md`、`comparison.csv`。
+- 先跑 smoke：`--models llama-server:gemma3:4b,ollama:granite4:small-h --repeats 1`，確認腳本無誤後再跑完整矩陣（遵守使用者指示：smoke 後繼續完成全部步驟）。
 
 ### 3. Pilot 30 baseline（US3）
 
-- 讀取 `.env` 的 `JUDGMENT_ADMIN_TOKEN` 僅在記憶體中使用，不列印、不寫入檔案；或由既有 UI 啟動。
-- 確認 suite：`GET /api/benchmark/suites` 尋找 name `Pilot 30`（若無先 `uv run python scripts/seed_question_bank.py`，既有流程）。
-- `POST /api/benchmark/runs`：`{"suite_id": <Pilot 30 id>, "config": {"label": "P0 baseline <UTC date>", "embedding_model": "bge-m3", "llm_model": "gemma3:4b", "top_k": 4, "score_threshold": 0.35, "enable_law_retrieval": true, "judge_enabled": true, "repeats": 1}, "actor": "p0-baseline"}`；以回應實際 normalized config 為準（judge 可能自動停用）。
-- 輪詢 `GET /api/benchmark/runs/{run_id}?include_cases=true` 至完成；保存摘要（run_id、suite_version、config_hash、index version、model、metrics）。
-- 寫入 `.run/p0-agent-probe/baseline/pilot30-run.json`；並在 `specs/014-agent-readiness/baseline-report.md` 摘要（不含敏感資料）。
+- 管理權杖只在程序記憶體中讀取 `.env` 的 `JUDGMENT_ADMIN_TOKEN`，不輸出、不寫檔。
+- `GET /api/benchmark/suites` 尋找 `Pilot 30`；**若不存在即停止回報，不執行 seed**。
+- 找到則 `POST /api/benchmark/runs`：`config` = `embedding_model=bge-m3`、`llm_model=gemma3:4b`、`top_k=4`、`score_threshold=0.35`、`enable_law_retrieval=true`、`judge_enabled=true`、`repeats=1`、`label="P0 baseline 2026-12-27"`、`actor="p0-baseline"`；以 normalized config 為準（judge 可能停用）。
+- 輪詢至完成，保存完整 run JSON 至 `.run/p0-agent-probe/pilot30/run.json`，摘要 `summary.json`／`summary.md`；記錄這是一次新增 benchmark run 寫入；標註 Pilot 30 範圍外法律需與證券交易法圖譜子集分開計分。
 
 ### 4. Holdout 治理（US4）
 
-- 本實作代理只建立狀態檔 `.run/p0-agent-probe/holdout-status.json`（欄位：status、count、has_graph_questions、graph_question_count、version_hash、external_location、confirmed_by、confirmed_at），內容由維護者提供確認。
-- 提供維護者 check list（不顯示任何既有 holdout 答案）：24 題目標（至少 20）、至少 3–4 題圖譜題、題目與答案存 repo 外、標準答案由原始判決／PostgreSQL 人工核對、版本 hash 凍結、不得由 LLM 生成未核對內容。
-- 若維護者尚未完成，狀態為 `pending_owner_authoring`；不阻塞 P0 工具實測，但在報告明確列出，且提醒 P3 最終評估前必須完成。
-- 圖譜題型示例（僅題型，不是正式題目）： 「哪些判決同時引用證券交易法第 A 條與第 B 條？」；子集限證券交易法；答案不得用 Neo4j 圖譜結果產生。
+- `.run/p0-agent-probe/holdout-owner-checklist.md`：24 題目標（至少 20）、3–4 題圖譜題、repo 外存放（建議 `~/judgment-holdout/v1/`）、答案由原始判決／PostgreSQL 人工核對（不得由圖譜產生）、證券交易法同一子集、凍結版本與 hash、不得由代理讀取或生成。
+- `.run/p0-agent-probe/holdout-status.json`：目前只能標 `pending_owner_authoring`（維護者未提供 metadata），記錄欄位但不出現題目／答案內容。
+- 報告提醒：模型／Prompt 調校只用 Pilot 30 等開發題；holdout 留 P3 最終評估。
 
 ### 5. 報告與決策閘門（US5）
 
-- 產生 `specs/014-agent-readiness/report.md`，包含：
-  - 模型比較表（每個模型 × 模式，全部用絕對次數）
-  - 至少 3 筆失敗原始回應摘錄（或若無失敗，附成功樣本與說明）
-  - 原始輸出目錄與可重跑指令
-  - 基線 commit、Pilot 30 run 摘要、holdout 狀態
-  - 技術選型建議（原生 tool calling／結構化 JSON／換模型／雙路徑），以及限制與待決事項
-- `specs/014-agent-readiness/decision.md`：最終經維護者確認的決策紀錄（先留 `Pending review`）。
-- **閘門**：未經維護者確認，不建立 P1 Spec Kit feature、不新增／修改 `src/judgment/`、不改模型設定。
+- `specs/014-agent-readiness/report.md`：比較表（全部絕對次數）、smoke 與完整矩陣摘要、方法／端點／模型、TTFT 與對照 cold/warm、GPU/RSS、失敗原始回應摘錄（≥3 筆或成功樣本）、Pilot 30 baseline、holdout 狀態、公開稽核摘要、限制與可重跑指令。
+- `specs/014-agent-readiness/decision.md`：狀態 `Pending review`；依實際數據建議 P1 路徑（原生 tool calling／結構化 JSON／換模型／雙路徑）與 fallback；若無模型穩定，提出替代方案。
+- 合規檢查：worktree 相對基線只新增探測腳本、feature 文件（與必要文件更新）；`src/judgment`、`.env`、`docker-compose.yml`、`frontend`、`.specify` 無變更；不 push。
+- 閘門：維護者核准 `decision.md` 後才建立 P1 Spec Kit feature 並開始 `src/judgment/agent/`。
 
 ## 後續 Demo 路線圖（不在本 feature 範圍）
 
-本 feature 只涵蓋 P0；完成後依序各自建立 Spec Kit feature（編號依當時下一個可用號）：
-
 | 階段 | 後續 feature 方向 | 主要交付 | 前置條件 |
 |---|---|---|---|
-| P1 | Legal Research Agent MVP | `src/judgment/agent/`（tools／loop／schemas）、重用現有法規／判決／引用驗證函式、最多 5 次工具呼叫＋整體逾時、SSE 步驟到既有 Flow、拒答、開關切換、最小 run/step/tool_call 資料表 | P0 決策：模型／tool calling 路徑 |
+| P1 | Legal Research Agent MVP | `src/judgment/agent/`、重用既有法規／判決／引用驗證、最多 5 次工具呼叫＋整體逾時、SSE 步驟到既有 Flow、拒答、開關切換、最小 run/step/tool_call 資料表 | P0 決策 |
 | P2 | 法規知識圖譜（Neo4j） | 證券交易法子集、`Law`/`Article`/`Judgment`/`Court`、`HAS_ARTICLE`／`CITES`／`DECIDED_BY`、冪等 MERGE、唯讀圖譜工具；`CITES` 不稱違反 | P1 可用 |
 | P3 | Agent 評測 | 凍結 holdout（含圖譜題）上比較 RAG／Agent／Agent＋圖譜；引用正確率、拒答、成本、延遲、Agent 價值判斷；如實呈現無改善 | P1/P2、holdout 完成 |
 | P4 | 公開 Demo | 證券交易法子集部署、demo mode 限流與費用上限、`ragdemo.win`、另一裝置驗證、操作影片 | P3 |

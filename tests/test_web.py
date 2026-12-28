@@ -7024,6 +7024,8 @@ def test_ai_requirements_sidebar_workspace_sources() -> None:
         "#/processing/overview",
         "#/quality/overview",
         "帳號選單 › UI",
+        "MSI 筆電 › %OneDrive%\\\\powerbi\\\\judgment.pbip",
+        "Power BI Desktop 專案",
         "網站功能列表",
         "judgment:subnav",
     ):
@@ -7415,6 +7417,52 @@ def test_speckit_bulk_acceptance_marks_document_items_pass(
         json={"document": "specs/demo/a.md", "status": "bogus"},
     )
     assert invalid_status.status_code == 422
+
+
+def test_speckit_human_acceptance_checklist_visible_before_tasks_complete(
+    monkeypatch, tmp_path: Path
+) -> None:
+    from judgment.web import speckit
+
+    root = tmp_path / "speckit-human-gate"
+    spec_dir = root / "specs" / "demo"
+    checklist_dir = spec_dir / "checklists"
+    checklist_dir.mkdir(parents=True)
+    (spec_dir / "spec.md").write_text(
+        "# Demo Spec\n\n"
+        "**Acceptance Scenarios**:\n\n"
+        "1. **Given** 尚未完成，**Then** 隱藏。\n",
+        encoding="utf-8",
+    )
+    (spec_dir / "tasks.md").write_text("- [ ] T001 實作項目\n", encoding="utf-8")
+    (checklist_dir / "human-acceptance.md").write_text(
+        "<!-- speckit:human-acceptance-visible -->\n"
+        "# Human Review\n\n"
+        "## 人工驗收\n\n"
+        "- [ ] **T018-RECALL** 人工審閱 30 篇\n"
+        "- [ ] **T020-SIGN** 人工簽核報告\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("JUDGMENT_SPECKIT_ROOT", str(root))
+
+    payload = speckit.list_acceptance()
+    documents = [doc["document"] for doc in payload["documents"]]
+    assert documents == [
+        "specs/demo/checklists/human-acceptance.md"
+    ]
+    assert payload["summary"]["total"] == 2
+    assert payload["summary"]["pending"] == 2
+    assert payload["documents"][0]["implementation_ready"] is True
+    assert payload["documents"][0]["tasks_total"] == 0
+    assert payload["documents"][0]["tasks_completed"] == 0
+    items = payload["items"]
+    assert {item["label"] for item in items} == {"T018-RECALL", "T020-SIGN"}
+    assert all(item["implementation_ready"] is True for item in items)
+
+    implementation = speckit.list_implementation()
+    assert [doc["document"] for doc in implementation["documents"]] == [
+        "specs/demo/tasks.md"
+    ]
 
 
 def test_speckit_acceptance_skips_implemented_specs(monkeypatch, tmp_path: Path) -> None:
