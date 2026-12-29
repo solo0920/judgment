@@ -216,6 +216,91 @@ def _ensure_judgment_versioning(engine: Engine) -> None:
             connection.execute(text(statement))
 
 
+def _ensure_judgment_scope_columns(engine: Engine) -> None:
+    """Add source category / financial marker / import mode to old schemas.
+
+    Existing judgment rows were written by the financial-only importer, so
+    they remain marked ``is_financial = true`` and category ``051`` when the
+    columns are first added.  New rows always provide explicit values.
+    """
+
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    if "judgment_documents" in tables:
+        columns = {
+            column["name"]
+            for column in inspector.get_columns("judgment_documents")
+        }
+        additions = []
+        if "source_category" not in columns:
+            additions.append(
+                "ADD COLUMN source_category VARCHAR(16) NOT NULL DEFAULT '051'"
+            )
+        if "is_financial" not in columns:
+            additions.append(
+                "ADD COLUMN is_financial BOOLEAN NOT NULL DEFAULT TRUE"
+            )
+        with engine.begin() as connection:
+            for addition in additions:
+                connection.execute(
+                    text("ALTER TABLE judgment_documents " + addition)
+                )
+            if "is_financial" not in columns and engine.dialect.name == "postgresql":
+                connection.execute(
+                    text(
+                        "ALTER TABLE judgment_documents "
+                        "ALTER COLUMN is_financial SET DEFAULT FALSE"
+                    )
+                )
+            connection.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS "
+                    "ix_judgment_documents_source_category "
+                    "ON judgment_documents (source_category)"
+                )
+            )
+            connection.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS "
+                    "ix_judgment_documents_is_financial "
+                    "ON judgment_documents (is_financial)"
+                )
+            )
+    if "judgment_document_versions" in tables:
+        columns = {
+            column["name"]
+            for column in inspector.get_columns("judgment_document_versions")
+        }
+        additions = []
+        if "source_category" not in columns:
+            additions.append(
+                "ADD COLUMN source_category VARCHAR(16) NOT NULL DEFAULT '051'"
+            )
+        if "is_financial" not in columns:
+            additions.append(
+                "ADD COLUMN is_financial BOOLEAN NOT NULL DEFAULT TRUE"
+            )
+        with engine.begin() as connection:
+            for addition in additions:
+                connection.execute(
+                    text("ALTER TABLE judgment_document_versions " + addition)
+                )
+    if "judgment_import_runs" in tables:
+        columns = {
+            column["name"]
+            for column in inspector.get_columns("judgment_import_runs")
+        }
+        if "import_mode" not in columns:
+            with engine.begin() as connection:
+                connection.execute(
+                    text(
+                        "ALTER TABLE judgment_import_runs "
+                        "ADD COLUMN import_mode VARCHAR(16) "
+                        "NOT NULL DEFAULT 'financial'"
+                    )
+                )
+
+
 def _ensure_law_version_code(engine: Engine) -> None:
     """Add and backfill the datetime-based law/order download version code."""
 
@@ -595,6 +680,7 @@ def init_db(engine: Engine) -> None:
     _ensure_rag_interaction_review_columns(engine)
     _ensure_judgment_court_normalized(engine)
     _ensure_judgment_versioning(engine)
+    _ensure_judgment_scope_columns(engine)
     _ensure_law_version_code(engine)
     _ensure_performance_flow(engine)
     _ensure_performance_test_columns(engine)

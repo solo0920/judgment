@@ -1,6 +1,6 @@
 # Judgment RAG
 
-判決檢索與法規引用問答系統。目前已包含「法規／命令資料下載」、「判決下載」、「判決金融法規篩選匯入」、「資料品質」、「題庫與 RAG Benchmark」、「版本化判決 Qdrant 索引」與「法規／命令條文向量索引」模組，以及以 FastAPI + Vanilla JS 建置的 Web 主控台：從全國法規資料庫與司法院開放資料下載最新資料、判斷是否有新版、將原始資料寫入 Parquet、把版本與中繼資料寫入 PostgreSQL；判決資料會先將壓縮檔內原始 JSON 寫入不可變的原始 Parquet 備份，再依金融法規清單篩選後寫入 PostgreSQL，最後建立 Qdrant 向量索引，透過 x570／MBP llama-server 提供有引用依據的 RAG 回答。
+判決檢索與法規引用問答系統。目前已包含「法規／命令資料下載」、「判決下載」、「判決匯入」、「資料品質」、「題庫與 RAG Benchmark」、「版本化判決 Qdrant 索引」與「法規／命令條文向量索引」模組，以及以 FastAPI + Vanilla JS 建置的 Web 主控台：從全國法規資料庫與司法院開放資料下載最新資料、判斷是否有新版、將原始資料寫入 Parquet、把版本與中繼資料寫入 PostgreSQL；判決資料會先將壓縮檔內原始 JSON 寫入不可變的原始 Parquet 備份，再將全部 051 裁判書寫入 PostgreSQL（並以 `is_financial` 保留金融法規命中標記）；另下載並匯入 052 大法官解釋、053 憲法法庭判決與 054 憲法法庭實體裁定。最後可建立 Qdrant 向量索引，透過 x570／MBP llama-server 提供有引用依據的 RAG 回答。
 
 ## 法規下載模組
 
@@ -215,7 +215,7 @@ cd /Volumes/USB/judgment-backup-20261108
 | `BACKUP_REQUIRE_ENCRYPTION` | `1` | 沒有 `BACKUP_AGE_RECIPIENT` 就拒絕備份；只有 `--allow-unencrypted` 可明確放行明文 |
 | `LAW_DATA_DIR` | `/data/laws` | 法規產物根目錄（與判決資料 `/data/judgments` 分開）；`.env.example` 本機預設為 `./data/laws` |
 | `JUDGMENT_DATA_DIR` | `/data/judgments` | 判決資料根目錄；原始 `.rar` 可放在根目錄或 `raw_rar/` 子目錄。`.env.example` 本機預設為 `./data/judgments` |
-| `JUDGMENT_LAW_LIST` | `documents/金融法規.md` | 判決納入資料庫所依據的金融法規白名單 |
+| `JUDGMENT_LAW_LIST` | `documents/金融法規.md` | 金融法規命中標記與引用擷取所使用的白名單；全量匯入時不再用來排除未命中判決 |
 | `LAW_API_URL` | 全國法規「中文法規」端點 | 法規來源 |
 | `ORDER_API_URL` | 全國法規「中文命令」端點 | 命令來源 |
 | `HTTP_TIMEOUT_SECONDS` | `300` | HTTP 逾時秒數 |
@@ -431,34 +431,43 @@ GROUP BY change_type;
 curl "http://127.0.0.1:9200/api/law?source_type=law&law_key=...&version_id=1"
 ```
 
-## 判決匯入與金融法規篩選
+## 判決與解釋資料匯入
 
-判決壓縮檔放在 `JUDGMENT_DATA_DIR/raw_rar/`（預設 `/data/judgments/raw_rar`；本機可用 `./data/judgments/raw_rar`），匯入器也相容根目錄下的壓縮檔，支援 `.rar`、`.7z`、`.zip`。以 `documents/金融法規.md` 作為納入資料庫的白名單。系統會從判決全文擷取「法規名稱＋條號」的引用；只有至少命中清單中一項法規或命令的判決，才會寫入 PostgreSQL 的 `judgment_documents`。
+判決壓縮檔放在 `JUDGMENT_DATA_DIR/raw_rar/`（預設 `/data/judgments/raw_rar`；本機可用 `./data/judgments/raw_rar`），匯入器也相容根目錄下的壓縮檔，支援 `.rar`、`.7z`、`.zip`。`documents/金融法規.md` 用於擷取金融法規引用，但**不再用來排除判決**：預設會把 051 裁判書的全部判決寫入 PostgreSQL 的 `judgment_documents`，並以 `is_financial` 與 `matched_laws` 保留金融命中標記（`source_category = '051'`）。
+
+052 大法官解釋、053 憲法法庭判決與 054 憲法法庭實體裁定以逐號 ZIP 下載到 `JUDGMENT_DATA_DIR/raw_special/<category>/`，同樣寫入 `judgment_documents`（`source_category` 分別為 052／053／054，`issue_month` 留空以避免被月檔快照移除邏輯影響）。`judgment-download` 預設同時下載 051 月檔與 052/053/054；可用 `--special-only`、`--skip-special`、`--special-categories` 控制。
 
 ```bash
-# 完整匯入；--replace 會在成功後移除本次未命中的舊資料
-uv run judgment-import-judgments \
-  --data-dir ./data/judgments \
-  --law-list ./documents/金融法規.md \
-  --replace
+# 下載 051 月檔與 052/053/054（預設）
+uv run judgment-download
 
-# 只補建既有 RAR 的原始 Parquet 備份，不重新篩選或匯入
-uv run judgment-import-judgments \
-  --data-dir ./data/judgments \
-  --law-list ./documents/金融法規.md \
-  --raw-only
+# 只補下載大法官解釋／憲法法庭裁判
+uv run judgment-download --special-only --special-categories 052,053,054
+
+# 匯入全部 051 裁判書 + raw_special 的 052/053/054
+uv run judgment-import-judgments --data-dir ./data/judgments --batch-size 2000
+
+# 舊版行為：只匯入命中金融法規白名單的判決
+uv run judgment-import-judgments --financial-only
+
+# 只補建既有 RAR 的原始 Parquet 備份，不匯入 PostgreSQL
+uv run judgment-import-judgments --data-dir ./data/judgments --raw-only
+
+# 百萬筆既有 raw Parquet 首次補匯（DuckDB PostgreSQL staging 加速）
+uv run python scripts/bulk_backfill_all_judgments.py
 ```
 
-- `--replace`：刪除本次未重新匯入的舊資料，**包含因 `--archive`／`--limit` 而未處理的 archive**；使用這兩個限制時請勿搭配 `--replace`，以免刪除其他資料。
+- `--financial-only`：只處理命中金融法規白名單的判決；`--skip-special`：略過 `raw_special` 的 052/053/054 匯入。
+- `--replace`：刪除本次未重新匯入的舊 051 資料（不含 `source_category != '051'` 的解釋／裁判）；**使用 `--archive`／`--limit` 時請勿搭配 `--replace`**，以免刪除其他資料。
 - `--dry-run`：只掃描與統計，不寫入資料庫，也不建立 `judgment_import_runs`。
-- `--raw-only`：只建立原始 Parquet 備份，不篩選、不寫入 PostgreSQL；可用來補建既有壓縮檔的原始備份，不建立 `judgment_import_runs`。
-- `--limit 2000`：限制 DuckDB 候選處理筆數，適合測試。
+- `--raw-only`：只建立原始 Parquet 備份，不篩選、不寫入 PostgreSQL。
+- `--limit 2000`：限制 DuckDB 處理筆數，適合測試。
 - `--archive PATH`：只處理指定的壓縮檔，可重複指定。
-- `--batch-size 500`：調整每批寫入筆數。
+- `--batch-size 500`：調整每批寫入筆數；全量匯入建議使用較大值（例如 2000）。
 - 匯入過程在 macOS 使用內建 `bsdtar` 讀取 RAR；Linux 需安裝 `libarchive-tools`。
-- 實際寫入 PostgreSQL 的匯入會建立 `judgment_import_runs`，記錄掃描、命中、寫入、引用數與耗時。
-- 匯入前會先將解壓縮後的每個 JSON 物件寫入 `parquet/raw_judgments/.../raw.parquet`；`raw_json` 保留原始文字內容，且包含未命中金融法規的判決，作為不可變的原始備份。
-- 未命中的判決不會寫入資料庫，但會保留在原始 Parquet 備份與原始 `.rar` 中。
+- 實際寫入 PostgreSQL 的匯入會建立 `judgment_import_runs`，並以 `import_mode` 區分 `financial`／`all`／`special`。
+- 匯入前會先將解壓縮後的每個 JSON 物件寫入 `parquet/raw_judgments/.../raw.parquet`；`raw_json` 保留原始文字內容。
+- 官方開放資料沒有獨立的「判例」分類或欄位；正式判例（最高法院／最高行政法院判例）需另循其他官方來源，目前 051 僅包含裁判書，052/053 為大法官解釋與憲法法庭判決。
 
 ### DuckDB 候選篩選（Phase 1 + Phase 2）
 
@@ -754,7 +763,7 @@ RAG 工作區右上工具列的 DOM、視覺、分享給朋友、三點選單、
 1. 下載並比對線上法規與命令 ZIP（以 SHA-256 判斷是否變更）。
 2. 掃描 `JUDGMENT_DATA_DIR` 與 `raw_rar/`，找出 PostgreSQL 尚未處理的 `.rar`。
 3. 將未處理壓縮檔解壓縮為原始 Parquet 備份（同時補齊查詢欄位）。
-4. 依金融法規清單篩選，將命中判決的 metadata 寫入 PostgreSQL。
+4. 將全部 051 裁判書寫入 PostgreSQL（保留金融法規命中標記），並匯入 `raw_special` 的 052/053/054 大法官解釋與憲法法庭裁判。
 5. 若以 `--index` 或 API `index:true` 執行，接續可中斷續跑的向量索引；預設不執行。
 
 也可直接從 terminal 執行同一個流程：

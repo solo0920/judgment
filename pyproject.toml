@@ -25,6 +25,7 @@ dev = [
 
 [project.scripts]
 judgment-import-judgments = "judgment.judgment_import:main"
+judgment-import-special = "judgment.judgment_special_import:main"
 judgment-download = "judgment.judgment_download:main"
 judgment-index-vectors = "judgment.judgment_index:main"
 judgment-index-legal-articles = "judgment.legal_index:main"

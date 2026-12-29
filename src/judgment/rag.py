@@ -1605,7 +1605,13 @@ def _keyword_list_payload(
 ) -> Dict[str, Any]:
     """Answer a filtered list query with exact full-text term matching."""
     phrases = phrases_for_terms(list(terms))
-    filters = [JudgmentDocument.is_current.is_(True)]
+    filters = [
+        JudgmentDocument.is_current.is_(True),
+        # Until the vector index is rebuilt over every archived judgment,
+        # keyword fallback stays scoped to financial-hitting documents to
+        # preserve latency and previous answer scope.
+        JudgmentDocument.is_financial.is_(True),
+    ]
     if parsed_query.courts:
         filters.append(
             JudgmentDocument.court_normalized.in_(

@@ -201,6 +201,9 @@ class JudgmentImportRun(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     status = Column(String(16), nullable=False, default="running", index=True)
+    # "financial" imports only judgments matching the financial-law whitelist;
+    # "all" imports every row in the monthly archives.
+    import_mode = Column(String(16), nullable=False, default="financial")
     data_dir = Column(Text, nullable=False, default="")
     law_list_path = Column(Text, nullable=False, default="")
     law_list_sha256 = Column(String(64), nullable=False, default="")
@@ -258,6 +261,16 @@ class JudgmentDocument(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     jid = Column(String(255), nullable=False, unique=True, index=True)
     issue_month = Column(String(6), nullable=False, default="", index=True)
+    # Judicial Yuan open-data category: 051 裁判書, 052 大法官解釋,
+    # 053 憲法法庭判決, 054 憲法法庭實體裁定.
+    source_category = Column(
+        String(16), nullable=False, default="051", index=True
+    )
+    # Marks documents containing at least one citation to the financial-law
+    # whitelist.  Kept after the importer switches to importing all documents.
+    is_financial = Column(
+        Boolean, nullable=False, default=True, index=True
+    )
     jyear = Column(String(16), nullable=False, default="")
     jcase = Column(String(64), nullable=False, default="")
     jno = Column(String(32), nullable=False, default="")
@@ -317,6 +330,12 @@ class JudgmentDocumentVersion(Base):
     issue_month = Column(String(6), nullable=False, default="", index=True)
     snapshot_id = Column(
         Integer, ForeignKey("judgment_snapshots.id"), nullable=False, index=True
+    )
+    source_category = Column(
+        String(16), nullable=False, default="051", index=True
+    )
+    is_financial = Column(
+        Boolean, nullable=False, default=True, index=True
     )
     content_hash = Column(String(64), nullable=False, default="")
     normalized_hash = Column(String(64), nullable=False, default="")
