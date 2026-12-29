@@ -103,6 +103,11 @@ def build(
         STATIC_DIR / "assets" / "themes.css",
         STATIC_DIR / "assets" / "js" / "app.js",
         STATIC_DIR / "assets" / "js" / "boot.js",
+        STATIC_DIR / "assets" / "observatory" / "app.js",
+        STATIC_DIR / "assets" / "observatory" / "styles.css",
+        STATIC_DIR / "assets" / "observatory" / "echarts.min.js",
+        STATIC_DIR / "assets" / "observatory" / "taiwan_map.js",
+        STATIC_DIR / "assets" / "observatory" / "data" / "obs_data.js",
         STATIC_DIR / "favicon.svg",
     ]
     missing = [str(path.relative_to(ROOT)) for path in required if not path.is_file()]
@@ -125,6 +130,11 @@ def build(
         assets_dir / "js" / "boot.js",
     )
     shutil.copy2(STATIC_DIR / "favicon.svg", out_dir / "favicon.svg")
+    shutil.copytree(
+        STATIC_DIR / "assets" / "observatory",
+        assets_dir / "observatory",
+        dirs_exist_ok=True,
+    )
 
     command = [
         *_esbuild_command(esbuild),
