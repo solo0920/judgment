@@ -550,6 +550,7 @@ def _sanitize_rag_share_turns(
 
 class DemoFeaturesRequest(BaseModel):
     rag: bool = False
+    observatory: bool = False
     data: bool = False
     quality: bool = False
     performance: bool = False

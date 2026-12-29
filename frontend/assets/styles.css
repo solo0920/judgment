@@ -21607,3 +21607,83 @@ a.auth-menu-item {
   cursor: not-allowed;
   opacity: 0.65;
 }
+
+/* ------------------------------------------------------------ observatory */
+.observatory-page {
+  width: 100%;
+}
+
+.observatory-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: calc(100vh - var(--header-height) - 24px);
+  padding: 48px 20px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.observatory-loading strong {
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.observatory-loading[hidden],
+.observatory-host[hidden] {
+  display: none;
+}
+
+.observatory-host {
+  width: 100%;
+  height: calc(100vh - var(--header-height) - 20px);
+  height: calc(100dvh - var(--header-height) - 20px);
+  min-height: 620px;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 18px;
+  background: #050a14;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.24);
+}
+
+.observatory-spinner {
+  width: 26px;
+  height: 26px;
+  border: 2px solid var(--line-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: observatory-spin 0.8s linear infinite;
+}
+
+@keyframes observatory-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.observatory-error-mark {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-weight: 700;
+}
+
+@media (max-width: 860px) {
+  .observatory-host {
+    height: auto;
+    min-height: 0;
+  }
+
+  .observatory-loading {
+    min-height: 320px;
+  }
+}
