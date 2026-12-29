@@ -534,6 +534,7 @@ def test_static_console_is_served(web_client) -> None:
     assert "MIT License" in page.text
     assert "© 2026 Judgment RAG Console" in page.text
     assert 'data-route="performance"' in page.text
+    assert 'data-route="observatory"' in page.text
     assert 'data-route="quality"' in page.text
     assert 'aria-label="Judgment 金融法律判決智慧分析平台 首頁"' in page.text
     assert "LEGAL RAG INTELLIGENCE" in page.text
@@ -570,6 +571,12 @@ def test_static_console_is_served(web_client) -> None:
     processing_js = web_client.get("/assets/js/pages/processing.js")
     assert processing_js.status_code == 200
     assert "judgmentStatsCardsMarkup" in processing_js.text
+    observatory_js = web_client.get("/assets/js/pages/observatory.js")
+    assert observatory_js.status_code == 200
+    assert "JudgmentObservatory" in observatory_js.text
+    observatory_app = web_client.get("/assets/observatory/app.js")
+    assert observatory_app.status_code == 200
+    assert "window.JudgmentObservatory" in observatory_app.text
     assert "全部案件" in processing_js.text
     assert "金融佔比" in processing_js.text
     assert "index-month-are" in processing_js.text
@@ -6368,6 +6375,7 @@ def test_standalone_frontend_artifact_is_relative_and_bundled() -> None:
     assert 'href="/assets/' not in index
     assert 'src="/assets/' not in index
     assert 'data-route="quality"' in index
+    assert 'data-route="observatory"' in index
 
     config = (frontend / "config.js").read_text(encoding="utf-8")
     assert "window.JUDGMENT_CONFIG" in config
@@ -6390,6 +6398,11 @@ def test_standalone_frontend_artifact_is_relative_and_bundled() -> None:
     assert bundle.stat().st_size > 10_000
     assert (frontend / "assets" / "styles.css").is_file()
     assert (frontend / "assets" / "themes.css").is_file()
+    assert (frontend / "assets" / "observatory" / "app.js").is_file()
+    assert (frontend / "assets" / "observatory" / "styles.css").is_file()
+    assert (frontend / "assets" / "observatory" / "echarts.min.js").is_file()
+    assert (frontend / "assets" / "observatory" / "taiwan_map.js").is_file()
+    assert (frontend / "assets" / "observatory" / "data" / "obs_data.js").is_file()
     assert (frontend / "favicon.svg").is_file()
     assert (frontend / "_headers").is_file()
 

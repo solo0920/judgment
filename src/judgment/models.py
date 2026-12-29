@@ -900,6 +900,7 @@ class DemoSettings(Base):
     id = Column(SmallInteger, primary_key=True, default=1)
     enabled = Column(Boolean, nullable=False, default=False)
     allow_rag = Column(Boolean, nullable=False, default=False)
+    allow_observatory = Column(Boolean, nullable=False, default=False)
     allow_data = Column(Boolean, nullable=False, default=False)
     allow_quality = Column(Boolean, nullable=False, default=False)
     allow_performance = Column(Boolean, nullable=False, default=False)

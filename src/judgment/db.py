@@ -274,27 +274,39 @@ def _ensure_law_version_code(engine: Engine) -> None:
 def _ensure_demo_settings(engine: Engine) -> None:
     """Seed the singleton demo-mode row without enabling it.
 
-    New installs get all six feature flags persisted as enabled but the master
+    New installs get all seven feature flags persisted as enabled but the master
     switch stays off.  A missing row is treated as fully closed by the runtime.
     """
 
     inspector = inspect(engine)
     if "demo_settings" not in inspector.get_table_names():
         return
+    columns = {
+        column["name"] for column in inspector.get_columns("demo_settings")
+    }
     with engine.begin() as connection:
+        if "allow_observatory" not in columns:
+            connection.execute(
+                text(
+                    "ALTER TABLE demo_settings ADD COLUMN "
+                    "allow_observatory BOOLEAN NOT NULL DEFAULT TRUE"
+                )
+            )
         connection.execute(
             text(
                 "INSERT INTO demo_settings ("
-                "id, enabled, allow_rag, allow_data, allow_quality, "
-                "allow_performance, allow_processing, allow_status, "
-                "expires_at, updated_at, updated_by, version"
-                ") SELECT 1, :enabled, :rag, :data, :quality, :performance, "
-                ":processing, :status, NULL, CURRENT_TIMESTAMP, '', 1 "
+                "id, enabled, allow_rag, allow_observatory, allow_data, "
+                "allow_quality, allow_performance, allow_processing, "
+                "allow_status, expires_at, updated_at, updated_by, version"
+                ") SELECT 1, :enabled, :rag, :observatory, :data, :quality, "
+                ":performance, :processing, :status, NULL, CURRENT_TIMESTAMP, "
+                "'', 1 "
                 "WHERE NOT EXISTS (SELECT 1 FROM demo_settings WHERE id = 1)"
             ),
             {
                 "enabled": False,
                 "rag": True,
+                "observatory": True,
                 "data": True,
                 "quality": True,
                 "performance": True,

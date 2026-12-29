@@ -28,6 +28,7 @@ import * as adminPage from "./pages/admin.js";
 import * as homePage from "./pages/home.js";
 import * as ragPage from "./pages/rag.js";
 import * as dataPage from "./pages/data.js";
+import * as observatoryPage from "./pages/observatory.js";
 import * as performancePage from "./pages/performance.js";
 import * as processingPage from "./pages/processing.js";
 import * as qualityPage from "./pages/quality.js";
@@ -43,6 +44,7 @@ const ROUTES = {
   home: { page: homePage },
   rag: { page: ragPage },
   data: { page: dataPage },
+  observatory: { page: observatoryPage },
   quality: { page: qualityPage },
   performance: { page: performancePage },
   processing: { page: processingPage },

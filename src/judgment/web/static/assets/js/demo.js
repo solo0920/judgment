@@ -1,9 +1,18 @@
 import { api } from "./api.js";
 import { TOOLTIP_DELAY_MS, escapeHtml, icon } from "./utils.js";
 
-const FEATURES = ["rag", "data", "quality", "performance", "processing", "status"];
+const FEATURES = [
+  "rag",
+  "observatory",
+  "data",
+  "quality",
+  "performance",
+  "processing",
+  "status",
+];
 const FEATURE_LABELS = {
   rag: "RAG 提問",
+  observatory: "司法觀測",
   data: "資料庫",
   quality: "資料品質",
   performance: "效能報表",

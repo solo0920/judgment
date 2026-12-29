@@ -25,6 +25,7 @@ from judgment.web.demo_mode import sanitize_rag_result
 ADMIN_HEADERS = {"X-Judgment-Admin-Token": "secret-demo-token"}
 ALL_FEATURES = {
     "rag": True,
+    "observatory": True,
     "data": True,
     "quality": True,
     "performance": True,
@@ -162,6 +163,7 @@ def test_demo_defaults_closed_and_admin_can_open(demo_client) -> None:
     assert status.json()["enabled"] is False
     assert status.json()["features"] == {
         "rag": False,
+        "observatory": False,
         "data": False,
         "quality": False,
         "performance": False,

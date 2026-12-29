@@ -25,6 +25,7 @@ _SHARE_PATH = re.compile(r"/api/rag/share/[A-Za-z0-9_-]+")
 
 FEATURES: Tuple[str, ...] = (
     "rag",
+    "observatory",
     "data",
     "quality",
     "performance",
@@ -33,6 +34,7 @@ FEATURES: Tuple[str, ...] = (
 )
 FEATURE_LABELS = {
     "rag": "RAG 提問",
+    "observatory": "司法觀測",
     "data": "資料庫",
     "quality": "資料品質",
     "performance": "效能報表",
@@ -909,6 +911,7 @@ def update_demo_settings(
                 id=1,
                 enabled=False,
                 allow_rag=True,
+                allow_observatory=True,
                 allow_data=True,
                 allow_quality=True,
                 allow_performance=True,
@@ -965,6 +968,7 @@ def close_demo_settings(
                 id=1,
                 enabled=False,
                 allow_rag=True,
+                allow_observatory=True,
                 allow_data=True,
                 allow_quality=True,
                 allow_performance=True,
