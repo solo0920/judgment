@@ -520,6 +520,7 @@ def test_static_console_is_served(web_client) -> None:
     assert 'id="settings-sidebar"' in page.text
     assert 'id="settings-panel"' in page.text
     assert 'id="auth-slot"' in page.text
+    assert 'id="auth-slot-account"' in page.text
     assert 'id="app-sidebar-version"' in page.text
     assert "/assets/js/boot.js" in page.text
     assert 'id="style-trigger"' not in page.text
@@ -535,6 +536,10 @@ def test_static_console_is_served(web_client) -> None:
     assert "© 2026 Judgment RAG Console" in page.text
     assert 'data-route="performance"' in page.text
     assert 'data-route="observatory"' in page.text
+    assert 'data-nav-group="observatory"' in page.text
+    assert 'data-nav-tab="00"' in page.text
+    assert 'data-nav-tab="08"' in page.text
+    assert 'id="observatory-submenu"' in page.text
     assert 'data-route="quality"' in page.text
     assert 'aria-label="Judgment 金融法律判決智慧分析平台 首頁"' in page.text
     assert "LEGAL RAG INTELLIGENCE" in page.text
@@ -577,6 +582,12 @@ def test_static_console_is_served(web_client) -> None:
     observatory_app = web_client.get("/assets/observatory/app.js")
     assert observatory_app.status_code == 200
     assert "window.JudgmentObservatory" in observatory_app.text
+    observatory_css = web_client.get("/assets/observatory/styles.css")
+    assert observatory_css.status_code == 200
+    assert "--obs-bg: var(--bg" in observatory_css.text
+    console_css = web_client.get("/assets/styles.css")
+    assert console_css.status_code == 200
+    assert 'body[data-route="observatory"] .app-main' in console_css.text
     assert "全部案件" in processing_js.text
     assert "金融佔比" in processing_js.text
     assert "index-month-are" in processing_js.text
@@ -778,6 +789,7 @@ def test_static_console_is_served(web_client) -> None:
     assert auth_js.status_code == 200
     assert "google_enabled" in auth_js.text
     assert "auth-slot" in auth_js.text
+    assert "auth-slot-account" in auth_js.text
     performance_js = web_client.get("/assets/js/pages/performance.js")
     assert performance_js.status_code == 200
     assert "判決向量索引 Pipeline" in performance_js.text

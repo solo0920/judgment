@@ -327,7 +327,9 @@ export function setAuthUser(user) {
 }
 
 export function initAuth({ user = null } = {}) {
-  slot = document.getElementById("auth-slot");
+  slot =
+    document.getElementById("auth-slot-account") ||
+    document.getElementById("auth-slot");
   if (!slot) return;
   consumeAuthFlash();
   document.addEventListener("click", (event) => {

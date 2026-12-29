@@ -389,6 +389,13 @@ body.settings-open .toast-region {
 .auth-slot {
   display: flex;
   align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.auth-slot-account {
+  display: flex;
+  align-items: center;
   min-width: 0;
 }
 
@@ -22803,6 +22810,7 @@ a.auth-menu-item {
   flex-direction: column;
   gap: 9px;
   min-height: 0;
+  overflow: hidden;
 }
 
 .sidebar-new-chat {
@@ -22864,8 +22872,11 @@ body.rag-sidebar-active .sidebar-new-chat {
   min-width: 0;
   min-height: 0;
   margin: 0;
-  padding: 0;
-  overflow: visible;
+  padding: 0 2px 0 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
 }
 
 .app-sidebar .nav-link {
@@ -23153,7 +23164,9 @@ body.rag-sidebar-active .app-sidebar-library {
 }
 
 .app-sidebar-version {
-  padding-top: 2px;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
 }
 
 .app-sidebar-version[hidden] {
@@ -23164,7 +23177,9 @@ body.rag-sidebar-active .app-sidebar-library {
   display: flex;
   align-items: center;
   gap: 8px;
-  width: 100%;
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
   padding: 8px 9px;
   border: 1px solid var(--header-line);
   border-radius: var(--radius-sm);
@@ -23252,16 +23267,51 @@ body.rag-sidebar-active .app-sidebar-library {
 
 .app-sidebar-foot .auth-slot {
   flex: 1;
+  justify-content: space-between;
   min-width: 0;
+}
+
+.app-sidebar-foot .auth-slot-account {
+  flex: 0 1 auto;
 }
 
 .app-sidebar-foot .auth-user-trigger {
   max-width: 100%;
+  min-width: 0;
 }
 
 .app-sidebar-foot .auth-user-copy,
 .app-sidebar-foot .auth-user-name {
   max-width: 112px;
+}
+
+.app-sidebar-foot .app-sidebar-version {
+  flex: 0 1 auto;
+}
+
+.app-sidebar-foot .site-version-button {
+  height: 36px;
+  max-width: 100%;
+  padding: 4px 7px;
+  gap: 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--header-ink) 6%, transparent);
+}
+
+.app-sidebar-foot .site-version-button:hover {
+  background: color-mix(in srgb, var(--header-ink) 10%, transparent);
+}
+
+.app-sidebar-foot .site-version-label {
+  font-size: 10.5px;
+}
+
+.app-sidebar-foot .site-version-detail {
+  font-size: 9.5px;
+}
+
+.app-sidebar-foot .site-version-action {
+  font-size: 10px;
 }
 
 .app-sidebar-foot .auth-login,
@@ -27121,14 +27171,58 @@ body.rag-sidebar-active .rag-page.has-conversation #rag-mode-notice {
 
 .observatory-host {
   width: 100%;
-  height: calc(100vh - var(--header-height) - 20px);
-  height: calc(100dvh - var(--header-height) - 20px);
-  min-height: 620px;
+  height: 100%;
+  min-height: 0;
   overflow: hidden;
-  border: 1px solid var(--line-strong);
-  border-radius: 18px;
-  background: #050a14;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.24);
+  border: 0;
+  border-radius: 0;
+  background: var(--bg);
+  box-shadow: none;
+}
+
+body[data-route="observatory"] {
+  background: var(--bg);
+}
+
+body[data-route="observatory"] .app-frame {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+
+body[data-route="observatory"] .app-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+body[data-route="observatory"] .observatory-page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  width: 100%;
+}
+
+body[data-route="observatory"] .observatory-loading {
+  flex: 1;
+  border: 0;
+  border-radius: 0;
+  background: var(--bg);
+}
+
+body[data-route="observatory"] .observatory-host {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+body[data-route="observatory"] .app-footer {
+  display: none;
 }
 
 .observatory-spinner {
@@ -27158,12 +27252,13 @@ body.rag-sidebar-active .rag-page.has-conversation #rag-mode-notice {
 }
 
 @media (max-width: 860px) {
-  .observatory-host {
+  body[data-route="observatory"] .observatory-host {
     height: auto;
     min-height: 0;
+    overflow: auto;
   }
 
-  .observatory-loading {
+  body[data-route="observatory"] .observatory-loading {
     min-height: 320px;
   }
 }

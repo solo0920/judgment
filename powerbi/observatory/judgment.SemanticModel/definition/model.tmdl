@@ -1,0 +1,43 @@
+model Model
+	culture: zh-TW
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	sourceQueryCulture: zh-TW
+	valueFilterBehavior: independent
+	dataAccessOptions
+		legacyRedirects
+		returnErrorValuesAsNull
+
+annotation __PBI_TimeIntelligenceEnabled = 0
+
+annotation PBI_ProTooling = ["DevMode"]
+
+annotation PBI_QueryOrder = ["DimYear","FactYearL1","FactCompleteness","DimL1","FactOutcomeOverall","FactOutcomeYear","FactFineYear","FactSentenceYear","FactProbationYear","FactAppealYear","FactCourtSummary","FactCourtOutcome","FactCourtTitleFine","FactTitleFine","FactKeywordYear","DimKeywordTotal","FactTitleEvidence","FactMonthTitle","FactL3","FactLawRanking","FactLawEventYear","FactLegalVersionSummary","DimLegalVersionSample","FactDQ","FactGraphQdrant","FactExplorerSample"]
+
+ref table DimYear
+ref table FactYearL1
+ref table FactCompleteness
+ref table DimL1
+ref table FactOutcomeOverall
+ref table FactOutcomeYear
+ref table FactFineYear
+ref table FactSentenceYear
+ref table FactProbationYear
+ref table FactAppealYear
+ref table FactCourtSummary
+ref table FactCourtOutcome
+ref table FactCourtTitleFine
+ref table FactTitleFine
+ref table FactKeywordYear
+ref table DimKeywordTotal
+ref table FactTitleEvidence
+ref table FactMonthTitle
+ref table FactL3
+ref table FactLawRanking
+ref table FactLawEventYear
+ref table FactLegalVersionSummary
+ref table DimLegalVersionSample
+ref table FactDQ
+ref table FactGraphQdrant
+ref table FactExplorerSample
+
+ref cultureInfo zh-TW
