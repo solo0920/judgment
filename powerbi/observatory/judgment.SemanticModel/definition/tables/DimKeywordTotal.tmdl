@@ -1,0 +1,72 @@
+table DimKeywordTotal
+	lineageTag: 3ddee04d-30ef-5e79-af0b-2b52debb0b0b
+	sourceLineageTag: 3ddee04d-30ef-5e79-af0b-2b52debb0b0b
+
+	/// 關鍵字（Term）
+	column '關鍵字'
+		dataType: string
+		lineageTag: 02abcecf-cbbf-5963-8e03-4be33d2569c3
+		summarizeBy: none
+		sourceColumn: Term
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 類別（Group）
+	column '類別'
+		dataType: string
+		lineageTag: bca4ab58-15a6-5e5a-a52b-e85591cdf305
+		summarizeBy: none
+		sourceColumn: Group
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 全量筆數（Total）
+	column '全量筆數'
+		dataType: int64
+		lineageTag: 3b4bdd0c-51d6-5dc3-a9c2-a9110c98c84c
+		summarizeBy: none
+		formatString: #,##0
+		sourceColumn: Total
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 量值：關鍵字全量命中
+	measure '關鍵字全量命中' = SUM('DimKeywordTotal'[全量筆數])
+		formatString: #,##0
+		lineageTag: 5a7bc9a7-bb47-51b6-947e-2fe23c7e85c8
+
+	partition DimKeywordTotal = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRecords({
+				        [Term = "證人", Group = "證據種類", Total = 2986526],
+				        [Term = "自白", Group = "法律爭點", Total = 2420133],
+				        [Term = "累犯", Group = "法律爭點", Total = 1442929],
+				        [Term = "傷害", Group = "行為類型", Total = 1351703],
+				        [Term = "公共危險", Group = "行為類型", Total = 1344186],
+				        [Term = "電話", Group = "犯罪手段", Total = 1329747],
+				        [Term = "和解", Group = "程序／處遇", Total = 1318412],
+				        [Term = "詐欺", Group = "行為類型", Total = 1300367],
+				        [Term = "鑑定", Group = "證據種類", Total = 1165123],
+				        [Term = "竊盜", Group = "行為類型", Total = 1162108],
+				        [Term = "扣押", Group = "證據種類", Total = 1087704],
+				        [Term = "調解", Group = "程序／處遇", Total = 1018294],
+				        [Term = "緩刑", Group = "程序／處遇", Total = 825112],
+				        [Term = "證據能力", Group = "法律爭點", Total = 782776],
+				        [Term = "網路", Group = "犯罪手段", Total = 681683],
+				        [Term = "甲基安非他命", Group = "物品名稱", Total = 638771],
+				        [Term = "監視器", Group = "證據種類", Total = 594930],
+				        [Term = "搜索", Group = "證據種類", Total = 566140],
+				        [Term = "手機", Group = "物品名稱", Total = 493135],
+				        [Term = "海洛因", Group = "物品名稱", Total = 442359],
+				        [Term = "提款卡", Group = "犯罪手段", Total = 304296],
+				        [Term = "金融帳戶", Group = "犯罪手段", Total = 243754],
+				        [Term = "愷他命", Group = "物品名稱", Total = 74335],
+				        [Term = "正當防衛", Group = "法律爭點", Total = 24718]
+				    }, type table [Term = Text.Type, Group = Text.Type, Total = Int64.Type])
+				in
+				    Source
+
+	annotation PBI_ResultType = Table
+

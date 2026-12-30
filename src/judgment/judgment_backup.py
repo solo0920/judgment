@@ -4,7 +4,7 @@ import json
 import os
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import pyarrow as pa
 import pyarrow.dataset as ds
@@ -41,6 +41,55 @@ def _manifest_issue_month(payload: Dict[str, Any]) -> str:
     return month
 
 
+def raw_parquet_history_index(
+    data_dir: Path,
+) -> Dict[str, List[Tuple[str, float, Path]]]:
+    """Scan raw Parquet manifests once and index them by issue month."""
+
+    root = raw_judgment_root(data_dir)
+    if not root.is_dir():
+        return {}
+    index: Dict[str, List[Tuple[str, float, Path]]] = {}
+    for manifest_path in root.glob("*/*/*/manifest.json"):
+        try:
+            payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(payload, dict):
+            continue
+        issue_month = _manifest_issue_month(payload)
+        if not issue_month:
+            continue
+        raw_path = manifest_path.parent / "raw.parquet"
+        if not raw_path.is_file():
+            continue
+        try:
+            created = str(payload.get("created_at") or "")
+            mtime = manifest_path.stat().st_mtime
+        except OSError:
+            created = ""
+            mtime = 0.0
+        index.setdefault(issue_month, []).append((created, mtime, raw_path))
+    for candidates in index.values():
+        candidates.sort(reverse=True)
+    return index
+
+
+def previous_raw_from_index(
+    index: Dict[str, List[Tuple[str, float, Path]]],
+    *,
+    issue_month: str,
+    current_path: Path,
+) -> Optional[Path]:
+    current_resolved = current_path.expanduser().resolve()
+    for _created, _mtime, raw_path in index.get(issue_month, []):
+        if raw_path.resolve() == current_resolved:
+            continue
+        if raw_path.is_file():
+            return raw_path
+    return None
+
+
 def find_previous_raw_parquet(
     data_dir: Path,
     *,
@@ -49,34 +98,10 @@ def find_previous_raw_parquet(
 ) -> Optional[Path]:
     """Find the newest full raw Parquet for the same issue month."""
 
-    root = raw_judgment_root(data_dir)
-    if not root.is_dir():
-        return None
-    current_resolved = current_path.expanduser().resolve()
-    candidates = []
-    for manifest_path in root.glob("*/*/*/manifest.json"):
-        try:
-            payload = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if not isinstance(payload, dict):
-            continue
-        if _manifest_issue_month(payload) != issue_month:
-            continue
-        raw_path = manifest_path.parent / "raw.parquet"
-        if not raw_path.is_file() or raw_path.resolve() == current_resolved:
-            continue
-        try:
-            created = str(payload.get("created_at") or "")
-            mtime = manifest_path.stat().st_mtime
-        except OSError:
-            created = ""
-            mtime = 0.0
-        candidates.append((created, mtime, raw_path))
-    if not candidates:
-        return None
-    candidates.sort(reverse=True)
-    return candidates[0][2]
+    index = raw_parquet_history_index(data_dir)
+    return previous_raw_from_index(
+        index, issue_month=issue_month, current_path=current_path
+    )
 
 
 def _read_raw(path: Path) -> Dict[str, Dict[str, Any]]:

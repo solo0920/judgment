@@ -1,0 +1,56 @@
+table FactLegalVersionSummary
+	lineageTag: 1367214f-a1e5-51cd-ad5e-5e6812de8c62
+	sourceLineageTag: 1367214f-a1e5-51cd-ad5e-5e6812de8c62
+
+	/// 指標（Metric）
+	column '指標'
+		dataType: string
+		lineageTag: 7c75a3b6-3c87-54bb-8773-03f49481d690
+		summarizeBy: none
+		sourceColumn: Metric
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 數值（Value）
+	column '數值'
+		dataType: int64
+		lineageTag: f9cfd587-18a5-554f-a0ef-a19027df6fff
+		summarizeBy: none
+		formatString: #,##0
+		sourceColumn: Value
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 備註（Note）
+	column '備註'
+		dataType: string
+		lineageTag: ebd9e8a2-2996-5173-888a-aeeb85dac738
+		summarizeBy: none
+		sourceColumn: Note
+
+		annotation SummarizationSetBy = Automatic
+
+	partition FactLegalVersionSummary = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRecords({
+				        [Metric = "版本段總數", Value = 237229, Note = ""],
+				        [Metric = "現行版本段", Value = 236995, Note = ""],
+				        [Metric = "歷史版本段", Value = 234, Note = ""],
+				        [Metric = "內容變更段", Value = 201, Note = ""],
+				        [Metric = "涵蓋法規數", Value = 11809, Note = ""],
+				        [Metric = "法規條文組", Value = 237028, Note = ""],
+				        [Metric = "快照出現次數", Value = 762381, Note = ""],
+				        [Metric = "現行條文數", Value = 222152, Note = ""],
+				        [Metric = "含之款條文數", Value = 7262, Note = ""],
+				        [Metric = "重複格式組數", Value = 0, Note = ""],
+				        [Metric = "多項條文數", Value = 77099, Note = ""],
+				        [Metric = "單項條文數", Value = 145053, Note = ""],
+				        [Metric = "含款目條文數", Value = 61919, Note = ""]
+				    }, type table [Metric = Text.Type, Value = Int64.Type, Note = Text.Type])
+				in
+				    Source
+
+	annotation PBI_ResultType = Table
+

@@ -9,13 +9,15 @@ import ipaddress
 import json
 import logging
 import os
+import re
+import secrets
 import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from dataclasses import replace
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Literal, Optional
 from urllib.parse import unquote, urlparse
@@ -23,6 +25,7 @@ from uuid import uuid4
 
 import uvicorn
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from sqlalchemy import delete
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import (
@@ -66,6 +69,7 @@ from .auth import (
 from ..court_normalize import check_court_normalization
 from ..db import build_engine, build_session_factory, init_db
 from ..law_article_versions import check_law_version_status
+from ..models import RagShareSnapshot
 from ..observability import (
     clear_flow,
     current_flow,
@@ -145,6 +149,10 @@ from ..ollama_hosts import (
     update_host,
 )
 from ..llm_backends import fetch_context_window
+from ..llm_health import (
+    probe_configured_model_hosts,
+    snapshot as llm_health_snapshot,
+)
 from ..rag import (
     _citation_audit,
     _citation_retry_action,
@@ -169,7 +177,11 @@ from ..index_versions import (
     validate_version,
 )
 from ..runtime_settings import (
+    get_session_epoch,
     get_test_mode,
+    is_session_revoked,
+    revoke_all_sessions,
+    revoke_session,
     set_llm_model_preference,
     set_test_mode,
 )
@@ -179,6 +191,71 @@ from .client_ip import (
     effective_client_ip,
     suspicious_proxy_chain,
 )
+from .holdout_rotation import (
+    apply_holdout_rotation,
+    list_holdout_rotations,
+    plan_holdout_rotation,
+    reject_holdout_rotation,
+)
+from .feedback import (
+    FEEDBACK_REASONS,
+    FeedbackError,
+    build_quality_report,
+    create_feedback_issue,
+    evaluate_feedback_batch,
+    export_agent_feedback,
+    feedback_count_since,
+    feedback_stats,
+    batch_update_feedback_issue,
+    get_feedback,
+    get_feedback_issue_detail,
+    get_review_candidate,
+    list_feedback,
+    list_feedback_evaluations,
+    list_feedback_experiments,
+    list_feedback_issues,
+    list_review_candidates,
+    mark_review_candidate,
+    create_question_candidate_from_interaction,
+    promote_feedback_to_question_bank,
+    record_feedback_export,
+    rerun_feedback,
+    run_feedback_experiment,
+    record_interaction,
+    submit_feedback,
+    update_feedback,
+    update_feedback_issue,
+)
+from .opencode import (
+    accept_opencode_batch,
+    accept_opencode_item,
+    create_opencode_batch,
+    deliver_opencode_batch,
+    get_opencode_batch,
+    handoff_archive,
+    list_opencode_batches,
+    list_opencode_queue,
+    opencode_summary,
+    reject_opencode_item,
+    rerun_opencode_batch,
+    update_opencode_batch,
+    update_opencode_item,
+)
+from .requirements_files import (
+    RequirementFileError,
+    read_requirement_file,
+)
+from .speckit import (
+    SpeckitError,
+    list_acceptance as list_speckit_acceptance,
+    list_documents as list_speckit_documents,
+    list_implementation as list_speckit_implementation,
+    list_records as list_speckit_records,
+    read_document as read_speckit_document,
+    update_acceptance_document as update_speckit_acceptance_document,
+    update_acceptance_item as update_speckit_acceptance_item,
+)
+from ..graph.queries import GraphQueryError, GraphQueryService
 from .demo_mode import (
     DemoConflict,
     DemoRateLimiter,
@@ -232,8 +309,10 @@ from .route_policy import (
     policy_for,
     validate_route_policies,
 )
+from .site_version import SiteVersionError, SiteVersionService
 from .runtime_security import (
     server_bind_allowed,
+    validate_auth_security,
     validate_forwarded_allow_ips,
     validate_runtime_security,
 )
@@ -243,6 +322,12 @@ from .query import (
     get_law_detail,
     run_query,
     schema_suggestions,
+)
+from .maintenance import run_retention_maintenance
+from .security_audit import (
+    SECURITY_AUDIT_RETENTION_DAYS,
+    list_security_events,
+    record_security_event,
 )
 from .status import build_status, rerank_status
 from .system_usage import build_system_usage
@@ -297,10 +382,267 @@ class QueryRequest(BaseModel):
 
 class RagRequest(BaseModel):
     question: str = Field(min_length=1, max_length=500)
+    conversation_id: str = Field(
+        default="",
+        max_length=36,
+        pattern=(
+            r"^$|^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-"
+            r"[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+        ),
+    )
+
+
+class RagShareRequest(BaseModel):
+    title: str = Field(default="", max_length=200)
+    turns: List[Dict[str, Any]] = Field(min_length=1, max_length=30)
+
+
+class RagFeedbackRequest(BaseModel):
+    request_id: str = Field(min_length=8, max_length=64)
+    feedback_token: str = Field(min_length=16, max_length=512)
+    sentiment: Literal["satisfied", "unsatisfied"]
+    reasons: List[str] = Field(default_factory=list, max_length=8)
+    comment: str = Field(default="", max_length=4000)
+    user_answer: str = Field(default="", max_length=4000)
+    feedback_scope: Literal["turn", "conversation"] = "turn"
+
+
+class RagQuestionCandidateRequest(BaseModel):
+    request_id: str = Field(min_length=8, max_length=64)
+    feedback_token: str = Field(min_length=16, max_length=512)
+
+
+class RagFeedbackUpdateRequest(BaseModel):
+    status: Optional[
+        Literal["new", "triaged", "planned", "resolved", "dismissed"]
+    ] = None
+    severity: Optional[Literal["low", "medium", "high"]] = None
+    actionable: Optional[bool] = None
+    expected_behavior: Optional[str] = Field(default=None, max_length=4000)
+    root_cause_stage: Optional[
+        Literal[
+            "unknown",
+            "query_parse",
+            "financial_scope",
+            "law_retrieval",
+            "judgment_retrieval",
+            "reranker",
+            "context_builder",
+            "llm_generation",
+            "citation_audit",
+            "answer_routing",
+            "refusal_policy",
+            "data_quality",
+        ]
+    ] = None
+    answer_verdict: Optional[
+        Literal["unknown", "correct", "partial", "incorrect"]
+    ] = None
+    expected_answer_mode: Optional[
+        Literal[
+            "unknown",
+            "law_first",
+            "list",
+            "structured",
+            "semantic",
+            "refusal",
+        ]
+    ] = None
+    expected_refusal: Optional[
+        Literal["unspecified", "should_answer", "should_refuse"]
+    ] = None
+    expected_date_from: Optional[str] = Field(default=None, max_length=10)
+    expected_date_to: Optional[str] = Field(default=None, max_length=10)
+    citation_verdicts: Optional[Dict[str, Any]] = None
+    feedback_scope: Optional[Literal["turn", "conversation"]] = None
+    issue_id: Optional[int] = Field(default=None, ge=1)
+    review_comment: Optional[str] = Field(default=None, max_length=4000)
+    linked_pr_url: Optional[str] = Field(default=None, max_length=1000)
+    linked_question_id: Optional[int] = Field(default=None, ge=1)
+    opencode_requested: Optional[bool] = None
+    correction_type: Optional[str] = Field(default=None, max_length=32)
+    correction_scope: Optional[
+        Literal["engine", "case", "data"]
+    ] = None
+    scope_confidence: Optional[int] = Field(default=None, ge=0, le=100)
+    required_sources: Optional[List[str]] = Field(default=None, max_length=20)
+    forbidden_sources: Optional[List[str]] = Field(default=None, max_length=20)
+    acceptance_criteria: Optional[List[str]] = Field(
+        default=None, max_length=20
+    )
+    root_cause_hypothesis: Optional[str] = Field(default=None, max_length=4000)
+    correct_answer: Optional[str] = Field(default=None, max_length=4000)
+
+
+class RagOpencodeBatchCreateRequest(BaseModel):
+    feedback_ids: List[int] = Field(min_length=1, max_length=20)
+    title: str = Field(default="", max_length=300)
+    summary: str = Field(default="", max_length=4000)
+
+
+class RagOpencodeBatchUpdateRequest(BaseModel):
+    title: Optional[str] = Field(default=None, max_length=300)
+    summary: Optional[str] = Field(default=None, max_length=4000)
+    pr_urls: Optional[List[str]] = Field(default=None, max_length=20)
+    review_comment: Optional[str] = Field(default=None, max_length=4000)
+    baseline_benchmark_id: Optional[int] = Field(default=None, ge=1)
+
+
+class RagOpencodeItemUpdateRequest(BaseModel):
+    opencode_root_cause: Optional[str] = Field(default=None, max_length=4000)
+    changed_files: Optional[List[str]] = Field(default=None, max_length=50)
+
+
+class RagOpencodeReviewRequest(BaseModel):
+    review_comment: str = Field(default="", max_length=4000)
+
+
+class RagOpencodeRerunRequest(BaseModel):
+    limit: int = Field(default=5, ge=1, le=5)
+
+
+class SpeckitAcceptanceUpdateRequest(BaseModel):
+    status: Literal["pending", "pass", "fail"] = "pending"
+    note: str = Field(default="", max_length=4000)
+
+
+class SpeckitAcceptanceBulkRequest(BaseModel):
+    document: str = Field(min_length=1, max_length=500)
+    status: Literal["pending", "pass", "fail"] = "pass"
+
+
+class RagFeedbackIssueCreateRequest(BaseModel):
+    title: str = Field(min_length=4, max_length=300)
+    description: str = Field(default="", max_length=4000)
+    root_cause_stage: str = Field(default="unknown", max_length=32)
+    severity: Literal["low", "medium", "high"] = "medium"
+
+
+class RagReviewCandidateRequest(BaseModel):
+    status: Literal["reviewed", "dismissed", "new"] = "reviewed"
+
+
+class RagFeedbackExperimentRequest(BaseModel):
+    variants: List[Dict[str, Any]] = Field(min_length=1, max_length=5)
+    feedback_ids: List[int] = Field(default_factory=list, max_length=10)
+    filters: Dict[str, Any] = Field(default_factory=dict)
+    limit: int = Field(default=5, ge=1, le=10)
+
+
+class RagFeedbackEvaluateRequest(BaseModel):
+    feedback_ids: List[int] = Field(default_factory=list, max_length=20)
+    filters: Dict[str, Any] = Field(default_factory=dict)
+    limit: int = Field(default=10, ge=1, le=20)
+
+
+class RagHoldoutRotationPlanRequest(BaseModel):
+    max_retirements: int = Field(default=3, ge=0, le=10)
+    min_holdout: int = Field(default=20, ge=0, le=1000)
+
+
+class RagHoldoutRotationReviewRequest(BaseModel):
+    review_comment: str = Field(default="", max_length=4000)
+
+
+class RagFeedbackIssueBatchRequest(BaseModel):
+    action: Literal["triage", "plan", "resolve", "dismiss"]
+    feedback_ids: List[int] = Field(default_factory=list, max_length=200)
+    expected_behavior: str = Field(default="", max_length=4000)
+    linked_pr_url: Optional[str] = Field(default=None, max_length=1000)
+    review_comment: str = Field(default="", max_length=4000)
+    actionable: Optional[bool] = None
+    expected_version: Optional[int] = Field(default=None, ge=1)
+
+
+class RagFeedbackIssueUpdateRequest(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=4, max_length=300)
+    description: Optional[str] = Field(default=None, max_length=4000)
+    root_cause_stage: Optional[str] = Field(default=None, max_length=32)
+    status: Optional[
+        Literal["open", "triaged", "planned", "resolved", "dismissed"]
+    ] = None
+    severity: Optional[Literal["low", "medium", "high"]] = None
+    linked_pr_url: Optional[str] = Field(default=None, max_length=1000)
+    expected_version: Optional[int] = Field(default=None, ge=1)
+
+
+_RAG_SHARE_TTL_HOURS = 24 * 7
+_RAG_SHARE_MAX_BYTES = 1_000_000
+_RAG_SHARE_PAYLOAD_KEYS = frozenset(
+    {
+        "status",
+        "answer",
+        "answer_source",
+        "notice",
+        "citations",
+        "judgments",
+        "reference_judgments",
+        "law_sources",
+        "matched_terms",
+        "law_answer",
+        "law_framework",
+        "llm_model",
+        "embedding_model",
+        "duration_ms",
+        "show_sources",
+        "retrieval",
+        "rerank_degraded",
+        "degraded_reason",
+    }
+)
+
+
+def _utc_aware(value: Optional[datetime]) -> Optional[datetime]:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _sanitize_rag_share_turns(
+    raw_turns: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    now_iso = datetime.now(timezone.utc).isoformat()
+    turns: List[Dict[str, Any]] = []
+    for raw in raw_turns:
+        if not isinstance(raw, dict):
+            raise HTTPException(status_code=400, detail="分享內容格式不正確。")
+        question = str(raw.get("question") or "").strip()
+        if not question:
+            raise HTTPException(status_code=400, detail="分享問題不能空白。")
+        payload = raw.get("payload")
+        if not isinstance(payload, dict):
+            payload = {}
+        cleaned = {
+            key: payload[key]
+            for key in _RAG_SHARE_PAYLOAD_KEYS
+            if key in payload
+        }
+        cleaned = sanitize_rag_result(cleaned)
+        cleaned = sanitize_query_payload(cleaned)
+        cleaned["partial"] = False
+        cleaned["streaming"] = False
+        asked_at = str(raw.get("asked_at") or "").strip()[:64]
+        turns.append(
+            {
+                "question": question[:500],
+                "asked_at": asked_at or now_iso,
+                "payload": cleaned,
+            }
+        )
+    encoded = json.dumps(turns, ensure_ascii=False).encode("utf-8")
+    if len(encoded) > _RAG_SHARE_MAX_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="分享內容過大，請分享較短的對話。",
+        )
+    return turns
 
 
 class DemoFeaturesRequest(BaseModel):
     rag: bool = False
+    observatory: bool = False
     data: bool = False
     quality: bool = False
     performance: bool = False
@@ -331,6 +673,7 @@ class QuestionBankReviewRequest(BaseModel):
     decision: Literal["approved", "rejected", "changes_requested"]
     reviewer: str = Field(default="", max_length=120)
     rubric_scores: Dict[str, Any] = Field(default_factory=dict)
+    reasons: List[str] = Field(default_factory=list, max_length=20)
     comment: str = Field(default="", max_length=4000)
 
 
@@ -524,7 +867,7 @@ def _write_csp_report(summary: Dict[str, Any]) -> None:
 
 PUBLIC_POLICIES = {"PUBLIC_READ", "PUBLIC_QUERY", "PUBLIC_AUTH"}
 LOCAL_CLIENT_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
-SSE_TICKET_TTL_SECONDS = 120
+SSE_TICKET_TTL_SECONDS = 60
 
 
 def _is_local_request(request: Request) -> bool:
@@ -606,6 +949,11 @@ def _demo_check(
     request.state.demo_state = state
     request.state.is_demo_visitor = True
     if not state.active:
+        # The public homepage stays available so visitors can read the project
+        # overview while RAG and the other demo features are closed.  A hard
+        # disable remains a full kill switch.
+        if feature == "home" and not state.hard_disabled:
+            return None
         return _demo_error(
             403,
             "展示目前未開放。",
@@ -663,6 +1011,31 @@ def _demo_check(
                 per_hour=settings.demo_query_rate_per_hour,
                 per_day=settings.demo_query_rate_per_day,
             )
+    elif policy == "DEMO_ACTION":
+        day_start = datetime.now(timezone.utc).replace(
+            hour=0, minute=0, second=0, microsecond=0
+        )
+        if (
+            settings.demo_feedback_daily_limit > 0
+            and feedback_count_since(
+                request.app.state.session_factory, day_start
+            )
+            >= settings.demo_feedback_daily_limit
+        ):
+            return _demo_error(
+                429,
+                "今日回饋數量已達上限，請明天再試。",
+                code="feedback_daily_limit",
+                feature=feature,
+                retry_after=3600,
+            )
+        retry_after = request.app.state.demo_limiter.check(
+            rate_key,
+            "feedback",
+            per_minute=settings.demo_feedback_rate_per_minute,
+            per_hour=settings.demo_feedback_rate_per_hour,
+            per_day=settings.demo_feedback_rate_per_day,
+        )
     else:
         retry_after = request.app.state.demo_limiter.check(
             rate_key,
@@ -699,12 +1072,8 @@ def route_policy_guard(request: Request) -> None:
         principal = _resolve_principal(request, settings)
         request.state.principal = principal
     policy = _policy_for_matched_route(route, request.method)
-    if (
-        request.url.path == "/api/events/stream"
-        and _valid_sse_ticket(
-            str(request.query_params.get("ticket") or ""),
-            session_secret(settings),
-        )
+    if request.url.path == "/api/events/stream" and bool(
+        getattr(request.state, "sse_ticket_valid", False)
     ):
         return
     if policy in DEMO_POLICIES:
@@ -714,10 +1083,15 @@ def route_policy_guard(request: Request) -> None:
         if state is None:
             state = load_demo_state(request.app.state.session_factory, settings)
         feature = demo_feature_for(request.method, request.url.path)
-        if (
-            not state.active
-            or not feature
-            or (feature != "home" and not state.features.get(feature, False))
+        if not state.active:
+            if feature == "home" and not state.hard_disabled:
+                return
+            raise HTTPException(
+                status_code=403,
+                detail="展示模式未開放這個功能。",
+            )
+        if not feature or (
+            feature != "home" and not state.features.get(feature, False)
         ):
             raise HTTPException(
                 status_code=403,
@@ -819,6 +1193,26 @@ def _demo_error(
     )
 
 
+def _session_is_active(session_factory: Any, session: Any) -> bool:
+    if not isinstance(session, dict):
+        return False
+    jti = str(session.get("jti") or "").strip()
+    if not jti or "sv" not in session:
+        # Tokens issued before SESSION-01 lack sv and must not outlive the
+        # deployment of all-device revocation.
+        return False
+    try:
+        session_version = max(0, int(session.get("sv") or 0))
+    except (TypeError, ValueError):
+        return False
+    return not is_session_revoked(
+        session_factory,
+        jti,
+        email=str(session.get("email") or ""),
+        session_version=session_version,
+    )
+
+
 def _resolve_principal(
     request: Request, settings: Settings
 ) -> Principal:
@@ -840,41 +1234,138 @@ def _resolve_principal(
         and provided
         and hmac.compare_digest(provided, admin_expected)
     ):
+        record_security_event(
+            request.app.state.session_factory,
+            settings,
+            event_type="auth.admin_token",
+            outcome="success",
+            actor="admin_token",
+            source="admin_token",
+            request=request,
+        )
         return admin_token_principal()
 
     session = read_session(request, settings)
-    if session is not None:
+    if session is not None and _session_is_active(
+        request.app.state.session_factory, session
+    ):
         return principal_from_session(session)
     return anonymous_principal()
 
 
-def _make_sse_ticket(secret: str) -> str:
+_SENSITIVE_QUERY_RE = re.compile(
+    r"([?&](?:ticket|code|state|access_token|refresh_token|id_token)=)"
+    r"[^&\s\"']+",
+    re.IGNORECASE,
+)
+
+
+def _redact_sensitive_query(value: str) -> str:
+    return _SENSITIVE_QUERY_RE.sub(r"\1[redacted]", str(value or ""))
+
+
+class _TicketRedactionFilter(logging.Filter):
+    """Keep SSE tickets and OAuth credentials out of uvicorn access logs."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                _redact_sensitive_query(item)
+                if isinstance(item, str)
+                else item
+                for item in record.args
+            )
+        elif isinstance(record.args, dict):
+            record.args = {
+                key: _redact_sensitive_query(item)
+                if isinstance(item, str)
+                else item
+                for key, item in record.args.items()
+            }
+        if isinstance(record.msg, str):
+            record.msg = _redact_sensitive_query(record.msg)
+        return True
+
+
+def _sse_binding(value: str) -> str:
+    return hashlib.sha256(str(value or "").encode("utf-8")).hexdigest()[:32]
+
+
+def _sse_principal_binding(principal: Any) -> str:
+    source = str(getattr(principal, "source", "") or "anonymous")
+    email = str(getattr(principal, "email", "") or "")
+    user_id = str(getattr(principal, "user_id", "") or "")
+    return f"{source}:{email or user_id}"
+
+
+def _make_sse_ticket(
+    secret: str,
+    *,
+    store: Dict[str, tuple[int, str, str]],
+    lock: threading.Lock,
+    client_ip: str,
+    binding: str,
+) -> str:
     if not secret:
         return ""
     expires = int(time.time()) + SSE_TICKET_TTL_SECONDS
-    nonce = uuid4().hex
-    payload = f"{expires}:{nonce}"
+    jti = uuid4().hex
+    ip_hash = _sse_binding(client_ip)
+    binding_hash = _sse_binding(binding)
+    payload = f"{expires}:{jti}:{ip_hash}:{binding_hash}"
     signature = hmac.new(
         secret.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256
     ).hexdigest()
+    with lock:
+        now = int(time.time())
+        for key, entry in list(store.items()):
+            if entry[0] < now:
+                store.pop(key, None)
+        store[jti] = (expires, ip_hash, binding_hash)
     return f"{payload}:{signature}"
 
 
-def _valid_sse_ticket(ticket: str, secret: str) -> bool:
+def _valid_sse_ticket(
+    ticket: str,
+    secret: str,
+    *,
+    store: Dict[str, tuple[int, str, str]],
+    lock: threading.Lock,
+    client_ip: str,
+) -> bool:
     if not ticket or not secret:
         return False
     try:
-        expires_text, nonce, signature = str(ticket).split(":", 2)
+        expires_text, jti, ip_hash, binding_hash, signature = str(
+            ticket
+        ).split(":", 4)
         expires = int(expires_text)
     except (TypeError, ValueError):
         return False
-    if expires < int(time.time()) or not nonce or not signature:
+    if (
+        expires < int(time.time())
+        or not jti
+        or not ip_hash
+        or not binding_hash
+        or not signature
+    ):
         return False
-    payload = f"{expires}:{nonce}"
+    payload = f"{expires}:{jti}:{ip_hash}:{binding_hash}"
     expected = hmac.new(
         secret.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256
     ).hexdigest()
-    return hmac.compare_digest(signature, expected)
+    if not hmac.compare_digest(signature, expected):
+        return False
+    if ip_hash != _sse_binding(client_ip):
+        return False
+    with lock:
+        entry = store.get(jti)
+        if entry is None:
+            return False
+        if entry != (expires, ip_hash, binding_hash):
+            return False
+        store.pop(jti, None)
+    return True
 
 
 def _cors_origins(values: tuple[str, ...]) -> tuple[str, ...]:
@@ -908,6 +1399,25 @@ PERFORMANCE_TARGETS = {
     "/api/rag/query": ("RAG 問答", "judgment.rag.answer_question"),
     "/api/rag/query/stream": ("RAG 問答", "judgment.rag.answer_question"),
 }
+
+
+_DEMO_SCHEMA_BLOCKED_COLUMNS = {
+    "law_dataset_versions": frozenset({"parquet_path", "zip_path"}),
+    "download_runs": frozenset({"error_message"}),
+    "judgment_documents": frozenset({"source_archive"}),
+    "judgment_import_runs": frozenset({"error_message"}),
+}
+
+_RAG_SHARE_TELEMETRY_PATH = re.compile(r"^/api/rag/share/[^/]+$")
+
+
+def _telemetry_path(path: str) -> str:
+    """Keep capability tokens out of performance records and flow JSON."""
+
+    return _RAG_SHARE_TELEMETRY_PATH.sub(
+        "/api/rag/share/:share_id",
+        str(path or ""),
+    )
 
 
 def _performance_target(path: str) -> tuple[str, str]:
@@ -959,6 +1469,9 @@ API_ENDPOINT_LABELS = {
     "/api/versioning/audit": "版本稽核事件",
     "/api/updates/status": "更新檢查狀態",
     "/api/updates/check": "檢查線上更新",
+    "/api/admin/site": "網站版本狀態",
+    "/api/admin/site/check": "檢查網站版本",
+    "/api/admin/site/deploy": "發布網站更新",
     "/api/courts/check": "法院名稱檢查",
     "/api/law-versions/check": "條文歷史檢查",
     "/api/quality": "資料品質與統計",
@@ -975,6 +1488,52 @@ API_ENDPOINT_LABELS = {
     "/api/performance": "效能報表",
     "/api/rag/query": "RAG 問答",
     "/api/rag/query/stream": "RAG 問答 SSE",
+    "/api/rag/share": "建立 RAG 分享連結",
+    "/api/rag/share/{share_id}": "讀取 RAG 分享對話",
+    "/api/rag/feedback": "RAG 使用者回饋",
+    "/api/rag/feedback/stats": "RAG 回饋統計",
+    "/api/rag/feedback-issues": "RAG 回饋問題群組",
+    "/api/rag/feedback-issues/{issue_id}": "RAG 回饋問題群組詳情與趨勢",
+    "/api/rag/feedback-issues/{issue_id}/batch": "RAG 回饋問題群組批次操作",
+    "/api/rag/holdout-rotations": "Holdout 輪替提案",
+    "/api/rag/holdout-rotations/plan": "產生 Holdout 輪替提案",
+    "/api/rag/holdout-rotations/{rotation_id}/apply": "套用 Holdout 輪替",
+    "/api/rag/holdout-rotations/{rotation_id}/reject": "拒絕 Holdout 輪替",
+    "/api/rag/feedback/export": "RAG 回饋代理匯出",
+    "/api/rag/feedback/evaluate": "RAG 回饋批次評估",
+    "/api/rag/feedback/evaluations": "RAG 回饋評估報告",
+    "/api/rag/feedback/experiments": "RAG 回饋 A/B 實驗",
+    "/api/rag/feedback/report": "RAG 品質週報",
+    "/api/rag/feedback/review-queue": "RAG 主動抽樣佇列",
+    "/api/rag/feedback/review-queue/{request_id}": "RAG 主動抽樣明細",
+    "/api/rag/feedback/review-queue/{request_id}/review": "RAG 主動抽樣審查",
+    "/api/rag/feedback/{feedback_id}": "RAG 回饋明細",
+    "/api/rag/question-bank-candidate": "使用者加入人工測試題目",
+    "/api/rag/feedback/{feedback_id}/promote": "RAG 回饋轉題庫 draft",
+    "/api/rag/feedback/{feedback_id}/rerun": "RAG 回饋用目前系統重跑",
+    "/api/rag/opencode/summary": "OpenCode 待辦統計",
+    "/api/rag/opencode/queue": "OpenCode 待交付佇列",
+    "/api/rag/opencode/batches": "OpenCode 批次列表／建立",
+    "/api/rag/opencode/batches/{batch_id}": "OpenCode 批次明細",
+    "/api/rag/opencode/batches/{batch_id}/deliver": "交付 OpenCode 批次",
+    "/api/rag/opencode/batches/{batch_id}/rerun": "OpenCode 批次重新驗證",
+    "/api/rag/opencode/batches/{batch_id}/handoff": "下載 OpenCode handoff",
+    "/api/rag/opencode/batches/{batch_id}/items/{item_id}": "更新 OpenCode 批次項目",
+    "/api/rag/opencode/batches/{batch_id}/items/{item_id}/accept": "OpenCode 項目驗收通過",
+    "/api/rag/opencode/batches/{batch_id}/items/{item_id}/reject": "OpenCode 項目驗收退回",
+    "/api/rag/opencode/batches/{batch_id}/accept": "OpenCode 批次驗收通過",
+    "/api/speckit/documents": "Spec Kit 文件列表",
+    "/api/speckit/document": "Spec Kit 文件內容",
+    "/api/speckit/implementation": "Spec Kit 尚未實作任務列表",
+    "/api/speckit/acceptance": "Spec Kit 人工驗收項目",
+    "/api/speckit/acceptance/bulk": "Spec Kit 文件驗收批次更新",
+    "/api/speckit/acceptance/items/{item_id}": "Spec Kit 驗收項目更新",
+    "/api/speckit/records": "Spec Kit 驗收記錄",
+    "/api/requirements/file": "需求檔案內容",
+    "/api/graph/articles/relations": "引用圖譜條文關聯查詢",
+    "/api/graph/articles/search": "引用圖譜條文搜尋",
+    "/api/graph/nodes/search": "引用圖譜節點模糊搜尋",
+    "/api/graph/nodes/neighborhood": "引用圖譜節點關聯展開",
     "/api/question-bank/stats": "題庫統計",
     "/api/question-bank/items": "題庫題目",
     "/api/question-bank/tags": "題庫標籤",
@@ -998,6 +1557,7 @@ API_ENDPOINT_LABELS = {
     "/api/benchmark/results/{result_id}/review": "Benchmark 人工評分",
     "/api/benchmark/models": "Benchmark 模型",
     "/api/test-mode": "測試模式設定",
+    "/api/llm/health": "LLM 健康快取",
     "/api/llm/models": "LLM 模型列表",
     "/api/llm/models/test": "LLM 模型測試",
     "/api/llm/model": "切換 LLM 模型",
@@ -1077,6 +1637,71 @@ def _api_endpoint_catalog(app: FastAPI) -> List[Dict[str, Any]]:
     return entries
 
 
+def _feedback_capture(
+    *,
+    session_factory: Any,
+    settings: Settings,
+    request: Request,
+    request_id: str,
+    conversation_id: str,
+    question: str,
+    result: Dict[str, Any],
+    pipeline_flow: Optional[Dict[str, Any]],
+    is_demo: bool,
+) -> None:
+    """Attach the signed feedback capability without failing the answer."""
+
+    info = record_interaction(
+        session_factory,
+        settings,
+        request_id=request_id,
+        conversation_id=conversation_id,
+        question=question,
+        result=result,
+        pipeline_flow=pipeline_flow,
+        client_ip=str(
+            getattr(request.state, "client_ip", "") or effective_client_ip(request)
+        ),
+        is_demo=is_demo,
+    )
+    if not info:
+        return
+    result["request_id"] = request_id
+    result["feedback"] = info
+
+
+def _feedback_error_response(exc: FeedbackError) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": exc.detail, "code": exc.code},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def _speckit_error_response(exc: SpeckitError) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": str(exc)},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def _requirement_file_error_response(exc: RequirementFileError) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": str(exc)},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def _graph_error_response(exc: GraphQueryError) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": str(exc), "code": exc.code},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 def _rag_response_metadata(result: Dict[str, Any]) -> Dict[str, Any]:
     judgments = result.get("judgments") or []
     law_sources = result.get("law_sources") or []
@@ -1108,6 +1733,8 @@ _RAG_PIPELINE_SEGMENTS = {
     "rag.qdrant_search",
     "rag.law_vector_search",
     "rag.law_retrieval",
+    "rag.law_stats",
+    "rag.law_content",
     "rag.law_rerank",
     "rag.rerank",
     "rag.context",
@@ -1389,6 +2016,8 @@ def _rag_pipeline_snapshot(flow, session_factory=None) -> Dict[str, Any]:
         for segment in snapshot.get("segments") or []
         if segment.get("name") in _RAG_PIPELINE_SEGMENTS
     ]
+    snapshot["decisions"] = list(snapshot.get("decisions") or [])
+    snapshot["decision_count"] = len(snapshot["decisions"])
     if session_factory is not None:
         for segment in snapshot["segments"]:
             segment_metadata = segment.get("metadata")
@@ -1438,6 +2067,7 @@ def create_app(
     settings = settings or Settings.from_env()
     endpoint_cache = _TTLCache()
     validate_forwarded_allow_ips(settings.forwarded_allow_ips)
+    validate_auth_security(settings)
     resolved_data_dir = Path(data_dir or settings.law_data_dir).expanduser().resolve()
     owns_session_factory = session_factory is None
 
@@ -1498,6 +2128,8 @@ def create_app(
         coverage_task: Optional[asyncio.Task] = None
         staleness_task: Optional[asyncio.Task] = None
         rerank_task: Optional[asyncio.Task] = None
+        llm_health_task: Optional[asyncio.Task] = None
+        maintenance_task: Optional[asyncio.Task] = None
         rag_executor = ThreadPoolExecutor(
             max_workers=max(
                 1, int(app.state.settings.rag_stream_executor_workers)
@@ -1735,11 +2367,92 @@ def create_app(
                     )
                 await asyncio.sleep(interval)
 
+        async def llm_health_loop() -> None:
+            last_primary: Optional[bool] = None
+            interval = max(
+                1.0,
+                float(
+                    getattr(
+                        app.state.settings,
+                        "llm_health_interval_seconds",
+                        10.0,
+                    )
+                ),
+            )
+            timeout = max(
+                0.1,
+                float(
+                    getattr(
+                        app.state.settings,
+                        "llm_health_timeout_seconds",
+                        1.0,
+                    )
+                ),
+            )
+            while True:
+                try:
+                    await asyncio.to_thread(
+                        probe_configured_model_hosts,
+                        app.state.settings,
+                        timeout=timeout,
+                    )
+                    snapshot = llm_health_snapshot()
+                    primary_key = next(
+                        (
+                            key
+                            for key, value in snapshot.items()
+                            if value.get("url")
+                            == str(app.state.settings.llm_url or "").rstrip("/")
+                        ),
+                        None,
+                    )
+                    primary_alive = (
+                        bool(snapshot[primary_key]["alive"])
+                        if primary_key
+                        else None
+                    )
+                    if primary_alive != last_primary:
+                        log = logger.info if primary_alive else logger.warning
+                        log(
+                            "LLM primary health changed: alive=%s url=%s",
+                            primary_alive,
+                            app.state.settings.llm_url,
+                        )
+                        last_primary = primary_alive
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    logger.warning("LLM health probe failed", exc_info=True)
+                await asyncio.sleep(interval)
+
+        async def retention_maintenance_loop() -> None:
+            while True:
+                try:
+                    result = await asyncio.to_thread(
+                        run_retention_maintenance,
+                        app.state.session_factory,
+                    )
+                    if any(result.values()):
+                        logger.info(
+                            "retention maintenance pruned: %s", result
+                        )
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    logger.warning(
+                        "retention maintenance failed", exc_info=True
+                    )
+                await asyncio.sleep(24 * 60 * 60)
+
         try:
             if not app.state.settings.disable_background_tasks:
                 await app.state.processing_event_server.start()
                 warm_task = asyncio.create_task(warm_processing_snapshots())
                 read_cache_task = asyncio.create_task(warm_read_caches())
+                if owns_session_factory:
+                    maintenance_task = asyncio.create_task(
+                        retention_maintenance_loop()
+                    )
                 if (
                     owns_session_factory
                     and app.state.settings.rag_coverage_warmup_enabled
@@ -1753,6 +2466,13 @@ def create_app(
                     and app.state.settings.rerank_heartbeat_enabled
                 ):
                     rerank_task = asyncio.create_task(rerank_warmup_loop())
+                if app.state.settings.llm_health_check_enabled:
+                    llm_health_task = asyncio.create_task(llm_health_loop())
+                if (
+                    app.state.settings.site_url
+                    and app.state.settings.site_check_on_startup
+                ):
+                    app.state.site_version.check(force=True)
             yield
         finally:
             for task in (
@@ -1761,6 +2481,8 @@ def create_app(
                 coverage_task,
                 staleness_task,
                 rerank_task,
+                llm_health_task,
+                maintenance_task,
             ):
                 if task is not None:
                     task.cancel()
@@ -1788,8 +2510,10 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.settings = settings
+    app.state.site_version = SiteVersionService(settings)
     app.state.data_dir = resolved_data_dir
     app.state.session_factory = session_factory
+    app.state.graph_service = None
     app.state.engine = None
     app.state.demo_query_engine = None
     app.state.demo_query_session_factory = None
@@ -1811,6 +2535,14 @@ def create_app(
     app.state.demo_limiter = DemoRateLimiter()
     app.state.auth_limiter = DemoRateLimiter()
     app.state.csp_limiter = DemoRateLimiter()
+    app.state.sse_tickets = {}
+    app.state.sse_ticket_lock = threading.Lock()
+    access_logger = logging.getLogger("uvicorn.access")
+    if not any(
+        isinstance(item, _TicketRedactionFilter)
+        for item in access_logger.filters
+    ):
+        access_logger.addFilter(_TicketRedactionFilter())
     app.state.rag_admission = RagAdmission(
         max_concurrency=settings.rag_admission_max_concurrency,
         max_queue=settings.rag_admission_max_queue,
@@ -1900,6 +2632,20 @@ def create_app(
         )
         payload["endpoints"] = _api_endpoint_catalog(app)
         return payload
+
+    def _query_session_factory(request: Request):
+        if not _is_demo_visitor(request):
+            return app.state.session_factory
+        factory = app.state.demo_query_session_factory
+        if factory is None:
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "message": "展示資料查詢未設定。",
+                    "code": "demo_data_unavailable",
+                },
+            )
+        return factory
 
     def _ollama_allowed_hosts() -> tuple[str, ...]:
         return allowed_hosts_from_settings(
@@ -2094,7 +2840,11 @@ def create_app(
                                 "detail": "跨站請求不可寫入本機管理 API。"
                             },
                         )
-                elif principal.source in {"google", "anonymous"}:
+                elif principal.source in {
+                    "google",
+                    "anonymous",
+                    "admin_token",
+                }:
                     if not origin_allowed(
                         request,
                         current,
@@ -2104,10 +2854,10 @@ def create_app(
                         return JSONResponse(
                             status_code=403,
                             content={
-                                "detail": "不允許的 Origin 對展示或登入工作階段寫入。"
+                                "detail": "不允許的 Origin 對展示、登入或管理權杖工作階段寫入。"
                             },
                         )
-                    if principal.source == "google":
+                    if principal.source in {"google", "admin_token"}:
                         sec_fetch_site = request.headers.get("Sec-Fetch-Site")
                         if sec_fetch_site is not None and sec_fetch_site not in {
                             "same-origin",
@@ -2120,11 +2870,37 @@ def create_app(
                                     "detail": "跨站請求不可寫入管理 API。"
                                 },
                             )
-            return await call_next(request)
+            response = await call_next(request)
+            if (
+                principal.is_admin
+                and request.method not in {"GET", "HEAD", "OPTIONS"}
+                and not path.startswith("/api/auth/")
+            ):
+                await asyncio.to_thread(
+                    record_security_event,
+                    app.state.session_factory,
+                    current,
+                    event_type="admin.write",
+                    outcome=(
+                        "success" if response.status_code < 400 else "failure"
+                    ),
+                    actor=str(getattr(principal, "email", "") or ""),
+                    source=str(getattr(principal, "source", "") or ""),
+                    request=request,
+                    detail={"status_code": int(response.status_code)},
+                )
+            return response
 
         if path == "/api/events/stream":
             ticket = str(request.query_params.get("ticket") or "")
-            if _valid_sse_ticket(ticket, session_secret(current)):
+            if _valid_sse_ticket(
+                ticket,
+                session_secret(current),
+                store=app.state.sse_tickets,
+                lock=app.state.sse_ticket_lock,
+                client_ip=client_ip_key(effective_client_ip(request)),
+            ):
+                request.state.sse_ticket_valid = True
                 return await call_next(request)
 
         admin_expected = str(current.admin_token or "")
@@ -2152,6 +2928,10 @@ def create_app(
         if principal is None:
             principal = _resolve_principal(request, current)
         session = read_session(request, current)
+        if session is not None and not _session_is_active(
+            app.state.session_factory, session
+        ):
+            session = None
         payload = {
             # Keep the existing auth/me contract: local bypass and admin
             # tokens are request credentials, not a browser login session.
@@ -2179,6 +2959,32 @@ def create_app(
         state = load_demo_state(app.state.session_factory, app.state.settings)
         return JSONResponse(
             content=public_demo_payload(state),
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/api/admin/site")
+    def admin_site_version() -> JSONResponse:
+        return JSONResponse(
+            content=app.state.site_version.snapshot(),
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/admin/site/check")
+    def admin_site_check() -> JSONResponse:
+        return JSONResponse(
+            content=app.state.site_version.check(force=True),
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/admin/site/deploy")
+    def admin_site_deploy() -> JSONResponse:
+        try:
+            payload = app.state.site_version.start_deploy()
+        except SiteVersionError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return JSONResponse(
+            status_code=202,
+            content=payload,
             headers={"Cache-Control": "no-store"},
         )
 
@@ -2251,11 +3057,48 @@ def create_app(
             headers={"Cache-Control": "no-store"},
         )
 
+    @app.get("/api/admin/security-audit")
+    def admin_security_audit(limit: int = 100) -> JSONResponse:
+        return JSONResponse(
+            content={
+                "events": list_security_events(
+                    app.state.session_factory, limit=limit
+                ),
+                "retention_days": SECURITY_AUDIT_RETENTION_DAYS,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    def audit_auth(
+        request: Request,
+        *,
+        event_type: str,
+        outcome: str,
+        actor: str = "",
+        detail: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        record_security_event(
+            app.state.session_factory,
+            app.state.settings,
+            event_type=event_type,
+            outcome=outcome,
+            actor=actor,
+            source="google",
+            request=request,
+            detail=detail,
+        )
+
     @app.get("/api/auth/google/start", name="google_start")
     def google_start(request: Request) -> RedirectResponse:
         current = app.state.settings
         target = safe_next_url(request.query_params.get("next"), request, current)
         if not google_login_enabled(current):
+            audit_auth(
+                request,
+                event_type="auth.google_start",
+                outcome="failure",
+                detail={"reason": "google_not_configured"},
+            )
             return redirect_with_auth(target, error="google_not_configured")
         state = new_oauth_state()
         state_token = make_oauth_state_token(state, target, current)
@@ -2280,18 +3123,36 @@ def create_app(
         if not state_data or not hmac.compare_digest(
             str(state_data.get("state") or ""), state
         ):
+            audit_auth(
+                request,
+                event_type="auth.google_login",
+                outcome="failure",
+                detail={"reason": "state_mismatch"},
+            )
             response = redirect_with_auth("/", error="state_mismatch")
             clear_oauth_state_cookie(response)
             return response
 
         target = safe_next_url(state_data.get("next"), request, current)
         if request.query_params.get("error"):
+            audit_auth(
+                request,
+                event_type="auth.google_login",
+                outcome="failure",
+                detail={"reason": "access_denied"},
+            )
             response = redirect_with_auth(target, error="access_denied")
             clear_oauth_state_cookie(response)
             return response
 
         code = str(request.query_params.get("code") or "")
         if not code or not google_login_enabled(current):
+            audit_auth(
+                request,
+                event_type="auth.google_login",
+                outcome="failure",
+                detail={"reason": "oauth_failed"},
+            )
             response = redirect_with_auth(target, error="oauth_failed")
             clear_oauth_state_cookie(response)
             return response
@@ -2306,29 +3167,67 @@ def create_app(
             )
         except Exception:
             logger.exception("Google OAuth code exchange failed")
+            audit_auth(
+                request,
+                event_type="auth.google_login",
+                outcome="failure",
+                detail={"reason": "oauth_exchange_failed"},
+            )
             response = redirect_with_auth(target, error="oauth_failed")
             clear_oauth_state_cookie(response)
             return response
 
         if not email_verified(user):
+            audit_auth(
+                request,
+                event_type="auth.google_login",
+                outcome="failure",
+                detail={"reason": "email_unverified"},
+            )
             response = redirect_with_auth(target, error="email_unverified")
             clear_oauth_state_cookie(response)
             return response
 
         email = str(user.get("email") or "").strip().lower()
         if not allowed_email(email, current):
+            audit_auth(
+                request,
+                event_type="auth.google_login",
+                outcome="denied",
+                detail={"reason": "not_allowed", "email": email[:320]},
+            )
             response = redirect_with_auth(target, error="not_allowed")
             clear_oauth_state_cookie(response)
             return response
 
         try:
-            token = make_session_token(user, current)
+            session_version = get_session_epoch(
+                app.state.session_factory, email
+            )
+            token = make_session_token(
+                user,
+                current,
+                session_version=session_version,
+            )
         except ValueError:
             logger.exception("Google login session secret is not configured")
+            audit_auth(
+                request,
+                event_type="auth.google_login",
+                outcome="failure",
+                detail={"reason": "session_secret_missing"},
+            )
             response = redirect_with_auth(target, error="oauth_failed")
             clear_oauth_state_cookie(response)
             return response
 
+        audit_auth(
+            request,
+            event_type="auth.google_login",
+            outcome="success",
+            actor=email,
+            detail={"email": email[:320]},
+        )
         response = redirect_with_auth(target, ok=True)
         set_session_cookie(response, request, current, token)
         clear_oauth_state_cookie(response)
@@ -2338,20 +3237,114 @@ def create_app(
     @app.post("/api/auth/logout")
     def auth_logout(request: Request) -> JSONResponse:
         current = app.state.settings
+        if request.headers.get("Sec-Fetch-Site") == "cross-site":
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "跨站請求不可登出。"},
+            )
         if not origin_allowed(request, current, cors_origins):
             return JSONResponse(
                 status_code=403,
                 content={"detail": "不允許的 Origin。"},
             )
+        session = read_session(request, current)
+        if session is not None:
+            jti = str(session.get("jti") or "").strip()
+            if jti:
+                try:
+                    revoke_session(
+                        app.state.session_factory,
+                        jti,
+                        int(session.get("exp") or 0),
+                    )
+                except Exception:
+                    logger.warning(
+                        "failed to persist session revocation", exc_info=True
+                    )
+        principal = getattr(request.state, "principal", None)
+        record_security_event(
+            app.state.session_factory,
+            current,
+            event_type="auth.logout",
+            outcome="success",
+            actor=str((session or {}).get("email") or ""),
+            source=(
+                "google"
+                if session is not None
+                else str(getattr(principal, "source", "") or "")
+            ),
+            request=request,
+            detail={"had_session": session is not None},
+        )
         response = JSONResponse({"ok": True})
         clear_session_cookie(response)
         clear_oauth_state_cookie(response)
         response.headers["Cache-Control"] = "no-store"
         return response
 
+    @app.post("/api/auth/logout-all")
+    def auth_logout_all(request: Request) -> JSONResponse:
+        current = app.state.settings
+        if request.headers.get("Sec-Fetch-Site") == "cross-site":
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "跨站請求不可登出。"},
+            )
+        if not origin_allowed(request, current, cors_origins):
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "不允許的 Origin。"},
+            )
+        session = read_session(request, current)
+        if session is None or not _session_is_active(
+            app.state.session_factory, session
+        ):
+            response = JSONResponse({"ok": True, "revoked": "none"})
+            clear_session_cookie(response)
+            clear_oauth_state_cookie(response)
+            response.headers["Cache-Control"] = "no-store"
+            return response
+        email = str(session.get("email") or "").strip().lower()
+        if not email:
+            response = JSONResponse({"ok": True, "revoked": "none"})
+            clear_session_cookie(response)
+            clear_oauth_state_cookie(response)
+            response.headers["Cache-Control"] = "no-store"
+            return response
+        try:
+            epoch = revoke_all_sessions(app.state.session_factory, email)
+        except Exception:
+            logger.exception("failed to revoke all sessions")
+            return JSONResponse(
+                status_code=503,
+                content={"detail": "無法撤銷工作階段，請稍後再試。"},
+            )
+        record_security_event(
+            app.state.session_factory,
+            current,
+            event_type="auth.logout_all",
+            outcome="success",
+            actor=email,
+            source="google",
+            request=request,
+            detail={"epoch": int(epoch)},
+        )
+        response = JSONResponse({"ok": True, "revoked": "all"})
+        clear_session_cookie(response)
+        clear_oauth_state_cookie(response)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     @app.post("/api/auth/sse-ticket")
-    def sse_ticket() -> Dict[str, Any]:
-        ticket = _make_sse_ticket(session_secret(app.state.settings))
+    def sse_ticket(request: Request) -> Dict[str, Any]:
+        principal = getattr(request.state, "principal", None)
+        ticket = _make_sse_ticket(
+            session_secret(app.state.settings),
+            store=app.state.sse_tickets,
+            lock=app.state.sse_ticket_lock,
+            client_ip=client_ip_key(effective_client_ip(request)),
+            binding=_sse_principal_binding(principal),
+        )
         return {
             "ticket": ticket,
             "expires_in": SSE_TICKET_TTL_SECONDS if ticket else 0,
@@ -2377,6 +3370,7 @@ def create_app(
         if skipped:
             return await call_next(request)
 
+        path = _telemetry_path(path)
         started_at = datetime.now(timezone.utc)
         started = time.perf_counter()
         request_id = str(
@@ -3527,6 +4521,7 @@ def create_app(
                 decision=request_body.decision,
                 reviewer=_actor(request, request_body.reviewer),
                 rubric_scores=request_body.rubric_scores,
+                reasons=request_body.reasons,
                 comment=request_body.comment,
             )
         except QuestionBankError as exc:
@@ -3550,10 +4545,12 @@ def create_app(
     def question_bank_export(
         status: str = "accepted",
         include_deleted: bool = False,
+        include_holdout: bool = False,
     ) -> Dict[str, Any]:
         listing = list_items(
             app.state.session_factory,
             status=status,
+            visibility="" if include_holdout else "shared",
             include_deleted=include_deleted,
             limit=200,
         )
@@ -3777,6 +4774,21 @@ def create_app(
             ),
         }
 
+    @app.get("/api/llm/health")
+    def llm_health() -> Dict[str, Any]:
+        runtime = runtime_settings(
+            app.state.settings, app.state.session_factory
+        )
+        return {
+            "primary_url": runtime.llm_url,
+            "fallback_url": runtime.llm_fallback_url,
+            "embedding_url": runtime.embedding_url,
+            "embedding_fallback_url": runtime.embedding_fallback_url,
+            "rerank_url": runtime.rerank_url,
+            "rerank_fallback_url": runtime.rerank_fallback_url,
+            "providers": llm_health_snapshot(),
+        }
+
     @app.get("/api/llm/models")
     def llm_models() -> Dict[str, Any]:
         return _llm_models_payload(
@@ -3947,6 +4959,7 @@ def create_app(
                 settings=runtime_settings(
                     app.state.settings, app.state.session_factory
                 ),
+                include_internal_columns=not demo_visitor,
             )
 
         try:
@@ -3989,6 +5002,7 @@ def create_app(
 
     @app.get("/api/data/suggest")
     def data_suggest(
+        request: Request,
         kind: str,
         query: str = "",
         limit: int = 12,
@@ -3998,13 +5012,15 @@ def create_app(
                 kind=kind,
                 query=query,
                 limit=limit,
-                session_factory=app.state.session_factory,
+                session_factory=_query_session_factory(request),
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.get("/api/judgment")
-    def judgment_detail(jid: str, source: str = "postgres") -> Dict[str, Any]:
+    def judgment_detail(
+        request: Request, jid: str, source: str = "postgres"
+    ) -> Dict[str, Any]:
         try:
             with trace_segment(
                 "api.endpoint",
@@ -4019,9 +5035,12 @@ def create_app(
                 if source not in {"", "postgres"}:
                     raise ValueError(f"不支援的判決來源：{source}")
                 return get_judgment_detail(
-                    session_factory=app.state.session_factory,
+                    session_factory=_query_session_factory(request),
                     jid=jid,
+                    include_internal_fields=not _is_demo_visitor(request),
                 )
+        except HTTPException:
+            raise
         except FileNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except LookupError as exc:
@@ -4036,6 +5055,7 @@ def create_app(
 
     @app.get("/api/law")
     def law_detail(
+        request: Request,
         law_key: str,
         source_type: Optional[str] = None,
         version_id: Optional[int] = None,
@@ -4054,13 +5074,15 @@ def create_app(
                 },
             ):
                 return get_law_detail(
-                    session_factory=app.state.session_factory,
+                    session_factory=_query_session_factory(request),
                     data_dir=app.state.data_dir,
                     law_key=law_key,
                     source_type=source_type,
                     version_id=version_id,
                     article_no=article_no,
                 )
+        except HTTPException:
+            raise
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ValueError as exc:
@@ -4073,12 +5095,29 @@ def create_app(
 
     @app.get("/api/schema/suggest")
     def schema_suggest(
+        request: Request,
         database: str,
         table: str,
         column: str,
         q: str = "",
         limit: int = 1000,
     ) -> Dict[str, Any]:
+        demo_visitor = _is_demo_visitor(request)
+        if demo_visitor and column in _DEMO_SCHEMA_BLOCKED_COLUMNS.get(
+            table, frozenset()
+        ):
+            return {
+                "status": "ok",
+                "database": database,
+                "table": table,
+                "column": column,
+                "query": q,
+                "values": [],
+                "total": 0,
+                "truncated": False,
+                "warnings": ["此欄位未開放展示。"],
+                "duration_ms": 0,
+            }
         try:
             with trace_segment(
                 "api.endpoint",
@@ -4091,16 +5130,21 @@ def create_app(
                     "query_length": len(q or ""),
                 },
             ):
-                return schema_suggestions(
+                payload = schema_suggestions(
                     database=database,
                     table=table,
                     column=column,
                     query=q,
                     limit=limit,
-                    session_factory=app.state.session_factory,
+                    session_factory=_query_session_factory(request),
                     data_dir=app.state.data_dir,
                     settings=settings,
                 )
+                if demo_visitor:
+                    return sanitize_query_payload(payload)
+                return payload
+        except HTTPException:
+            raise
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except Exception as exc:
@@ -4205,6 +5249,941 @@ def create_app(
                 detail=f"效能報表失敗：{exc.__class__.__name__}: {exc}",
             ) from exc
 
+    @app.post("/api/rag/share")
+    def rag_share_create(request: RagShareRequest) -> JSONResponse:
+        turns = _sanitize_rag_share_turns(request.turns)
+        now = datetime.now(timezone.utc)
+        expires_at = now + timedelta(hours=_RAG_SHARE_TTL_HOURS)
+        title = str(request.title or "").strip()[:200]
+        token = ""
+        with app.state.session_factory() as session:
+            session.execute(
+                delete(RagShareSnapshot).where(
+                    RagShareSnapshot.expires_at < now
+                )
+            )
+            for _ in range(5):
+                candidate = secrets.token_urlsafe(16)
+                if session.get(RagShareSnapshot, candidate) is None:
+                    token = candidate
+                    break
+            if not token:
+                raise HTTPException(
+                    status_code=503,
+                    detail="無法建立分享連結，請稍後再試。",
+                )
+            session.add(
+                RagShareSnapshot(
+                    token=token,
+                    title=title,
+                    turns=turns,
+                    created_at=now,
+                    expires_at=expires_at,
+                )
+            )
+            session.commit()
+        return JSONResponse(
+            {
+                "id": token,
+                "expires_at": expires_at.isoformat(),
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/api/rag/share/{share_id}")
+    def rag_share_get(share_id: str) -> JSONResponse:
+        share_id = str(share_id or "").strip()
+        if not share_id or len(share_id) > 64:
+            raise HTTPException(status_code=404, detail="分享連結不存在。")
+        now = datetime.now(timezone.utc)
+        with app.state.session_factory() as session:
+            row = session.get(RagShareSnapshot, share_id)
+            if row is None or (_utc_aware(row.expires_at) or now) <= now:
+                raise HTTPException(status_code=404, detail="分享連結不存在或已過期。")
+            payload = {
+                "id": row.token,
+                "title": row.title or "",
+                "turns": row.turns or [],
+                "created_at": (
+                    _utc_aware(row.created_at).isoformat()
+                    if _utc_aware(row.created_at)
+                    else None
+                ),
+                "expires_at": (
+                    _utc_aware(row.expires_at).isoformat()
+                    if _utc_aware(row.expires_at)
+                    else None
+                ),
+            }
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/rag/feedback/stats")
+    def rag_feedback_stats() -> JSONResponse:
+        payload = feedback_stats(app.state.session_factory)
+        payload["reason_options"] = [
+            {"code": code, "label": label}
+            for code, label in FEEDBACK_REASONS.items()
+        ]
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/rag/feedback/export")
+    def rag_feedback_export(
+        sentiment: str = "unsatisfied",
+        status: str = "",
+        severity: str = "",
+        reason: str = "",
+        keyword: str = "",
+        from_date: str = "",
+        to_date: str = "",
+        limit: int = 500,
+    ) -> Response:
+        filters = {
+            "sentiment": sentiment,
+            "status": status,
+            "severity": severity,
+            "reason": reason,
+            "keyword": keyword,
+            "from_date": from_date,
+            "to_date": to_date,
+        }
+        try:
+            rows = export_agent_feedback(
+                app.state.session_factory,
+                filters=filters,
+                limit=limit,
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        record_feedback_export(
+            app.state.session_factory,
+            app.state.settings,
+            filters=filters,
+            feedback_ids=[int(row["feedback_id"]) for row in rows],
+            format="jsonl",
+        )
+        body = "\n".join(
+            json.dumps(row, ensure_ascii=False, default=str) for row in rows
+        )
+        if body:
+            body += "\n"
+        return Response(
+            content=body,
+            media_type="application/x-ndjson; charset=utf-8",
+            headers={
+                "Cache-Control": "no-store",
+                "Content-Disposition": (
+                    'attachment; filename="rag-feedback-agent.jsonl"'
+                ),
+            },
+        )
+
+    @app.get("/api/rag/feedback-issues")
+    def rag_feedback_issues(
+        status: str = "",
+        root_cause_stage: str = "",
+        limit: int = 100,
+    ) -> JSONResponse:
+        payload = list_feedback_issues(
+            app.state.session_factory,
+            status=status,
+            root_cause_stage=root_cause_stage,
+            limit=limit,
+        )
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/rag/feedback-issues")
+    def rag_feedback_issue_create(
+        request: RagFeedbackIssueCreateRequest,
+        http_request: Request,
+    ) -> JSONResponse:
+        try:
+            payload = create_feedback_issue(
+                app.state.session_factory,
+                title=request.title,
+                description=request.description,
+                root_cause_stage=request.root_cause_stage,
+                severity=request.severity,
+                actor=_demo_actor(http_request),
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(payload, status_code=201)
+
+    @app.get("/api/rag/feedback-issues/{issue_id}")
+    def rag_feedback_issue_detail(
+        issue_id: int, days: int = 30
+    ) -> JSONResponse:
+        try:
+            payload = get_feedback_issue_detail(
+                app.state.session_factory, issue_id, days=days
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.patch("/api/rag/feedback-issues/{issue_id}")
+    def rag_feedback_issue_update(
+        issue_id: int,
+        request: RagFeedbackIssueUpdateRequest,
+    ) -> JSONResponse:
+        try:
+            payload = update_feedback_issue(
+                app.state.session_factory,
+                issue_id,
+                request.model_dump(exclude_unset=True),
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/rag/holdout-rotations")
+    def rag_holdout_rotation_list(
+        status: str = "pending", limit: int = 50
+    ) -> JSONResponse:
+        try:
+            payload = list_holdout_rotations(
+                app.state.session_factory, status=status, limit=limit
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/rag/holdout-rotations/plan")
+    def rag_holdout_rotation_plan(
+        request: RagHoldoutRotationPlanRequest,
+        http_request: Request,
+    ) -> JSONResponse:
+        actor = str(
+            getattr(http_request.state, "admin_subject", "") or "admin"
+        )
+        try:
+            payload = plan_holdout_rotation(
+                app.state.session_factory,
+                actor=actor,
+                max_retirements=request.max_retirements,
+                min_holdout=request.min_holdout,
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/rag/holdout-rotations/{rotation_id}/apply")
+    def rag_holdout_rotation_apply(
+        rotation_id: int,
+        request: RagHoldoutRotationReviewRequest,
+        http_request: Request,
+    ) -> JSONResponse:
+        actor = str(
+            getattr(http_request.state, "admin_subject", "") or "admin"
+        )
+        try:
+            payload = apply_holdout_rotation(
+                app.state.session_factory,
+                rotation_id,
+                actor=actor,
+                review_comment=request.review_comment,
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/rag/holdout-rotations/{rotation_id}/reject")
+    def rag_holdout_rotation_reject(
+        rotation_id: int,
+        request: RagHoldoutRotationReviewRequest,
+        http_request: Request,
+    ) -> JSONResponse:
+        actor = str(
+            getattr(http_request.state, "admin_subject", "") or "admin"
+        )
+        try:
+            payload = reject_holdout_rotation(
+                app.state.session_factory,
+                rotation_id,
+                actor=actor,
+                review_comment=request.review_comment,
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/rag/feedback-issues/{issue_id}/batch")
+    def rag_feedback_issue_batch(
+        issue_id: int,
+        request: RagFeedbackIssueBatchRequest,
+        http_request: Request,
+    ) -> JSONResponse:
+        actor = str(
+            getattr(http_request.state, "admin_subject", "") or "admin"
+        )
+        try:
+            payload = batch_update_feedback_issue(
+                app.state.session_factory,
+                issue_id,
+                action=request.action,
+                feedback_ids=request.feedback_ids,
+                expected_behavior=request.expected_behavior,
+                linked_pr_url=request.linked_pr_url,
+                review_comment=request.review_comment,
+                actionable=request.actionable,
+                expected_version=request.expected_version,
+                actor=actor,
+                settings=app.state.settings,
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/rag/feedback/evaluate")
+    def rag_feedback_evaluate(
+        request: RagFeedbackEvaluateRequest,
+        http_request: Request,
+    ) -> JSONResponse:
+        try:
+            payload = evaluate_feedback_batch(
+                app.state.session_factory,
+                runtime_settings(
+                    app.state.settings, app.state.session_factory
+                ),
+                feedback_ids=request.feedback_ids,
+                filters=request.filters,
+                limit=request.limit,
+                actor=_demo_actor(http_request),
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/rag/feedback/evaluations")
+    def rag_feedback_evaluations(limit: int = 20) -> JSONResponse:
+        payload = list_feedback_evaluations(
+            app.state.session_factory, limit=limit
+        )
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/rag/feedback/review-queue")
+    def rag_review_queue(
+        limit: int = 20,
+        scan_limit: int = 500,
+    ) -> JSONResponse:
+        payload = list_review_candidates(
+            app.state.session_factory,
+            limit=limit,
+            scan_limit=scan_limit,
+        )
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/rag/feedback/review-queue/{request_id}")
+    def rag_review_candidate(request_id: str) -> JSONResponse:
+        try:
+            payload = get_review_candidate(
+                app.state.session_factory, request_id
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/rag/feedback/review-queue/{request_id}/review")
+    def rag_review_candidate_mark(
+        request_id: str,
+        request: RagReviewCandidateRequest,
+        http_request: Request,
+    ) -> JSONResponse:
+        try:
+            payload = mark_review_candidate(
+                app.state.session_factory,
+                request_id,
+                status=request.status,
+                actor=_demo_actor(http_request),
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/rag/feedback/experiments")
+    def rag_feedback_experiment(
+        request: RagFeedbackExperimentRequest,
+        http_request: Request,
+    ) -> JSONResponse:
+        try:
+            payload = run_feedback_experiment(
+                app.state.session_factory,
+                runtime_settings(
+                    app.state.settings, app.state.session_factory
+                ),
+                variants=request.variants,
+                feedback_ids=request.feedback_ids,
+                filters=request.filters,
+                limit=request.limit,
+                actor=_demo_actor(http_request),
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/rag/feedback/experiments")
+    def rag_feedback_experiments(limit: int = 20) -> JSONResponse:
+        payload = list_feedback_experiments(
+            app.state.session_factory, limit=limit
+        )
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/rag/feedback/report")
+    def rag_feedback_report(days: int = 7) -> JSONResponse:
+        payload = build_quality_report(
+            app.state.session_factory, days=days
+        )
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/rag/opencode/summary")
+    def rag_opencode_summary() -> JSONResponse:
+        return JSONResponse(
+            opencode_summary(app.state.session_factory),
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/api/rag/opencode/queue")
+    def rag_opencode_queue(limit: int = Query(50, ge=1, le=100)) -> JSONResponse:
+        return JSONResponse(
+            list_opencode_queue(app.state.session_factory, limit=limit),
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/api/rag/opencode/batches")
+    def rag_opencode_batches(limit: int = Query(30, ge=1, le=100)) -> JSONResponse:
+        return JSONResponse(
+            list_opencode_batches(app.state.session_factory, limit=limit),
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/rag/opencode/batches", status_code=201)
+    def rag_opencode_batch_create(
+        request: RagOpencodeBatchCreateRequest,
+        http_request: Request,
+    ) -> JSONResponse:
+        try:
+            payload = create_opencode_batch(
+                app.state.session_factory,
+                runtime_settings(app.state.settings, app.state.session_factory),
+                feedback_ids=request.feedback_ids,
+                actor=_demo_actor(http_request),
+                title=request.title,
+                summary=request.summary,
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(
+            payload,
+            status_code=201,
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/api/rag/opencode/batches/{batch_id}")
+    def rag_opencode_batch_detail(batch_id: int) -> JSONResponse:
+        try:
+            payload = get_opencode_batch(app.state.session_factory, batch_id)
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.patch("/api/rag/opencode/batches/{batch_id}")
+    def rag_opencode_batch_update(
+        batch_id: int,
+        request: RagOpencodeBatchUpdateRequest,
+        http_request: Request,
+    ) -> JSONResponse:
+        try:
+            payload = update_opencode_batch(
+                app.state.session_factory,
+                batch_id,
+                request.model_dump(exclude_unset=True),
+                actor=_demo_actor(http_request),
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/rag/opencode/batches/{batch_id}/deliver")
+    def rag_opencode_batch_deliver(
+        batch_id: int, http_request: Request
+    ) -> JSONResponse:
+        try:
+            payload = deliver_opencode_batch(
+                app.state.session_factory,
+                runtime_settings(app.state.settings, app.state.session_factory),
+                batch_id,
+                actor=_demo_actor(http_request),
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/rag/opencode/batches/{batch_id}/rerun")
+    def rag_opencode_batch_rerun(
+        batch_id: int,
+        request: RagOpencodeRerunRequest,
+        http_request: Request,
+    ) -> JSONResponse:
+        try:
+            payload = rerun_opencode_batch(
+                app.state.session_factory,
+                runtime_settings(app.state.settings, app.state.session_factory),
+                batch_id,
+                actor=_demo_actor(http_request),
+                limit=request.limit,
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/rag/opencode/batches/{batch_id}/handoff")
+    def rag_opencode_batch_handoff(batch_id: int) -> Response:
+        try:
+            filename, content = handoff_archive(
+                app.state.session_factory, batch_id
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return Response(
+            content=content,
+            media_type="application/zip",
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"',
+                "Cache-Control": "no-store",
+            },
+        )
+
+    @app.patch(
+        "/api/rag/opencode/batches/{batch_id}/items/{item_id}"
+    )
+    def rag_opencode_batch_item_update(
+        batch_id: int,
+        item_id: int,
+        request: RagOpencodeItemUpdateRequest,
+        http_request: Request,
+    ) -> JSONResponse:
+        try:
+            payload = update_opencode_item(
+                app.state.session_factory,
+                batch_id,
+                item_id,
+                request.model_dump(exclude_unset=True),
+                actor=_demo_actor(http_request),
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.post(
+        "/api/rag/opencode/batches/{batch_id}/items/{item_id}/accept"
+    )
+    def rag_opencode_batch_item_accept(
+        batch_id: int,
+        item_id: int,
+        request: RagOpencodeReviewRequest,
+        http_request: Request,
+    ) -> JSONResponse:
+        try:
+            payload = accept_opencode_item(
+                app.state.session_factory,
+                batch_id,
+                item_id,
+                actor=_demo_actor(http_request),
+                review_comment=request.review_comment,
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.post(
+        "/api/rag/opencode/batches/{batch_id}/items/{item_id}/reject"
+    )
+    def rag_opencode_batch_item_reject(
+        batch_id: int,
+        item_id: int,
+        request: RagOpencodeReviewRequest,
+        http_request: Request,
+    ) -> JSONResponse:
+        try:
+            payload = reject_opencode_item(
+                app.state.session_factory,
+                batch_id,
+                item_id,
+                actor=_demo_actor(http_request),
+                review_comment=request.review_comment,
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/rag/opencode/batches/{batch_id}/accept")
+    def rag_opencode_batch_accept(
+        batch_id: int,
+        request: RagOpencodeReviewRequest,
+        http_request: Request,
+    ) -> JSONResponse:
+        try:
+            payload = accept_opencode_batch(
+                app.state.session_factory,
+                batch_id,
+                actor=_demo_actor(http_request),
+                review_comment=request.review_comment,
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/speckit/documents")
+    def speckit_documents() -> JSONResponse:
+        return JSONResponse(
+            list_speckit_documents(),
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/api/speckit/document")
+    def speckit_document(
+        path: str = Query(..., min_length=1, max_length=500),
+    ) -> JSONResponse:
+        try:
+            payload = read_speckit_document(path)
+        except SpeckitError as exc:
+            return _speckit_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/requirements/file")
+    def requirements_file(
+        path: str = Query(..., min_length=1, max_length=500),
+    ) -> JSONResponse:
+        try:
+            payload = read_requirement_file(path)
+        except RequirementFileError as exc:
+            return _requirement_file_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/speckit/implementation")
+    def speckit_implementation() -> JSONResponse:
+        return JSONResponse(
+            list_speckit_implementation(),
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/api/speckit/acceptance")
+    def speckit_acceptance() -> JSONResponse:
+        return JSONResponse(
+            list_speckit_acceptance(),
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/speckit/acceptance/bulk")
+    def speckit_acceptance_bulk_update(
+        request: SpeckitAcceptanceBulkRequest,
+        http_request: Request,
+    ) -> JSONResponse:
+        try:
+            payload = update_speckit_acceptance_document(
+                request.document,
+                status=request.status,
+                actor=_demo_actor(http_request),
+            )
+        except SpeckitError as exc:
+            return _speckit_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/speckit/acceptance/items/{item_id}")
+    def speckit_acceptance_item_update(
+        item_id: str,
+        request: SpeckitAcceptanceUpdateRequest,
+        http_request: Request,
+    ) -> JSONResponse:
+        try:
+            payload = update_speckit_acceptance_item(
+                item_id,
+                status=request.status,
+                note=request.note,
+                actor=_demo_actor(http_request),
+            )
+        except SpeckitError as exc:
+            return _speckit_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/speckit/records")
+    def speckit_records(
+        status: str = "",
+        q: str = "",
+        limit: int = Query(100, ge=1, le=200),
+        offset: int = Query(0, ge=0),
+    ) -> JSONResponse:
+        try:
+            payload = list_speckit_records(
+                status=status,
+                query=q,
+                limit=limit,
+                offset=offset,
+            )
+        except SpeckitError as exc:
+            return _speckit_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    def _graph_service() -> Any:
+        service = getattr(app.state, "graph_service", None)
+        if service is None:
+            service = GraphQueryService.from_env()
+            app.state.graph_service = service
+        return service
+
+    @app.get("/api/graph/articles/search")
+    def graph_article_search(
+        q: str = Query("", max_length=100),
+        law_name: str = Query("", max_length=200),
+        limit: int = Query(20, ge=1, le=50),
+    ) -> JSONResponse:
+        if not str(q or "").strip():
+            return _graph_error_response(
+                GraphQueryError(
+                    "查詢字串不可為空。",
+                    status_code=422,
+                    code="invalid_query",
+                )
+            )
+        try:
+            items = _graph_service().search_articles(
+                q,
+                limit=limit,
+                law_name=law_name,
+            )
+        except GraphQueryError as exc:
+            return _graph_error_response(exc)
+        return JSONResponse(
+            {"items": items, "count": len(items)},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/api/graph/articles/relations")
+    def graph_article_relations(
+        law_name: str = Query("", max_length=200),
+        article_no: str = Query("", max_length=100),
+        source_type: str = Query("", max_length=20),
+        limit: int = Query(10, ge=1, le=100),
+        offset: int = Query(0, ge=0),
+        co_cited_limit: int = Query(20, ge=1, le=50),
+    ) -> JSONResponse:
+        try:
+            payload = _graph_service().article_relations(
+                law_name=law_name,
+                article_no=article_no,
+                source_type=source_type,
+                limit=limit,
+                offset=offset,
+                co_cited_limit=co_cited_limit,
+            )
+        except GraphQueryError as exc:
+            return _graph_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/graph/nodes/search")
+    def graph_node_search(
+        q: str = Query("", max_length=200),
+        limit: int = Query(12, ge=1, le=30),
+    ) -> JSONResponse:
+        if not str(q or "").strip():
+            return _graph_error_response(
+                GraphQueryError(
+                    "查詢字串不可為空。",
+                    status_code=422,
+                    code="invalid_query",
+                )
+            )
+        try:
+            items = _graph_service().search_nodes(q, limit=limit)
+        except GraphQueryError as exc:
+            return _graph_error_response(exc)
+        return JSONResponse(
+            {"items": items, "count": len(items)},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/api/graph/nodes/neighborhood")
+    def graph_node_neighborhood(
+        node_type: str = Query("", max_length=20),
+        node_id: str = Query("", max_length=200),
+        q: str = Query("", max_length=200),
+        depth: int = Query(2, ge=1, le=4),
+    ) -> JSONResponse:
+        try:
+            payload = _graph_service().node_neighborhood(
+                node_type=node_type,
+                node_id=node_id,
+                query=q,
+                depth=depth,
+            )
+        except GraphQueryError as exc:
+            return _graph_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/rag/feedback")
+    def rag_feedback_list(
+        page: int = Query(1, ge=1),
+        page_size: int = Query(25, ge=1, le=200),
+        sentiment: str = "",
+        status: str = "",
+        severity: str = "",
+        reason: str = "",
+        issue_id: str = "",
+        root_cause_stage: str = "",
+        answer_verdict: str = "",
+        expected_refusal: str = "",
+        keyword: str = "",
+        request_id: str = "",
+        from_date: str = "",
+        to_date: str = "",
+        actionable: str = "",
+        disposition: str = "",
+    ) -> JSONResponse:
+        try:
+            payload = list_feedback(
+                app.state.session_factory,
+                filters={
+                    "sentiment": sentiment,
+                    "status": status,
+                    "severity": severity,
+                    "reason": reason,
+                    "issue_id": issue_id,
+                    "root_cause_stage": root_cause_stage,
+                    "answer_verdict": answer_verdict,
+                    "expected_refusal": expected_refusal,
+                    "keyword": keyword,
+                    "request_id": request_id,
+                    "from_date": from_date,
+                    "to_date": to_date,
+                    "actionable": actionable,
+                    "disposition": disposition,
+                },
+                page=page,
+                page_size=page_size,
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        payload["stats"] = feedback_stats(app.state.session_factory)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/rag/feedback/{feedback_id}")
+    def rag_feedback_detail(feedback_id: int) -> JSONResponse:
+        try:
+            payload = get_feedback(
+                app.state.session_factory, feedback_id
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.patch("/api/rag/feedback/{feedback_id}")
+    def rag_feedback_update(
+        feedback_id: int,
+        request: RagFeedbackUpdateRequest,
+        http_request: Request,
+    ) -> JSONResponse:
+        updates = request.model_dump(exclude_unset=True)
+        try:
+            payload = update_feedback(
+                app.state.session_factory,
+                feedback_id,
+                updates,
+                actor=_demo_actor(http_request),
+                settings=app.state.settings,
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/rag/feedback/{feedback_id}/promote")
+    def rag_feedback_promote(
+        feedback_id: int,
+        http_request: Request,
+    ) -> JSONResponse:
+        try:
+            payload = promote_feedback_to_question_bank(
+                app.state.session_factory,
+                app.state.settings,
+                feedback_id,
+                actor=_demo_actor(http_request),
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(
+            payload,
+            status_code=200 if payload.get("reused") else 201,
+        )
+
+    @app.post("/api/rag/feedback/{feedback_id}/rerun")
+    def rag_feedback_rerun(feedback_id: int) -> JSONResponse:
+        try:
+            payload = rerun_feedback(
+                app.state.session_factory,
+                runtime_settings(
+                    app.state.settings, app.state.session_factory
+                ),
+                feedback_id,
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/rag/feedback")
+    def rag_feedback_create(
+        request: RagFeedbackRequest,
+        http_request: Request,
+    ) -> JSONResponse:
+        try:
+            payload = submit_feedback(
+                app.state.session_factory,
+                app.state.settings,
+                request_id=request.request_id,
+                feedback_token=request.feedback_token,
+                sentiment=request.sentiment,
+                reasons=request.reasons,
+                comment=request.comment,
+                user_answer=request.user_answer,
+                feedback_scope=request.feedback_scope,
+                client_ip=str(
+                    getattr(http_request.state, "client_ip", "")
+                    or effective_client_ip(http_request)
+                ),
+                is_demo=_is_demo_visitor(http_request),
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(
+            payload,
+            status_code=201,
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/rag/question-bank-candidate")
+    def rag_question_bank_candidate(
+        request: RagQuestionCandidateRequest,
+        http_request: Request,
+    ) -> JSONResponse:
+        try:
+            payload = create_question_candidate_from_interaction(
+                app.state.session_factory,
+                app.state.settings,
+                request_id=request.request_id,
+                feedback_token=request.feedback_token,
+                actor=_demo_actor(http_request),
+                client_ip=str(
+                    getattr(http_request.state, "client_ip", "")
+                    or effective_client_ip(http_request)
+                ),
+                is_demo=_is_demo_visitor(http_request),
+            )
+        except FeedbackError as exc:
+            return _feedback_error_response(exc)
+        return JSONResponse(
+            payload,
+            status_code=200 if payload.get("reused") else 201,
+            headers={"Cache-Control": "no-store"},
+        )
+
     @app.post("/api/rag/query")
     def rag_query(request: RagRequest, http_request: Request) -> Dict[str, Any]:
         demo_visitor = _is_demo_visitor(http_request)
@@ -4215,14 +6194,19 @@ def create_app(
                 function="rag_query",
                 params={"question_length": len(request.question)},
             ):
+                live_settings = runtime_settings(
+                    app.state.settings, app.state.session_factory
+                )
                 result = answer_question(
                     session_factory=app.state.session_factory,
                     question=request.question,
-                    settings=runtime_settings(
-                        app.state.settings, app.state.session_factory
-                    ),
+                    settings=live_settings,
                 )
                 flow = current_flow()
+                request_id = str(
+                    getattr(http_request.state, "request_id", "")
+                    or _incoming_request_id(http_request)
+                )
                 if flow is not None:
                     flow.set_metadata("question", request.question)
                     flow.set_metadata("answer", result.get("answer") or "")
@@ -4244,6 +6228,17 @@ def create_app(
                     result["pipeline_flow"] = _rag_pipeline_snapshot(
                         flow, app.state.session_factory
                     )
+                _feedback_capture(
+                    session_factory=app.state.session_factory,
+                    settings=live_settings,
+                    request=http_request,
+                    request_id=request_id,
+                    conversation_id=request.conversation_id,
+                    question=request.question,
+                    result=result,
+                    pipeline_flow=result.get("pipeline_flow"),
+                    is_demo=demo_visitor,
+                )
                 if demo_visitor:
                     add_demo_usage(
                         app.state.session_factory,
@@ -4319,13 +6314,14 @@ def create_app(
             status = "success"
             error_message = None
             result: Optional[Dict[str, Any]] = None
+            live_settings = runtime_settings(
+                app.state.settings, app.state.session_factory
+            )
             try:
                 result = answer_question(
                     session_factory=app.state.session_factory,
                     question=request.question,
-                    settings=runtime_settings(
-                        app.state.settings, app.state.session_factory
-                    ),
+                    settings=live_settings,
                     on_partial=emit_partial,
                     on_token=emit_token,
                     on_token_reset=reset_token,
@@ -4375,6 +6371,17 @@ def create_app(
                     result["pipeline_flow"] = _rag_pipeline_snapshot(
                         flow, app.state.session_factory
                     )
+                    _feedback_capture(
+                        session_factory=app.state.session_factory,
+                        settings=live_settings,
+                        request=http_request,
+                        request_id=request_id,
+                        conversation_id=request.conversation_id,
+                        question=request.question,
+                        result=result,
+                        pipeline_flow=result.get("pipeline_flow"),
+                        is_demo=demo_visitor,
+                    )
                     result = demo_result(result)
                     loop.call_soon_threadsafe(queue.put_nowait, ("result", result))
                 else:
@@ -4419,6 +6426,7 @@ def create_app(
             retrieval_ticket = None
             llm_ticket = None
             llm_started: Optional[float] = None
+            live_settings = app.state.settings
             try:
                 live_settings = runtime_settings(
                     app.state.settings, app.state.session_factory
@@ -4787,6 +6795,17 @@ def create_app(
                     result["pipeline_flow"] = _rag_pipeline_snapshot(
                         flow, app.state.session_factory
                     )
+                    _feedback_capture(
+                        session_factory=app.state.session_factory,
+                        settings=live_settings,
+                        request=http_request,
+                        request_id=request_id,
+                        conversation_id=request.conversation_id,
+                        question=request.question,
+                        result=result,
+                        pipeline_flow=result.get("pipeline_flow"),
+                        is_demo=demo_visitor,
+                    )
                     result = demo_result(result)
                     queue.put_nowait(("result", result))
                 else:
@@ -5007,6 +7026,9 @@ def main() -> int:
             log_level="info",
             proxy_headers=True,
             forwarded_allow_ips=args.forwarded_allow_ips,
+            # SSE clients keep connections open; do not let SIGTERM hang
+            # forever or launchd cannot restart the KeepAlive service.
+            timeout_graceful_shutdown=5,
         )
     else:
         uvicorn.run(
@@ -5016,6 +7038,7 @@ def main() -> int:
             log_level="info",
             proxy_headers=True,
             forwarded_allow_ips=args.forwarded_allow_ips,
+            timeout_graceful_shutdown=5,
         )
     return 0
 

@@ -1,15 +1,18 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from pathlib import Path
 
 import httpx
 import pytest
 from sqlalchemy import create_engine, select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from judgment.config import Settings
+from judgment.query_parser import parse_judgment_query
 from judgment.judgment_index import (
     build_index_text,
     cached_index_staleness,
@@ -31,6 +34,7 @@ from judgment.rag import (
     _raise_for_llm_status,
     _judgment_list_answer,
     _llm_request_payload,
+    _llm_request_timeout,
     _map_letter_markers,
     _CitationMarkerMapper,
     _citation_audit,
@@ -51,12 +55,22 @@ from judgment.rerank import RerankOutcome, RerankResult
 from judgment.law_rag import (
     _article_ref_key,
     _extract_article_refs,
+    _law_name_matches_text,
     _rrf_fuse,
     build_insurance_responsibility_framework,
+    is_financial_law_list_question,
+    is_financial_query,
     is_law_first_question,
+    is_law_overview_question,
     is_related_laws_question,
+    judgment_law_stats,
+    law_article_boundary_question,
+    law_boundary_answer,
+    is_unsupported_statistics_question,
     law_sources_for_question,
+    _law_article_metadata,
     select_law_articles,
+    structured_law_answer,
 )
 
 
@@ -369,6 +383,228 @@ def _security_law_articles() -> list[dict]:
         },
     ]
 
+
+
+def _security_law_overview_articles() -> list[dict]:
+    return [
+        {
+            "article_type": "C",
+            "article_no": "",
+            "article_content": "第 一 章 總則",
+        },
+        {
+            "article_type": "A",
+            "article_no": "第 1 條",
+            "article_content": "為發展國民經濟，並保障投資，特制定本法。",
+        },
+        {
+            "article_type": "A",
+            "article_no": "第 3 條",
+            "article_content": "本法所稱主管機關，為金融監督管理委員會。",
+        },
+        {
+            "article_type": "A",
+            "article_no": "第 6 條",
+            "article_content": "本法所稱有價證券，指政府債券、公司股票、公司債券及經主管機關核定之其他有價證券。",
+        },
+        {
+            "article_type": "C",
+            "article_no": "",
+            "article_content": "第 二 章 有價證券之募集、發行、私募及買賣",
+        },
+        {
+            "article_type": "A",
+            "article_no": "第 22 條",
+            "article_content": "有價證券之募集與發行，除政府債券或經主管機關核定之其他有價證券外，非經向主管機關申報生效後，不得為之。",
+        },
+        {
+            "article_type": "C",
+            "article_no": "",
+            "article_content": "第 七 章 罰則",
+        },
+        {
+            "article_type": "A",
+            "article_no": "第 171 條",
+            "article_content": "有下列情事之一者，處三年以上十年以下有期徒刑。",
+        },
+    ]
+
+
+def test_law_overview_question_detection() -> None:
+    sources = [{"law_name": "證券交易法"}]
+    assert is_law_overview_question("證券交易法", sources)
+    assert is_law_overview_question("請介紹證券交易法", sources)
+    assert is_law_overview_question("證交法是什麼", sources)
+    assert not is_law_overview_question(
+        "證券交易法對內線交易有什麼規範？", sources
+    )
+    criminal = [{"law_name": "中華民國刑法"}]
+    assert is_law_overview_question("刑法", criminal)
+    assert not is_law_overview_question("陸海空軍刑法", criminal)
+    assert _law_name_matches_text("中華民國刑法", "刑法")
+    assert not _law_name_matches_text("中華民國刑法", "陸海空軍刑法")
+
+
+def test_llm_request_timeout_keeps_short_connect_timeout() -> None:
+    timeout = _llm_request_timeout(_settings(), 180.0)
+    assert timeout.connect == 5.0
+    assert timeout.read == 180.0
+
+
+def test_financial_query_scope_uses_99_law_list() -> None:
+    law_list = Path("documents/金融法規.md")
+    assert is_financial_query(
+        "證券交易法對內線交易有什麼規範？",
+        [{"law_name": "證券交易法"}],
+        law_list,
+    )
+    assert is_financial_query(
+        "詐騙集團車手的刑責是什麼？",
+        [],
+        law_list,
+    )
+    assert not is_financial_query(
+        "刑法第271條的殺人罪刑責是什麼？",
+        [],
+        law_list,
+    )
+    assert not is_financial_query("離婚後的扶養費怎麼算？", [], law_list)
+
+
+def test_non_whitelist_law_is_out_of_scope_even_with_financial_keyword() -> None:
+    law_list = Path("documents/金融法規.md")
+
+    # 公教人員保險法 contains 保險 but is not in the 99-law whitelist.
+    assert not is_financial_query(
+        "公教人員保險法的給付項目有哪些？",
+        [{"law_name": "公教人員保險法"}],
+        law_list,
+    )
+    assert not is_financial_query(
+        "民法總則施行法的適用範圍是什麼？",
+        [{"law_name": "民法總則施行法"}],
+        law_list,
+    )
+    # Generic financial wording with no explicit non-whitelist law remains
+    # eligible for the keyword path.
+    assert is_financial_query("保險理賠怎麼申請？", [], law_list)
+
+
+def test_financial_law_whitelist_question_is_answered_without_llm() -> None:
+    assert is_financial_law_list_question(
+        "此問題未對應 99 項金融相關法規，是那99條?"
+    )
+    assert is_financial_law_list_question("為什麼這個問題被拒絕回答?")
+    assert is_financial_law_list_question("金融法規有哪些?")
+    assert not is_financial_law_list_question("金融法規有哪些罰則?")
+    assert not is_financial_law_list_question("公司法第99條是什麼?")
+
+    flow = start_flow(
+        request_id="whitelist-decision-test",
+        entrypoint="/api/rag/query",
+    )
+    try:
+        payload = answer_question(
+            session_factory=_session_factory(),
+            question="此問題未對應 99 項金融相關法規，是那99條?",
+            settings=_settings(),
+        )
+    finally:
+        trace = flow.finish(status="success")
+        clear_flow()
+
+    assert payload["answer_source"] == "structured"
+    assert payload["llm_model"] is None
+    assert payload["judgments"] == []
+    assert payload["retrieval"]["status"] == "scope_whitelist"
+    assert payload["retrieval"]["whitelist_count"] == 99
+    assert "99 項法規／命令" in payload["answer"]
+    assert "不是某一部法律的第 99 條" in payload["answer"]
+    assert "證券投資信託及顧問法" in payload["answer"]
+    decisions = {item["id"]: item for item in trace["decisions"]}
+    assert decisions["scope.whitelist"]["selected"] == "list"
+    assert decisions["scope.whitelist"]["result"]["count"] == 99
+
+
+def test_refusal_explanation_returns_basis_and_whitelist() -> None:
+    payload = answer_question(
+        session_factory=_session_factory(),
+        question="為什麼這個問題不能回答?",
+        settings=_settings(),
+    )
+
+    assert payload["answer_source"] == "structured"
+    assert payload["retrieval"]["status"] == "scope_whitelist"
+    assert payload["retrieval"]["mode"] == "refusal"
+    assert "金融法規白名單" in payload["answer"]
+    assert "銀行、證券、保險、洗錢" in payload["answer"]
+    assert "民法" in payload["answer"]
+
+
+def test_non_financial_question_returns_scope_notice(tmp_path: Path) -> None:
+    session_factory = _session_factory()
+    _seed_laws(session_factory)
+    settings = _settings(law_data_dir=tmp_path)
+
+    payload = answer_question(
+        session_factory=session_factory,
+        question="刑法第271條的刑責是什麼？",
+        settings=settings,
+    )
+
+    assert payload["answer_source"] == "notice"
+    assert payload["judgments"] == []
+    assert payload["citations"] == []
+    assert "本RAG提問功能主要以金融相關判決為主" in payload["answer"]
+    assert payload["retrieval"]["status"] == "not_financial"
+
+
+def test_law_overview_answer_has_chapters_and_no_judgments(
+    monkeypatch, tmp_path: Path
+) -> None:
+    session_factory = _session_factory()
+    _seed_judgments(session_factory)
+    _seed_laws(session_factory)
+    contents = {
+        ("law", "證券交易法"): {
+            "law_level": "法律",
+            "law_category": "金融法規",
+            "article_count": 229,
+            "law_articles": _security_law_overview_articles(),
+            "law_histories": "中華民國五十七年四月三十日總統令制定公布全文 183 條",
+        }
+    }
+    monkeypatch.setattr(
+        "judgment.law_rag.load_law_contents",
+        lambda data_dir, records: contents,
+    )
+    settings = _settings(law_data_dir=tmp_path)
+
+    payload = answer_question(
+        session_factory=session_factory,
+        question="證券交易法",
+        settings=settings,
+    )
+
+    assert payload["status"] == "operational"
+    assert payload["answer_source"] == "structured"
+    assert payload["judgments"] == []
+    assert payload["citations"] == []
+    assert payload["llm_model"] is None
+    assert "立法目的" in payload["answer"]
+    assert "主管機關" in payload["answer"]
+    assert "章節架構" in payload["answer"]
+    assert "第 一 章 總則" in payload["answer"]
+    assert "第 七 章 罰則" in payload["answer"]
+    assert payload["law_sources"][0]["law_name"] == "證券交易法"
+    assert len(payload["law_sources"][0]["chapters"]) == 3
+
+    direct = structured_law_answer(
+        "證券交易法",
+        [{"law_name": "證券交易法", "index": 1, "article_count": 1}],
+    )
+    assert direct is not None
+    assert "證券交易法" in direct
 
 
 def test_build_index_text_keeps_head_and_tail() -> None:
@@ -1257,6 +1493,160 @@ def test_answer_question_suggests_database_for_all_results() -> None:
     assert "資料庫查詢" in payload["notice"]
     assert "全部" in payload["notice"]
     assert "前 1 筆" in payload["notice"]
+
+
+def test_relative_date_filter_reaches_vector_search_and_list_answer() -> None:
+    today = date.today()
+    question = "近二年返還借款的判決有那些?"
+    parsed = parse_judgment_query(question, today=today)
+    assert parsed.date_from is not None
+    assert parsed.date_to is not None
+
+    old_day = date(today.year - 3, 1, 1)
+    old_jid = (
+        f"TPDV,{old_day.year - 1911},訴,90,"
+        f"{old_day.strftime('%Y%m%d')},1"
+    )
+    new_jid = (
+        f"TPDV,{today.year - 1911},訴,91,"
+        f"{today.strftime('%Y%m%d')},1"
+    )
+
+    session_factory = _session_factory()
+    with session_factory() as session:
+        for jid, day in ((old_jid, old_day), (new_jid, today)):
+            text = (
+                f"臺灣臺北地方法院民事判決 {jid}\n"
+                "原告主張被告向其借款，屆期未清償，"
+                "依消費借貸法律關係請求返還借款。"
+            )
+            session.add(
+                JudgmentDocument(
+                    jid=jid,
+                    jyear=str(day.year - 1911),
+                    jcase="訴",
+                    jno=jid.split(",")[3],
+                    jdate=day.strftime("%Y%m%d"),
+                    court="臺灣臺北地方法院民事",
+                    court_normalized="臺灣臺北地方法院",
+                    title="返還借款",
+                    full_text=text,
+                    full_text_length=len(text),
+                    content_hash=jid,
+                    matched_laws=["民法"],
+                    matched_laws_text="民法",
+                    citations=[],
+                    citation_count=0,
+                    source_archive="test.rar",
+                )
+            )
+        session.commit()
+
+    class RecordingStore(FakeStore):
+        def __init__(self) -> None:
+            super().__init__()
+            self.filters = []
+
+        def search(self, collection, vector, **kwargs):
+            self.filters.append(kwargs.get("query_filter"))
+            return [
+                {
+                    "score": 0.95,
+                    "payload": {
+                        "jid": old_jid,
+                        "court": "臺灣臺北地方法院",
+                        "title": "返還借款",
+                        "jdate": old_day.strftime("%Y%m%d"),
+                    },
+                },
+                {
+                    "score": 0.93,
+                    "payload": {
+                        "jid": new_jid,
+                        "court": "臺灣臺北地方法院",
+                        "title": "返還借款",
+                        "jdate": today.strftime("%Y%m%d"),
+                    },
+                },
+            ]
+
+    store = RecordingStore()
+    payload = answer_question(
+        session_factory=session_factory,
+        question=question,
+        settings=_settings(
+            qdrant_url="http://qdrant.test",
+            embedding_url="http://ollama.test",
+        ),
+        store=store,
+        embedder=FakeEmbedder(),
+        enable_law_retrieval=False,
+    )
+
+    assert store.filters
+    date_condition = next(
+        item
+        for item in store.filters[0]["must"]
+        if item["key"] == "jdate_num"
+    )
+    assert date_condition["range"] == {
+        "gte": int(parsed.date_from.replace("-", "")),
+        "lte": int(parsed.date_to.replace("-", "")),
+    }
+    assert [item["jid"] for item in payload["judgments"]] == [new_jid]
+    assert old_jid not in payload["answer"]
+    assert (
+        f"裁判日期＝{parsed.date_from}～{parsed.date_to}"
+        in payload["answer"]
+    )
+    assert payload["retrieval"]["query_filters"]["date_from"] == (
+        parsed.date_from
+    )
+    assert payload["retrieval"]["retrieval_mode"] == "vector"
+
+
+def test_answer_question_records_rag_decision_trace() -> None:
+    session_factory = _session_factory()
+    _seed_judgments(session_factory)
+    flow = start_flow(
+        request_id="rag-decision-test",
+        entrypoint="/api/rag/query",
+        method="POST",
+        path="/api/rag/query",
+    )
+    try:
+        payload = answer_question(
+            session_factory=session_factory,
+            question="近二年返還借款的判決有那些?",
+            settings=_settings(
+                qdrant_url="http://qdrant.test",
+                embedding_url="http://ollama.test",
+            ),
+            store=FakeStore(),
+            embedder=FakeEmbedder(),
+            enable_law_retrieval=False,
+        )
+    finally:
+        trace = flow.finish(status="success")
+        clear_flow()
+
+    assert payload["retrieval"]["retrieval_mode"] == "vector"
+    decisions = {item["id"]: item for item in trace["decisions"]}
+    assert decisions["parse.query"]["selected"] == "relative_range"
+    assert decisions["parse.query"]["result"]["date_from"]
+    assert decisions["guard.financial_scope"]["selected"] == "in_scope"
+    assert decisions["route.plan"]["selected"] == "structured_semantic"
+    assert decisions["filter.apply"]["selected"] == ["date_range"]
+    assert decisions["retrieve.channel"]["selected"] == "vector"
+    assert decisions["answer.mode"]["selected"] == "retrieval_list"
+    assert decisions["rerank"]["selected"] == "skip"
+    rerank_option = next(
+        item
+        for item in decisions["rerank"]["options"]
+        if item["id"] == "rerank"
+    )
+    assert rerank_option["evaluated"] is False
+    assert trace["summary"]["decision_count"] == len(trace["decisions"])
 
 
 def test_answer_question_reranks_candidates_and_traces_provider(
@@ -2488,6 +2878,267 @@ def test_insurance_salesperson_citation_stats(tmp_path: Path) -> None:
         "民法",
     ]
     assert payload["retrieval"]["law_stats"]["judgment_count"] == 3
+    assert payload["retrieval"]["law_stats"]["sampled"] is False
+
+
+def test_judgment_law_stats_samples_and_caches(monkeypatch) -> None:
+    session_factory = _session_factory()
+    with session_factory() as session:
+        for index in range(120):
+            session.add(
+                JudgmentDocument(
+                    jid=f"sample-{index}",
+                    jdate="20260101",
+                    court="臺灣臺北地方法院",
+                    court_normalized="臺灣臺北地方法院",
+                    title="證券營業員爭議",
+                    full_text="證券營業員執行業務爭議。",
+                    full_text_length=13,
+                    content_hash=f"{index:064d}",
+                    matched_laws=[],
+                    matched_laws_text="",
+                    citations=[
+                        {
+                            "law_name": "證券交易法",
+                            "article_no": "第171條",
+                        }
+                    ],
+                    citation_count=1,
+                    source_archive="test.rar",
+                )
+            )
+        session.commit()
+
+    first = judgment_law_stats(session_factory, "證券營業員")
+    assert first["judgment_count"] == 100
+    assert first["sampled"] is True
+    assert first["matched_by"] == "full_text"
+    assert first["limit_rows"] == 100
+    assert first["timeout"] is False
+    assert first["laws"][0]["law_name"] == "證券交易法"
+
+    import judgment.law_rag as law_rag
+
+    def fail_on_cache_miss(*args, **kwargs):
+        raise AssertionError("cache miss")
+
+    monkeypatch.setattr(
+        law_rag,
+        "_compute_judgment_law_stats",
+        fail_on_cache_miss,
+    )
+    cached = judgment_law_stats(session_factory, "證券營業員")
+    assert cached["judgment_count"] == 100
+    assert cached["sampled"] is True
+
+
+def test_judgment_law_stats_degrades_on_timeout(monkeypatch) -> None:
+    import judgment.law_rag as law_rag
+
+    def timeout(*args, **kwargs):
+        raise OperationalError(
+            "canceling statement due to statement timeout", None, None
+        )
+
+    monkeypatch.setattr(law_rag, "_compute_judgment_law_stats", timeout)
+    stats = judgment_law_stats(_session_factory(), "證券營業員")
+    assert stats["timeout"] is True
+    assert stats["laws"] == []
+    assert stats["judgment_count"] == 0
+
+
+def test_law_article_boundary_question_mapping() -> None:
+    assert law_article_boundary_question("公司法最後一條是什麼內容?") == "last"
+    assert law_article_boundary_question("公司法第一條是什麼?") == "first"
+    assert law_article_boundary_question("公司法有幾條") == ""
+
+
+def test_law_article_metadata_counts_deleted_and_boundaries() -> None:
+    meta = _law_article_metadata(
+        [
+            {"article_type": "C", "article_no": "", "article_content": "第一章"},
+            {
+                "article_type": "A",
+                "article_no": "第 1 條",
+                "article_content": "第一條內容",
+            },
+            {
+                "article_type": "A",
+                "article_no": "第 2 條",
+                "article_content": "（刪除）",
+            },
+            {
+                "article_type": "A",
+                "article_no": "第 449 條",
+                "article_content": "本法自公布日施行。",
+            },
+        ]
+    )
+    assert meta["article_total"] == 3
+    assert meta["article_deleted"] == 1
+    assert meta["article_live"] == 2
+    assert meta["first_article"]["article_no"] == "第 1 條"
+    assert meta["last_article"]["article_no"] == "第 449 條"
+    assert meta["first_slot"]["article_no"] == "第 1 條"
+    assert meta["last_slot"]["article_no"] == "第 449 條"
+    assert meta["first_slot_deleted"] is False
+    assert meta["last_slot_deleted"] is False
+    assert meta["zhi_count"] == 0
+
+
+def test_law_boundary_answer_marks_deleted_slot() -> None:
+    answer = law_boundary_answer(
+        "民事訴訟法最後一條是什麼?",
+        {
+            "law_name": "民事訴訟法",
+            "index": 1,
+            "dataset_update_date": "2026/11/13 上午 12:00:00",
+            "last_article": {
+                "article_no": "第 631 條",
+                "article_content": "當事人得為訴訟上之行為。",
+            },
+            "last_slot_deleted": True,
+            "last_slot": {
+                "article_no": "第 640 條",
+                "article_content": "（刪除）",
+            },
+        },
+        "last",
+    )
+    assert answer is not None
+    assert "最後一條有效條文是第 631 條" in answer
+    assert "最後一個條號第 640 條已刪除：（刪除）" in answer
+    assert "資料版本（2026-11-13）" in answer
+
+
+def test_unsupported_statistics_question_detection() -> None:
+    assert is_unsupported_statistics_question("公司法第三章有幾條?")
+    assert is_unsupported_statistics_question("最近一次修正是哪天?")
+    assert is_unsupported_statistics_question("這部法有幾章?")
+    assert not is_unsupported_statistics_question("公司法有幾條")
+    assert not is_unsupported_statistics_question("證券交易法對內線交易有什麼規範？")
+
+
+def test_unsupported_statistics_records_guard_decision() -> None:
+    flow = start_flow(
+        request_id="unsupported-statistics-decision-test",
+        entrypoint="/api/rag/query",
+    )
+    try:
+        payload = answer_question(
+            session_factory=_session_factory(),
+            question="這部法有幾章?",
+            settings=_settings(),
+        )
+    finally:
+        trace = flow.finish(status="success")
+        clear_flow()
+
+    assert payload["retrieval"]["status"] == "unsupported_statistics"
+    assert payload["answer_source"] == "structured"
+    decisions = {item["id"]: item for item in trace["decisions"]}
+    assert decisions["guard.statistics"]["selected"] == "unsupported"
+    assert decisions["guard.statistics"]["result"]["refusal"] is True
+    assert "answer.mode" not in decisions
+
+
+def test_company_law_boundary_and_count_answers(tmp_path: Path, monkeypatch) -> None:
+    session_factory = _session_factory()
+    _seed_laws(session_factory)
+    with session_factory() as session:
+        version = LawDatasetVersion(
+            source_type="law",
+            source_url="https://example.test/law-company",
+            update_date="2026/11/13",
+            content_sha256="e" * 64,
+            raw_json_sha256="f" * 64,
+            zip_sha256="a" * 64,
+            zip_path="/tmp/company.zip",
+            parquet_path="/tmp/company.parquet",
+            law_count=1,
+            article_count=534,
+            is_current=True,
+        )
+        session.add(version)
+        session.flush()
+        session.add(
+            LawDocument(
+                source_type="law",
+                law_key="https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=J0080001",
+                law_name="公司法",
+                article_count=534,
+                law_level="法律",
+                law_modified_date="20251226",
+                content_hash="e" * 64,
+                first_seen_version_id=version.id,
+                last_seen_version_id=version.id,
+                is_current=True,
+            )
+        )
+        session.commit()
+
+    content = {
+        "article_count": 534,
+        "law_articles": [
+            {
+                "article_type": "A",
+                "article_no": "第 1 條",
+                "article_content": "本法所稱公司，謂以營利為目的。",
+            },
+            {
+                "article_type": "A",
+                "article_no": "第 156-1 條",
+                "article_content": "本條為之條範例。",
+            },
+            {
+                "article_type": "A",
+                "article_no": "第 448 條",
+                "article_content": "（刪除）",
+            },
+            {
+                "article_type": "A",
+                "article_no": "第 449 條",
+                "article_content": "本法除另有規定外，自公布日施行。",
+            },
+        ],
+    }
+    monkeypatch.setattr(
+        "judgment.law_rag.load_law_contents",
+        lambda law_data_dir, records: {("law", "公司法"): content},
+    )
+    settings = _settings(law_data_dir=tmp_path)
+
+    flow = start_flow(
+        request_id="law-boundary-decision-test",
+        entrypoint="/api/rag/query",
+    )
+    try:
+        last = answer_question(
+            session_factory=session_factory,
+            question="公司法最後一條是什麼內容?",
+            settings=settings,
+        )
+    finally:
+        trace = flow.finish(status="success")
+        clear_flow()
+    assert last["answer_source"] == "structured"
+    assert "第 449 條" in last["answer"]
+    assert "自公布日施行" in last["answer"]
+    decisions = {item["id"]: item for item in trace["decisions"]}
+    assert decisions["law.structured"]["selected"] == ["article_boundary"]
+
+    count = answer_question(
+        session_factory=session_factory,
+        question="公司法有幾條",
+        settings=settings,
+    )
+    assert count["answer_source"] == "structured"
+    assert "現行有效 3 條" in count["answer"]
+    assert "條號共 4" in count["answer"]
+    assert "1 條已刪除" in count["answer"]
+    assert "條號含『之』條（如第 156-1 條）" in count["answer"]
+    assert "最後一條是 第 449 條" in count["answer"]
+    assert "資料截至" in count["answer"]
 
 
 def test_related_life_and_property_insurance_laws(tmp_path: Path) -> None:
@@ -3135,6 +3786,46 @@ def test_generate_answer_falls_back_to_ollama_before_any_token(
     assert calls[1][1]["options"]["num_predict"] == 384
 
 
+def test_generate_answer_skips_primary_when_health_cache_is_down(
+    monkeypatch,
+) -> None:
+    from judgment.llm_health import mark_llm_provider
+
+    calls = []
+
+    class OllamaResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"message": {"content": "Ollama 回答 [1]"}}
+
+    def fake_post(url, **kwargs):
+        calls.append(url)
+        return OllamaResponse()
+
+    mark_llm_provider(
+        "http://x570:11436", "openai", alive=False, source="test"
+    )
+    monkeypatch.setattr("judgment.rag.httpx.post", fake_post)
+    answer = generate_answer_with_model(
+        settings=_settings(
+            llm_url="http://x570:11436",
+            llm_api="openai",
+            llm_model="gemma3:4b",
+            llm_fallback_url="http://127.0.0.1:11434",
+            llm_fallback_model="gemma3:4b",
+            llm_fallback_api="ollama",
+        ),
+        model="gemma3:4b",
+        question="測試問題",
+        contexts=_rag_context(),
+        timeout=10,
+    )
+    assert answer == "Ollama 回答 [1]"
+    assert calls == ["http://127.0.0.1:11434/api/chat"]
+
+
 def test_is_judgment_list_question_detects_judgment_queries() -> None:
     assert is_judgment_list_question(
         "在板橋地方法院相關詐騙的判決有那些"
@@ -3324,7 +4015,7 @@ def test_answer_question_drops_incidental_law_sources_for_judgment_list(
     )
     payload = answer_question(
         session_factory=session_factory,
-        question="在法院相關的判決有那些",
+        question="銀行借款相關的判決有那些",
         settings=settings,
         store=FakeStore(),
         embedder=FakeEmbedder(),

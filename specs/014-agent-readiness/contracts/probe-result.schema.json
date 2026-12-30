@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "P0 Agent Tool Probe Run Result (v1.1)",
+  "type": "object",
+  "required": [
+    "model",
+    "host",
+    "mode",
+    "question_id",
+    "repeat",
+    "turns",
+    "outcome",
+    "total_elapsed_ms"
+  ],
+  "properties": {
+    "model": { "type": "string" },
+    "host": { "type": "string" },
+    "endpoint": { "type": "string" },
+    "mode": { "enum": ["native", "json"] },
+    "question_id": { "type": "string" },
+    "repeat": { "type": "integer", "minimum": 1 },
+    "model_call_index": { "type": "integer", "minimum": 0 },
+    "started_at": { "type": ["string", "null"] },
+    "finished_at": { "type": ["string", "null"] },
+    "total_elapsed_ms": { "type": "number", "minimum": 0 },
+    "turns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["turn_index", "kind", "elapsed_ms", "ttft_ms", "http_status", "error"],
+        "properties": {
+          "turn_index": { "type": "integer", "minimum": 0 },
+          "kind": { "enum": ["initial", "followup"] },
+          "elapsed_ms": { "type": ["number", "null"] },
+          "ttft_ms": { "type": ["number", "null"] },
+          "first_event_ms": { "type": ["number", "null"] },
+          "http_status": { "type": ["integer", "null"] },
+          "transport": { "enum": ["stream", "nonstream_fallback", "error"] },
+          "raw_response": { "type": ["object", "null"] },
+          "raw_stream_events": { "type": "array" },
+          "raw_event_count": { "type": "integer", "minimum": 0 },
+          "error": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "parsed_tool_calls": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "turn_index": { "type": "integer" },
+          "id": { "type": ["string", "null"] },
+          "name": { "type": ["string", "null"] },
+          "arguments_raw": {},
+          "arguments": {},
+          "arguments_valid": { "type": "boolean" },
+          "known_tool": { "type": "boolean" },
+          "schema_errors": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "outcome": {
+      "type": "object",
+      "required": [
+        "classify",
+        "actual_tool_sequence",
+        "expected_tool_sequence",
+        "tool_call_present",
+        "tool_name_correct",
+        "sequence_exact_match",
+        "args_schema_valid",
+        "false_tool_call"
+      ],
+      "properties": {
+        "classify": {
+          "enum": [
+            "ok_tool",
+            "ok_no_tool",
+            "miss_tool",
+            "false_tool",
+            "invalid_args",
+            "wrong_tool",
+            "followup_failed",
+            "max_tool_calls",
+            "http_error",
+            "timeout",
+            "unreachable",
+            "parse_error",
+            "skipped"
+          ]
+        },
+        "actual_tool_sequence": { "type": "array", "items": { "type": "string" } },
+        "expected_tool_sequence": { "type": "array", "items": { "type": "string" } },
+        "tool_call_present": { "type": "boolean" },
+        "valid_tool_call": { "type": "boolean" },
+        "tool_name_correct": { "type": "boolean" },
+        "sequence_exact_match": { "type": "boolean" },
+        "args_schema_valid": { "type": "boolean" },
+        "false_tool_call": { "type": "boolean" },
+        "multiple_tool_calls": { "type": "boolean" },
+        "missing_tools": { "type": "array", "items": { "type": "string" } },
+        "unexpected_tools": { "type": "array", "items": { "type": "string" } },
+        "schema_error_kinds": { "type": "array", "items": { "type": "string" } },
+        "limit_exceeded": { "type": "boolean" },
+        "tool_result_consumed": { "type": ["boolean", "null"] },
+        "followup_nonempty_answer": { "type": ["boolean", "null"] },
+        "referenced_tool_result": { "type": ["boolean", "null"] },
+        "possible_fabrication": { "type": ["boolean", "null"] },
+        "fabricated_identifiers": { "type": "array", "items": { "type": "string" } },
+        "followup_answer_ok": { "type": ["boolean", "null"] },
+        "final_answer_nonempty": { "type": "boolean" }
+      }
+    },
+    "usage": { "type": ["object", "null"] },
+    "resource": { "type": ["object", "null"] }
+  }
+}

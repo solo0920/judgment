@@ -1,12 +1,14 @@
-import { applyTheme, getStoredTheme, THEMES } from "./themes.js";
+import { applyTheme, getStoredTheme, getTheme, THEMES } from "./themes.js";
+import { isDemoVisitor } from "./demo.js";
 import { escapeHtml, icon, toast } from "./utils.js";
 
 const STORAGE_KEY = "judgment.fontSizes.v1";
 const APPEARANCE_KEY = "judgment.appearance";
 const APPEARANCE_MODES = new Set(["light", "dark", "system"]);
-const DEFAULT_APPEARANCE = "light";
+const DEFAULT_APPEARANCE = "system";
 const systemDarkQuery = window.matchMedia("(prefers-color-scheme: dark)");
 const DEFAULT_PANEL = "font-size";
+const MIN_FONT_SIZE = 10;
 
 const FONT_GROUPS = [
   {
@@ -41,7 +43,7 @@ const FONT_GROUPS = [
       ".judgment-dialog-head h2",
     ],
     defaultPx: 16,
-    min: 10,
+    min: MIN_FONT_SIZE,
     max: 36,
   },
   {
@@ -67,7 +69,7 @@ const FONT_GROUPS = [
       ".law-dialog-warning",
     ],
     defaultPx: 14,
-    min: 8,
+    min: MIN_FONT_SIZE,
     max: 28,
   },
   {
@@ -76,7 +78,7 @@ const FONT_GROUPS = [
     hint: "資料表格的表頭與儲存格",
     selectors: [".data-table th", ".data-table td"],
     defaultPx: 12,
-    min: 8,
+    min: MIN_FONT_SIZE,
     max: 24,
   },
   {
@@ -99,7 +101,7 @@ const FONT_GROUPS = [
       ".nav-update-badge",
     ],
     defaultPx: 10,
-    min: 7,
+    min: MIN_FONT_SIZE,
     max: 20,
   },
   {
@@ -116,7 +118,7 @@ const FONT_GROUPS = [
       ".theme-option-desc",
     ],
     defaultPx: 13,
-    min: 9,
+    min: MIN_FONT_SIZE,
     max: 24,
   },
   {
@@ -125,7 +127,7 @@ const FONT_GROUPS = [
     hint: "輸入框、下拉選單與 textarea",
     selectors: ["input", "textarea", "select", ".input", ".field-input"],
     defaultPx: 14,
-    min: 9,
+    min: MIN_FONT_SIZE,
     max: 28,
   },
   {
@@ -144,7 +146,7 @@ const FONT_GROUPS = [
       ".mini-stat-value",
     ],
     defaultPx: 13,
-    min: 8,
+    min: MIN_FONT_SIZE,
     max: 30,
   },
   {
@@ -161,7 +163,7 @@ const FONT_GROUPS = [
     ],
     excludeAncestors: [".law-dialog"],
     defaultPx: 12,
-    min: 9,
+    min: MIN_FONT_SIZE,
     max: 28,
   },
   {
@@ -174,7 +176,7 @@ const FONT_GROUPS = [
       ".law-dialog .law-chapter",
     ],
     defaultPx: 16,
-    min: 10,
+    min: MIN_FONT_SIZE,
     max: 32,
   },
   {
@@ -196,7 +198,6 @@ let activeSettings = { ...savedSettings };
 let appearanceMode = loadAppearanceMode();
 let appliedGroupIds = new Set();
 let sidebar = null;
-let trigger = null;
 let panel = null;
 let optionsBox = null;
 let closeButton = null;
@@ -243,8 +244,19 @@ function updateAppearanceButtons() {
 }
 
 function applyAppearance({ persist = false } = {}) {
-  document.documentElement.dataset.appearance = resolvedAppearance();
+  const resolved = resolvedAppearance();
+  document.documentElement.dataset.appearance = resolved;
   document.documentElement.dataset.appearanceMode = appearanceMode;
+  const meta = document.getElementById("theme-color-meta");
+  if (meta) {
+    const theme = getTheme(getStoredTheme({ demoVisitor: isDemoVisitor() }), {
+      demoVisitor: isDemoVisitor(),
+    });
+    meta.setAttribute(
+      "content",
+      (resolved === "dark" && theme.metaColorDark) || theme.metaColor,
+    );
+  }
   updateAppearanceButtons();
   if (persist) {
     try {
@@ -369,9 +381,10 @@ function restoreNode(node) {
 function applyGroup(group) {
   const value = activeSettings[group.id];
   if (!Number.isFinite(value)) return;
+  const safeValue = Math.max(MIN_FONT_SIZE, value);
   for (const node of groupNodes(group)) {
     captureOriginal(node);
-    node.style.fontSize = `${value}px`;
+    node.style.fontSize = `${safeValue}px`;
   }
 }
 
@@ -536,7 +549,7 @@ function renderFontPanel() {
 
 function renderThemePanel() {
   clearHighlight();
-  const current = getStoredTheme();
+  const current = getStoredTheme({ demoVisitor: isDemoVisitor() });
   const options = THEMES.map((theme, index) => {
     const swatches = theme.swatches
       .map((color) => `<i style="--swatch:${escapeHtml(color)}"></i>`)
@@ -563,17 +576,23 @@ function renderThemePanel() {
   }).join("");
 
   const appearanceOptions = [
-    { id: "light", label: "亮" },
-    { id: "dark", label: "暗" },
     { id: "system", label: "系統" },
+    { id: "light", label: "明亮" },
+    { id: "dark", label: "暗色" },
   ];
   const appearanceSwitch = `<div class="appearance-switch" role="group" aria-label="明暗模式">
     ${appearanceOptions
       .map(
-        (option) => `<button class="appearance-option" type="button"
+        (option) => `<button class="appearance-option${
+          appearanceMode === option.id ? " is-active" : ""
+        }" type="button"
           data-appearance-option="${option.id}"
           aria-pressed="${appearanceMode === option.id ? "true" : "false"}"
-          title="${option.id === "system" ? "跟隨系統明暗" : `${option.label}色模式`}">${option.label}</button>`,
+          title="${
+            option.id === "system"
+              ? "跟隨系統明暗"
+              : `${option.label}模式`
+          }">${option.label}</button>`,
       )
       .join("")}
   </div>`;
@@ -735,8 +754,36 @@ function handlePanelClick(event) {
 
   const theme = event.target.closest(".theme-option");
   if (theme) {
-    applyTheme(theme.dataset.themeId);
+    applyTheme(theme.dataset.themeId, { demoVisitor: isDemoVisitor() });
   }
+}
+
+function currentTrigger() {
+  return document.getElementById("settings-trigger");
+}
+
+function setTriggerExpanded(expanded) {
+  const trigger = currentTrigger();
+  if (trigger) trigger.setAttribute("aria-expanded", String(expanded));
+}
+
+function focusTrigger() {
+  const accountTrigger = document.querySelector(
+    ".auth-user-trigger, .auth-login-trigger",
+  );
+  if (
+    accountTrigger instanceof HTMLElement &&
+    accountTrigger.getClientRects().length > 0
+  ) {
+    accountTrigger.focus({ preventScroll: true });
+    return;
+  }
+  const menuButton = document.getElementById("app-topbar-menu");
+  if (menuButton instanceof HTMLElement && menuButton.getClientRects().length > 0) {
+    menuButton.focus({ preventScroll: true });
+    return;
+  }
+  currentTrigger()?.focus({ preventScroll: true });
 }
 
 function openSidebar() {
@@ -746,7 +793,7 @@ function openSidebar() {
   document.body.classList.add("settings-open");
   sidebar.removeAttribute("inert");
   sidebar.setAttribute("aria-hidden", "false");
-  trigger.setAttribute("aria-expanded", "true");
+  setTriggerExpanded(true);
   renderPanel(currentPanel);
   applyFontSizes();
   window.requestAnimationFrame(() => {
@@ -764,28 +811,32 @@ function closeSidebar({ restoreFocus = true } = {}) {
   activeSettings = { ...savedSettings };
   applyFontSizes();
   document.body.classList.remove("settings-open");
-  if (restoreFocus) trigger.focus({ preventScroll: true });
+  if (restoreFocus) focusTrigger();
   sidebar.setAttribute("aria-hidden", "true");
   sidebar.setAttribute("inert", "");
-  trigger.setAttribute("aria-expanded", "false");
+  setTriggerExpanded(false);
 }
 
 export function initSettings() {
   sidebar = document.getElementById("settings-sidebar");
-  trigger = document.getElementById("settings-trigger");
   panel = document.getElementById("settings-panel");
   optionsBox = document.getElementById("settings-options");
   closeButton = document.getElementById("settings-close");
-  if (!sidebar || !trigger || !panel || !optionsBox) return;
+  if (!sidebar || !panel || !optionsBox) return;
 
   applyAppearance();
-  applyTheme(getStoredTheme(), { persist: false });
+  applyTheme(getStoredTheme({ demoVisitor: isDemoVisitor() }), {
+    persist: false,
+    demoVisitor: isDemoVisitor(),
+  });
   renderOptions();
   renderFontPanel();
   observePageChanges();
   applyFontSizes();
 
-  trigger.addEventListener("click", () => {
+  document.addEventListener("click", (event) => {
+    const trigger = event.target.closest?.("#settings-trigger");
+    if (!trigger) return;
     if (isOpen) closeSidebar();
     else openSidebar();
   });
