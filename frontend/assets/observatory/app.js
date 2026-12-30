@@ -2298,7 +2298,7 @@
   function optHtml(value, label, cur) { return '<option value="' + esc(value) + '"' + (value === cur ? ' selected' : '') + '>' + esc(label) + '</option>'; }
   function renderExplorerChips() {
     const el = $('#ex-active'); if (!el) return; const chips = []; const p = P8.preset; const active = presetActive();
-    if (p) chips.push('<span class="fchip" style="border-color:var(--obs-cyan-border);color:var(--obs-ink)"><span style="font-family:' + NUMF + ';font-size:9px;letter-spacing:.06em;color:var(--obs-cyan)">DRILL-THROUGH</span>' + esc(presetLabel(p)) + '<button data-act="ex-reset" title="清除 drill-through 與所有篩選">×</button></span>');
+    if (p) chips.push('<span class="fchip" style="border-color:var(--obs-cyan-border);color:var(--obs-ink)"><span style="font-family:' + NUMF + ';font-size:10px;letter-spacing:.06em;color:var(--obs-cyan)">DRILL-THROUGH</span>' + esc(presetLabel(p)) + '<button data-act="ex-reset" title="清除 drill-through 與所有篩選">×</button></span>');
     const skip = active ? ({ court: 'court', title: 'title', law: 'law', l1: 'l1', year: 'y' }[p.type]) : null;
     const add = (k, label) => {
       if (k === skip || !P8[k]) return;

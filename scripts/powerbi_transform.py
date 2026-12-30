@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import os
 import re
 from collections import Counter, defaultdict
@@ -213,7 +212,6 @@ def main(argv=None):
     system_usage = J("_api_system-usage.json")
     llm_health = J("_api_llm_health.json")
     llm_models = J("_api_llm_models.json")
-    rerank = J("_api_rerank_status.json")
     llama_hosts = J("_api_llama-server_hosts.json")
     admin_demo = J("_api_admin_demo.json")
     admin_site = J("_api_admin_site.json")
@@ -541,7 +539,7 @@ def main(argv=None):
         ("DC06", "法規／命令原始備份", "7 版", "ok", "正常", local(processing["law_raw_backups"]["law"]["latest"]["created_at"]),
          processing["law_raw_backups"]["law"]["count"] + processing["law_raw_backups"]["order"]["count"],
          processing["law_raw_backups"]["law"]["count"] + processing["law_raw_backups"]["order"]["count"], 0,
-         f"法規 4 版（最新 2026-12-17，1,351 條）＋命令 3 版（最新 2026-11-23，10,458 條）"),
+         "法規 4 版（最新 2026-12-17，1,351 條）＋命令 3 版（最新 2026-11-23，10,458 條）"),
         ("DC07", "判決向量索引", f"{status['data']['judgment_indexed_count']:,} 點", "ok", "正常", local(status["checked_at"]),
          status["data"]["judgment_count"], status["data"]["judgment_indexed_count"], status["data"]["judgment_index_remaining"],
          f"alias {status['data']['judgment_vector_alias']} → {status['data']['judgment_vector_collection']}（v{status['data']['judgment_vector_version_id']}）；fresh 100%"),
@@ -620,7 +618,7 @@ def main(argv=None):
         ("索引時間", local(legal_cur["indexed_at"]), "索引 active 版本啟用時間（UTC+8）"),
         ("來源更新時間", local(legal_cur["latest_source_at"]), "最新法規版本 7（2026-12-17 下載）"),
         ("待處理事項", "重建法規／命令索引", "執行 legal_index_versions → 驗證 → alias 切換"),
-        ("歷史版本", f"7 個版本（v001-v007）", "v002-v005 建置中斷、v006 已退役、v007 啟用中"),
+        ("歷史版本", "7 個版本（v001-v007）", "v002-v005 建置中斷、v006 已退役、v007 啟用中"),
     ]
     rows["LegalIndexMetric"] = [
         {"Metric": m[0], "ValueText": m[1], "Detail": m[2], "SortOrder": i}
@@ -772,7 +770,6 @@ def main(argv=None):
     # ------------------------------------------------------------------
     # Versioning
     # ------------------------------------------------------------------
-    vtype = Counter(e["change_type"] for e in versioning["events"])
     # Use database-level totals (full data) for type distribution.
     vc = supplement.get("version_counts") or {}
     added_events = int(vc.get("added", 3976226))
@@ -1197,7 +1194,6 @@ def main(argv=None):
         for i, p in enumerate(prov_rows, 1)
     ]
 
-    host_status = {h["name"]: h for h in llama_hosts["hosts"]}
     rows["LlamaHost"] = [
         {
             "HostId": h["id"],
@@ -1264,7 +1260,7 @@ def main(argv=None):
         ("Swap", f"{host['swap']['percent']}%", f"{host['swap']['used']/1024**3:.2f} / {host['swap']['total']/1024**3:.2f} GB"),
         ("程序／上線", f"{host['processes']} 程序", f"uptime {host['uptime_seconds']/3600:.1f} 小時"),
         ("系統磁碟", f"{disk['percent']}% 已用", f"{disk['used']/1024**4:.2f} / {disk['total']/1024**4:.2f} TB · 可用 {disk['free']/1024**3:.1f} GB"),
-        ("Docker", f"{system_usage['docker']['detail']} · {system_usage['docker']['context']}", f"映像 12（5 active，4.25GB）· 容器 8（6 active，594.6MB）· 建置快取 30（1.31GB）"),
+        ("Docker", f"{system_usage['docker']['detail']} · {system_usage['docker']['context']}", "映像 12（5 active，4.25GB）· 容器 8（6 active，594.6MB）· 建置快取 30（1.31GB）"),
         ("Docker 卷", f"{storage['volumes']['total_bytes']/1e9:.2f} GB", "PostgreSQL 38.15GB（judgment_judgment_pgdata）· Qdrant 106GB（judgment_judgment_qdrant）"),
         ("PostgreSQL", f"{system_usage['databases'][0]['storage_bytes']/1e9:.2f} GB", f"資料庫 judgment · 連線 {system_usage['databases'][0]['connections']} · 延遲 {system_usage['databases'][0]['latency_ms']}ms"),
         ("Qdrant", f"{system_usage['qdrant_storage']['volume_size']} 卷", f"{system_usage['qdrant_storage']['image'].split('@')[0]} · 13 collections · 延遲 44ms"),
@@ -1474,7 +1470,6 @@ def main(argv=None):
         ("demo_securities_v1", "網站示範用證券金融法規引用圖譜", "以金融法規為種子", "judgment-neo4j-demo", "bolt://localhost:7687",
          "healthy", "示範用圖譜，供 #/graph 2 層互動探索與共引查詢。"),
     ]
-    req_profile = json.loads((REPO_ROOT / "specs/015-citation-graph/contracts/ontology.json").read_text(encoding="utf-8"))
     rows["GraphProfile"] = [
         {
             "ProfileName": p[0],

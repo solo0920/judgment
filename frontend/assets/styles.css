@@ -23311,7 +23311,7 @@ body.rag-sidebar-active .app-sidebar-library {
 }
 
 .app-sidebar-foot .site-version-detail {
-  font-size: 9.5px;
+  font-size: 10px;
 }
 
 .app-sidebar-foot .site-version-action {
@@ -25920,7 +25920,7 @@ body.rag-sidebar-active .rag-page.has-conversation #rag-mode-notice {
   margin-bottom: 3px;
   color: var(--accent);
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.08em;
 }
@@ -26883,7 +26883,6 @@ body.rag-sidebar-active .rag-page.has-conversation #rag-mode-notice {
   white-space: nowrap;
   cursor: pointer;
   pointer-events: auto;
-  backdrop-filter: blur(4px);
   transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
 }
 
@@ -26901,7 +26900,7 @@ body.rag-sidebar-active .rag-page.has-conversation #rag-mode-notice {
 
 .graph-3d-label-sub {
   color: color-mix(in srgb, var(--graph-canvas-text, #F8FAFC) 72%, transparent);
-  font-size: 9.5px;
+  font-size: 10px;
 }
 
 @media (prefers-reduced-motion: reduce) {

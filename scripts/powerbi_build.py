@@ -1219,8 +1219,8 @@ def role_strip(pb: PageBuilder, active_role_id=None):
         n_feat = sum(1 for f in ROWS["Feature"] if f["RoleId"] == r["RoleId"])
         n_loc = sum(
             1
-            for l in ROWS["FeatureLocation"]
-            if feat_role.get(l["FeatureId"]) == r["RoleId"]
+            for loc in ROWS["FeatureLocation"]
+            if feat_role.get(loc["FeatureId"]) == r["RoleId"]
         )
         pb.panel(f"strip-panel-{r['RoleId']}", x, STRIP_Y, w, STRIP_H, fill, outline)
         pb.accent_bar(f"strip-bar-{r['RoleId']}", x, STRIP_Y + 8, 4, STRIP_H - 16, accent)
@@ -1346,7 +1346,11 @@ def page_overview():
     locations = ROWS["FeatureLocation"]
     web_count = sum(1 for r in locations if r["LocationHref"])
     areas = sorted({r["LocationArea"] for r in locations})
-    with_loc = sum(1 for r in features if any(l["FeatureId"] == r["FeatureId"] for l in locations))
+    with_loc = sum(
+        1
+        for feature in features
+        if any(loc["FeatureId"] == feature["FeatureId"] for loc in locations)
+    )
     header(
         pb,
         accent,
@@ -1424,7 +1428,11 @@ def page_overview():
     lines = []
     for role in roles:
         n_feat = sum(1 for f in features if f["RoleId"] == role["RoleId"])
-        n_loc = sum(1 for l in locations if l["FeatureId"].startswith(role["RoleId"] + "-"))
+        n_loc = sum(
+            1
+            for loc in locations
+            if loc["FeatureId"].startswith(role["RoleId"] + "-")
+        )
         lines.append(
             (
                 f"{role['RoleIndex']} {role['RoleName']}｜{role['RoleTitle']}",
@@ -1444,12 +1452,12 @@ def page_role(role_id: str):
     accent = role["AccentColor"]
     features = [f for f in ROWS["Feature"] if f["RoleId"] == role_id]
     locs = [
-        l
-        for l in ROWS["FeatureLocation"]
-        if any(f["FeatureId"] == l["FeatureId"] for f in features)
+        loc
+        for loc in ROWS["FeatureLocation"]
+        if any(f["FeatureId"] == loc["FeatureId"] for f in features)
     ]
-    web_count = sum(1 for l in locs if l["LocationHref"])
-    areas = sorted({l["LocationArea"] for l in locs})
+    web_count = sum(1 for loc in locs if loc["LocationHref"])
+    areas = sorted({loc["LocationArea"] for loc in locs})
     page_no = int(role["RoleIndex"]) + 1
     pb = PageBuilder(
         page_id(f"role-{role_id}"),
