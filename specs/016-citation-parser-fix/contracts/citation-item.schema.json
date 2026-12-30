@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CitationItem",
+  "description": "Citation extracted from one judgment full_text. New parser output includes original-text location fields; legacy stored samples may omit them.",
+  "type": "object",
+  "required": [
+    "law_name",
+    "article_no",
+    "text",
+    "source_text",
+    "source_start",
+    "source_end"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "law_name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Canonical whitelist law/order name, after alias or 同法 resolution."
+    },
+    "article_no": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Canonical normalized article number, e.g. 第157-1條 for 第157條之1 / 第157之1條 / 第157-1條."
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Backward-compatible display text for the citation."
+    },
+    "source_text": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Exact substring of the original full_text covering the citation anchor."
+    },
+    "source_start": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "0-based Unicode code point offset in original full_text (inclusive)."
+    },
+    "source_end": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "0-based Unicode code point offset in original full_text (exclusive)."
+    }
+  },
+  "x-invariants": [
+    "source_start <= source_end",
+    "source_text == original_full_text[source_start:source_end]",
+    "Offsets refer to the original full_text, not the NFKC/whitespace-stripped normalized text.",
+    "Duplicate (law_name, normalized article_no) keys collapse to one CitationItem using the first source occurrence in original text order."
+  ]
+}

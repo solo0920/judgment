@@ -1,5 +1,10 @@
 /* Shared DOM, formatting and feedback helpers. */
 
+export const SITE_TITLE =
+  "Judgment｜金融法律判決 RAG AI 智慧分析平台";
+
+export const TOOLTIP_DELAY_MS = 100;
+
 const ESCAPE_MAP = {
   "&": "&amp;",
   "<": "&lt;",
@@ -56,6 +61,10 @@ const ICONS = {
     '<path d="M20.5 12a8.5 8.5 0 1 1-2.5-6"/><path d="M20.5 4v5.5H15"/>',
   copy:
     '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
+  share:
+    '<path d="M12 16V4"/><path d="m8 8 4-4 4 4"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>',
+  gift:
+    '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/><path d="M12 8H7.5a2.5 2.5 0 1 1 0-5H12"/><path d="M12 8h4.5a2.5 2.5 0 1 0 0-5H12"/>',
   check: '<path d="m5 12 4.2 4.2L19 6.5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   edit: '<path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3Z"/><path d="m13.5 7.5 3 3"/>',
@@ -66,6 +75,10 @@ const ICONS = {
     '<path d="M14 4h6v6"/><path d="M10 14 20 4"/><path d="M20 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4"/>',
   message:
     '<path d="M21 12a8.5 8.5 0 0 1-8.5 8.5H6l-3 2 1.3-4.2A8.5 8.5 0 1 1 21 12Z"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01"/>',
+  thumbUp:
+    '<path d="M7 10v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3Z"/><path d="M7 10.5 11.2 3a2.2 2.2 0 0 1 3.6 2.3L13.5 9H19a2 2 0 0 1 2 2.4l-1.4 6.8A2.2 2.2 0 0 1 17.4 20H7"/>',
+  thumbDown:
+    '<path d="M7 14V4H4a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h3Z"/><path d="M7 13.5 11.2 21a2.2 2.2 0 0 0 3.6-2.3L13.5 15H19a2 2 0 0 0 2-2.4l-1.4-6.8A2.2 2.2 0 0 0 17.4 4H7"/>',
   history:
     '<path d="M3.2 12a8.8 8.8 0 1 0 2.8-6.3L3.2 8.5"/><path d="M3 3.5v5h5"/><path d="M12 7.5V12l3 1.8"/>',
   database:
@@ -338,9 +351,11 @@ export function notice({ tone = "info", title, text, iconName = "info" }) {
 export function emptyState({ iconName = "search", title, text = "", actions = "", className = "" }) {
   return `<div class="empty-state ${className}">
     <span class="empty-icon">${icon(iconName, 24)}</span>
-    <h3 class="empty-title">${escapeHtml(title)}</h3>
-    ${text ? `<p class="empty-text">${text}</p>` : ""}
-    ${actions ? `<div class="empty-actions">${actions}</div>` : ""}
+    <div class="empty-state-copy">
+      <h3 class="empty-title">${escapeHtml(title)}</h3>
+      ${text ? `<p class="empty-text">${text}</p>` : ""}
+      ${actions ? `<div class="empty-actions">${actions}</div>` : ""}
+    </div>
   </div>`;
 }
 
@@ -363,15 +378,32 @@ export function setBusy(button, busy, label = "處理中…") {
   }
 }
 
-export function toast(message, tone = "info", timeout = 4200) {
+export function toast(
+  message,
+  tone = "info",
+  timeout = 4200,
+  options = {},
+) {
   const region = document.getElementById("toast-region");
   if (!region) return null;
+  const {
+    detail = "",
+    actionLabel = "",
+    onAction = null,
+  } = options && typeof options === "object" ? options : {};
   const marks = { info: "i", ok: "✓", warn: "!", danger: "×" };
   const element = document.createElement("div");
   element.className = `toast toast-${tone}`;
   element.setAttribute("role", tone === "danger" ? "alert" : "status");
   element.innerHTML = `<span class="toast-mark" aria-hidden="true">${marks[tone] || "i"}</span>
-    <div class="toast-body">${escapeHtml(message)}</div>
+    <div class="toast-body">${escapeHtml(message)}${
+      detail ? `<span class="toast-detail">${escapeHtml(detail)}</span>` : ""
+    }</div>
+    ${
+      actionLabel
+        ? `<button class="toast-action" type="button">${escapeHtml(actionLabel)}</button>`
+        : ""
+    }
     <button class="toast-close" type="button" aria-label="關閉通知">×</button>`;
   const dismiss = () => {
     if (!element.isConnected) return;
@@ -379,6 +411,14 @@ export function toast(message, tone = "info", timeout = 4200) {
     window.setTimeout(() => element.remove(), 190);
   };
   element.querySelector(".toast-close").addEventListener("click", dismiss);
+  const actionButton = element.querySelector(".toast-action");
+  if (actionButton && typeof onAction === "function") {
+    actionButton.addEventListener("click", (event) => {
+      event.preventDefault();
+      onAction();
+      dismiss();
+    });
+  }
   region.appendChild(element);
   if (timeout > 0) window.setTimeout(dismiss, timeout);
   return element;
@@ -451,6 +491,28 @@ export function writeLocalCache(key, value) {
   }
 }
 
+export function routeSubTab(route, allowedTabs = [], fallback = "overview") {
+  const raw = window.location.hash.replace(/^#\/?/, "").trim();
+  const [hashRoute, tab] = raw.split("/");
+  if (hashRoute !== route) return fallback;
+  const allowed =
+    allowedTabs instanceof Set ? allowedTabs : new Set(allowedTabs || []);
+  return allowed.has(tab) ? tab : fallback;
+}
+
+export function setRouteSubTab(route, tab) {
+  const safeTab = String(tab || "").trim() || "overview";
+  const hash = `#/${route}/${safeTab}`;
+  if (window.location.hash !== hash) {
+    window.history.replaceState(null, "", hash);
+  }
+  window.dispatchEvent(
+    new CustomEvent("judgment:subnav-sync", {
+      detail: { route, tab: safeTab },
+    }),
+  );
+}
+
 export function scoreCellsMarkup({ name, label, value = 4 } = {}) {
   const scoreValue = Math.max(1, Math.min(5, Math.round(Number(value) || 4)));
   return `<div class="field qb-score-field" data-score-field>
@@ -487,4 +549,138 @@ export function initScoreCells() {
     const input = field.querySelector("[data-score-input]");
     if (input) input.value = String(score);
   });
+}
+
+const CUSTOM_TOOLTIP_SELECTOR = [
+  "[data-demo-lock-tooltip]",
+  "[data-tooltip]",
+  "[data-rag-wf-tip]",
+  "[data-stage-key]",
+].join(", ");
+
+export function initTooltips() {
+  if (initTooltips.installed) return;
+  initTooltips.installed = true;
+
+  let tooltip = null;
+  let showTimer = 0;
+  let activeTarget = null;
+  let activeText = "";
+  let savedTitle = null;
+
+  const ensureTooltip = () => {
+    if (tooltip?.isConnected) return tooltip;
+    tooltip = document.createElement("div");
+    tooltip.className = "site-tooltip";
+    tooltip.id = "site-tooltip";
+    tooltip.setAttribute("role", "tooltip");
+    tooltip.hidden = true;
+    document.body.appendChild(tooltip);
+    return tooltip;
+  };
+
+  const restoreTitle = () => {
+    if (
+      activeTarget?.isConnected &&
+      savedTitle !== null &&
+      !activeTarget.hasAttribute("title")
+    ) {
+      activeTarget.setAttribute("title", savedTitle);
+    }
+    savedTitle = null;
+  };
+
+  const hide = () => {
+    if (showTimer) {
+      window.clearTimeout(showTimer);
+      showTimer = 0;
+    }
+    restoreTitle();
+    activeTarget = null;
+    activeText = "";
+    if (tooltip) {
+      tooltip.hidden = true;
+      tooltip.textContent = "";
+    }
+  };
+
+  const place = (target) => {
+    if (!tooltip) return;
+    const rect = target.getBoundingClientRect();
+    const tipRect = tooltip.getBoundingClientRect();
+    const gap = 8;
+    const padding = 8;
+    let left = rect.left + rect.width / 2 - tipRect.width / 2;
+    left = Math.max(
+      padding,
+      Math.min(left, window.innerWidth - tipRect.width - padding),
+    );
+    let top = rect.bottom + gap;
+    if (top + tipRect.height > window.innerHeight - padding) {
+      top = rect.top - tipRect.height - gap;
+    }
+    top = Math.max(
+      padding,
+      Math.min(top, window.innerHeight - tipRect.height - padding),
+    );
+    tooltip.style.left = `${Math.round(left)}px`;
+    tooltip.style.top = `${Math.round(top)}px`;
+  };
+
+  const show = () => {
+    showTimer = 0;
+    if (!activeTarget?.isConnected || !activeText) {
+      hide();
+      return;
+    }
+    if (activeTarget.hasAttribute("title")) {
+      savedTitle = activeTarget.getAttribute("title");
+      activeTarget.removeAttribute("title");
+    }
+    const element = ensureTooltip();
+    element.textContent = activeText;
+    element.hidden = false;
+    place(activeTarget);
+  };
+
+  const schedule = (target) => {
+    if (target === activeTarget) return;
+    hide();
+    const text = String(target.getAttribute("title") || "").trim();
+    if (!text) return;
+    activeTarget = target;
+    activeText = text;
+    showTimer = window.setTimeout(show, TOOLTIP_DELAY_MS);
+  };
+
+  document.addEventListener("pointerover", (event) => {
+    const target = event.target.closest?.("[title]");
+    if (!target) {
+      if (activeTarget && !activeTarget.contains(event.target)) hide();
+      return;
+    }
+    if (target === activeTarget) return;
+    if (target.closest?.(CUSTOM_TOOLTIP_SELECTOR)) {
+      hide();
+      return;
+    }
+    schedule(target);
+  });
+
+  document.addEventListener("pointerout", (event) => {
+    if (!activeTarget) return;
+    const next = event.relatedTarget;
+    if (next instanceof Node && activeTarget.contains(next)) return;
+    hide();
+  });
+
+  document.addEventListener("focusin", (event) => {
+    const target = event.target.closest?.("[title]");
+    if (!target || target.closest?.(CUSTOM_TOOLTIP_SELECTOR)) return;
+    if (target !== activeTarget) schedule(target);
+  });
+
+  document.addEventListener("focusout", hide);
+  window.addEventListener("scroll", hide, { capture: true, passive: true });
+  window.addEventListener("resize", hide);
 }

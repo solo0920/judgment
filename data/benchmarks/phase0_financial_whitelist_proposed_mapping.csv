@@ -1,0 +1,100 @@
+entry,action,confidence,proposed_law_name,proposed_source_type,proposed_law_key,notes
+民法,keep_exact,high,民法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=B0000001,現行 DB 精確匹配。
+公司法,keep_exact,high,公司法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=J0080001,現行 DB 精確匹配。
+票據法,keep_exact,high,票據法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0380028,現行 DB 精確匹配。
+海商法,keep_exact,high,海商法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=K0070002,現行 DB 精確匹配。
+保險法,keep_exact,high,保險法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0390002,現行 DB 精確匹配。
+金融消費者保護法,keep_exact,high,金融消費者保護法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0380226,現行 DB 精確匹配。
+金融監督管理委員會組織法,keep_exact,high,金融監督管理委員會組織法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0300035,現行 DB 精確匹配。
+銀行法,keep_exact,high,銀行法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0380001,現行 DB 精確匹配。
+金融控股公司法,keep_exact,high,金融控股公司法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0380112,現行 DB 精確匹配。
+證券交易法,keep_exact,high,證券交易法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0400001,現行 DB 精確匹配。
+期貨交易法,keep_exact,high,期貨交易法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0400100,現行 DB 精確匹配。
+證券投資信託及顧問法,keep_exact,high,證券投資信託及顧問法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0400121,現行 DB 精確匹配。
+信託法,keep_exact,high,信託法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=I0020024,現行 DB 精確匹配。
+信託業法,keep_exact,high,信託業法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0310027,現行 DB 精確匹配。
+存款保險條例,keep_exact,high,存款保險條例,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0380039,現行 DB 精確匹配。
+中央銀行法,keep_exact,high,中央銀行法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0410001,現行 DB 精確匹配。
+外匯收支或交易申報辦法,keep_exact,high,外匯收支或交易申報辦法,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0450009,現行 DB 精確匹配。
+管理外匯條例,keep_exact,high,管理外匯條例,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0380026,現行 DB 精確匹配。
+金融機構合併法,keep_exact,high,金融機構合併法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0380098,現行 DB 精確匹配。
+金融機構不良資產處理法,needs_legal_review,none,,,,現行法規 DB 無對應名稱；需確認是否曾為現行法、已廢止，或白名單名稱有誤。
+金融資產證券化條例,keep_exact,high,金融資產證券化條例,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0380122,現行 DB 精確匹配。
+不動產證券化條例,keep_exact,high,不動產證券化條例,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0380169,現行 DB 精確匹配。
+電子支付機構管理條例,keep_exact,high,電子支付機構管理條例,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0380237,現行 DB 精確匹配。
+信用合作社法,keep_exact,high,信用合作社法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0380058,現行 DB 精確匹配。
+農會法,keep_exact,high,農會法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=M0090001,現行 DB 精確匹配。
+漁會法,keep_exact,high,漁會法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=M0050026,現行 DB 精確匹配。
+農業金融法,keep_exact,high,農業金融法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=M0070013,現行 DB 精確匹配。
+國際金融業務條例,keep_exact,high,國際金融業務條例,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0380037,現行 DB 精確匹配。
+洗錢防制法,keep_exact,high,洗錢防制法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0380131,現行 DB 精確匹配。
+資恐防制法,keep_exact,high,資恐防制法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=I0030047,現行 DB 精確匹配。
+虛擬資產服務法,keep_exact,high,虛擬資產服務法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0400163,現行 DB 精確匹配。
+個人資料保護法,keep_exact,high,個人資料保護法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=I0050021,現行 DB 精確匹配。
+金融科技發展與創新實驗條例,keep_exact,high,金融科技發展與創新實驗條例,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0380254,現行 DB 精確匹配。
+動產擔保交易法,keep_exact,high,動產擔保交易法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0380024,現行 DB 精確匹配。
+企業併購法,keep_exact,high,企業併購法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=J0080041,現行 DB 精確匹配。
+商業會計法,keep_exact,high,商業會計法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=J0080009,現行 DB 精確匹配。
+證券投資人及期貨交易人保護法,keep_exact,high,證券投資人及期貨交易人保護法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0400038,現行 DB 精確匹配。
+仲裁法,keep_exact,high,仲裁法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=I0020001,現行 DB 精確匹配。
+消費者保護法,keep_exact,high,消費者保護法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=J0170001,現行 DB 精確匹配。
+公平交易法,keep_exact,high,公平交易法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=J0150002,現行 DB 精確匹配。
+貿易法,keep_exact,high,貿易法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=J0090004,現行 DB 精確匹配。
+質押業管理規則,exclude_candidate,none,,,,名稱疑似為「質當業／當舖業」而非金融法規；現行 DB 無對應，建議從金融白名單排除或另案確認。
+郵政儲金匯兌法,keep_exact,high,郵政儲金匯兌法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=K0050015,現行 DB 精確匹配。
+簡易人壽保險法,keep_exact,high,簡易人壽保險法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=K0050011,現行 DB 精確匹配。
+農業保險法,keep_exact,high,農業保險法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=M0070072,現行 DB 精確匹配。
+強制汽車責任保險法,keep_exact,high,強制汽車責任保險法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0390060,現行 DB 精確匹配。
+災害防救法（有關金融紓困部分）,keep_exact,high,災害防救法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=D0120014,現行 DB 精確匹配。
+中小企業發展條例（有關保證與融資部分）,keep_exact,high,中小企業發展條例,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=J0140001,現行 DB 精確匹配。
+自由貿易港區設置管理條例（有關金融業務部分）,keep_exact,high,自由貿易港區設置管理條例,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=A0020051,現行 DB 精確匹配。
+國家融資保證機制推動辦法,needs_legal_review,none,,,,現行法規 DB 無對應名稱；可能是政策方案或已停止適用，需確認是否仍為法規命令。
+金融機構辦理動產抵押及附條件買賣登記收費標準,exclude_candidate,none,,,,現行 DB 無對應；可能已廢止。若是收費標準而非金融實質規範，建議不納入題庫主體。
+銀行辦理衍生性金融商品業務應注意事項,propose_alias,medium,銀行辦理衍生性金融商品業務內部作業制度及程序管理辦法,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0380247,名稱由「應注意事項」改為「內部作業制度及程序管理辦法」；需確認是否為同一規範之現行版本。
+證券商辦理期貨交易輔助業務管理規則,propose_alias,high,證券商經營期貨交易輔助業務管理規則,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0400110,「辦理」改為「經營」，其餘名稱相同；現行 DB 有對應。
+證券商受託買賣外國有價證券管理規則,keep_exact,high,證券商受託買賣外國有價證券管理規則,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0400025,現行 DB 精確匹配。
+證券商管理規則,keep_exact,high,證券商管理規則,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0400072,現行 DB 精確匹配。
+期貨商管理規則,keep_exact,high,期貨商管理規則,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0400106,現行 DB 精確匹配。
+期貨顧問事業管理規則,keep_exact,high,期貨顧問事業管理規則,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0400115,現行 DB 精確匹配。
+期貨經理事業管理規則,keep_exact,high,期貨經理事業管理規則,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0400113,現行 DB 精確匹配。
+槓桿交易商管理規則,keep_exact,high,槓桿交易商管理規則,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0400151,現行 DB 精確匹配。
+證券投資信託事業管理規則,propose_alias,high,證券投資信託事業管理規則（93.10.30 訂定）,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0400078,現行 DB 以訂定日期區分版本；72.05.26 版本屬廢止法規，93.10.30 版本為現行。
+證券投資顧問事業管理規則,propose_alias,high,證券投資顧問事業管理規則（93.10.30 訂定）,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0400077,現行 DB 以訂定日期區分版本；72.10.06 版本屬廢止法規，93.10.30 版本為現行。
+境外基金管理辦法,keep_exact,high,境外基金管理辦法,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0400122,現行 DB 精確匹配。
+證券集中保管事業管理規則,keep_exact,high,證券集中保管事業管理規則,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0400098,現行 DB 精確匹配。
+票券金融管理法,keep_exact,high,票券金融管理法,law,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0380146,現行 DB 精確匹配。
+票券商管理規則,needs_legal_review,low,,,,現行 DB 的「票券商管理辦法」屬廢止法規；另有現行「票券商負責人及業務人員管理規則」，但範圍不同。需確認白名單所指規範。
+信用卡業務機構管理辦法,keep_exact,high,信用卡業務機構管理辦法,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0380055,現行 DB 精確匹配。
+銀行發行金融債券辦法,keep_exact,high,銀行發行金融債券辦法,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0380102,現行 DB 精確匹配。
+金融機構安全維護管理辦法,keep_exact,high,金融機構安全維護管理辦法,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0380196,現行 DB 精確匹配。
+金融消費者評議業務承辦機構通報及處理作業辦法,exclude_candidate,none,,,,現行 DB 無直接對應；名稱可能為舊版作業辦法。建議先從白名單排除，除非能找到明確現行版本。
+金融消費爭議處理機構評議委員資格與指派辦法,propose_alias,high,金融消費爭議處理機構評議委員資格條件聘任解任及評議程序辦法,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0380231,現行名稱擴充為「資格條件聘任解任及評議程序辦法」；語意與原條目相符。
+境外結構型商品管理規則,keep_exact,high,境外結構型商品管理規則,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0380212,現行 DB 精確匹配。
+銀行辦理財富管理業務應注意事項,exclude_candidate,none,,,,現行法規 DB 無直接對應；可能已由自律規範或管理辦法取代，且非法律／命令。建議先排除。
+證券商辦理財富管理業務應注意事項,exclude_candidate,none,,,,現行法規 DB 無直接對應；可能已由自律規範或管理辦法取代，且非法律／命令。建議先排除。
+人身保險商品審查應注意事項,needs_legal_review,low,,,,現行 DB 無直接對應；可能與「保險商品銷售前程序作業準則」相關，但非同一名稱，需法務／保險專業確認。
+財產保險商品審查應注意事項,needs_legal_review,low,,,,現行 DB 無直接對應；可能與「保險商品銷售前程序作業準則」相關，但非同一名稱，需法務／保險專業確認。
+保險業務員管理規則,keep_exact,high,保險業務員管理規則,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0390016,現行 DB 精確匹配。
+保險代理人管理規則,keep_exact,high,保險代理人管理規則,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0390005,現行 DB 精確匹配。
+保險經紀人管理規則,keep_exact,high,保險經紀人管理規則,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0390068,現行 DB 精確匹配。
+保險公證人管理規則,keep_exact,high,保險公證人管理規則,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0390069,現行 DB 精確匹配。
+證券投資人及期貨交易人保護機構調處規則,propose_alias,high,證券投資人及期貨交易人保護機構調處委員會組織及調處辦法,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0400055,現行名稱加入「調處委員會組織及調處辦法」；語意與原條目相符。
+證券暨期貨市場各服務業建立內部控制制度處理準則,propose_alias,high,證券暨期貨市場各服務事業建立內部控制制度處理準則,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0400048,「各服務業」改為「各服務事業」；現行 DB 有對應。
+金融控股公司及銀行業內部控制及稽核制度實施辦法,keep_exact,high,金融控股公司及銀行業內部控制及稽核制度實施辦法,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0380218,現行 DB 精確匹配。
+保險業內部控制及稽核制度實施辦法,keep_exact,high,保險業內部控制及稽核制度實施辦法,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0390052,現行 DB 精確匹配。
+信用合作社內部控制及稽核制度實施辦法,exclude_candidate,high,,,,現行 snapshot 的 law_category 為「廢止法規」，不納入服務範圍；若需要，應另找現行替代規範。
+票券商內部控制及稽核制度實施辦法,exclude_candidate,high,,,,現行 snapshot 的 law_category 為「廢止法規」，不納入服務範圍；若需要，應另找現行替代規範。
+防制洗錢及打擊資恐內部控制與稽核制度實施辦法,split_required,medium,,,,現行規範依業別拆分：銀行業、證券期貨業、保險業、辦理融資性租賃業務事業等各有專法。需決定是否以多部現行法規取代單一白名單條目。
+金融機構防制洗錢辦法,keep_exact,high,金融機構防制洗錢辦法,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0380252,現行 DB 精確匹配。
+辦理融資性租賃業務事業防制洗錢及打擊資恐辦法,propose_alias,medium,辦理融資性租賃業務事業防制洗錢辦法,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0380259,現行 DB 有「防制洗錢辦法」與「防制洗錢及打擊資恐內部控制與稽核制度實施辦法」兩部；原條目較接近前者，但名稱少了「打擊資恐」，需確認。
+提供虛擬資產服務之事業或人員洗錢防制登記辦法,keep_exact,high,提供虛擬資產服務之事業或人員洗錢防制登記辦法,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0400162,現行 DB 精確匹配。
+外幣收兌處設置及管理辦法,keep_exact,high,外幣收兌處設置及管理辦法,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0450002,現行 DB 精確匹配。
+臺灣地區與大陸地區金融業務往來及投資許可辦法,propose_alias,high,臺灣地區與大陸地區金融業務往來及投資許可管理辦法,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=Q0040004,「辦法」改為「管理辦法」；現行 DB 有對應。
+臺灣地區與大陸地區證券及期貨業務往來及投資許可辦法,propose_alias,high,臺灣地區與大陸地區證券期貨業務往來及投資許可管理辦法,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=Q0040005,「證券及期貨」改為「證券期貨」，並改為「管理辦法」；現行 DB 有對應。
+臺灣地區與大陸地區保險業務往來及投資許可辦法,propose_alias,high,臺灣地區與大陸地區保險業務往來及投資許可管理辦法,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0390023,「辦法」改為「管理辦法」；現行 DB 有對應。
+銀行辦理衍生性金融商品業務內部作業制度及程序管理辦法,keep_exact,high,銀行辦理衍生性金融商品業務內部作業制度及程序管理辦法,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0380247,現行 DB 精確匹配。
+銀行對同一人同一關係人或同一關係企業之授信限額規定,needs_legal_review,low,,,,現行 DB 無同名規定；可能由「銀行法第三十三條之三授權規定事項辦法」或個別函令規範。需確認白名單所指層級。
+銀行資產評估損失準備提列及逾期放款催收款呆帳處理辦法,keep_exact,high,銀行資產評估損失準備提列及逾期放款催收款呆帳處理辦法,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0380019,現行 DB 精確匹配。
+銀行自有資本與風險性資產之計算方法審查原則及配息限制遵行辦法,needs_legal_review,low,,,,現行 DB 無同名辦法；可能與「銀行資本適足性及資本等級管理辦法」及計算方法說明相關。需確認是否已被取代。
+金融機構作業委託他人處理內部作業制度及程序辦法,keep_exact,high,金融機構作業委託他人處理內部作業制度及程序辦法,order,https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0380200,現行 DB 精確匹配。
+證券商內部控制制度標準規範,exclude_candidate,none,,,,此名稱較像業界標準規範，不是現行法律／命令；現行 DB 無對應。建議排除。

@@ -19,6 +19,10 @@ logger = logging.getLogger(__name__)
 
 RAW_SCHEMA_VERSION = 3
 MIN_READABLE_RAW_VERSION = 2
+# Filesystems/transfers may truncate sub-second timestamps (for example to
+# whole seconds).  Treat a same-size archive with a timestamp within this
+# tolerance as the same downloaded file instead of re-extracting it.
+ARCHIVE_MTIME_TOLERANCE_NS = 1_000_000_000
 CANDIDATE_WHITESPACE_PATTERN = r"[\s\p{Z}\x{000B}\x{001C}-\x{001F}\x{0085}]+"
 
 RAW_BASE_JUDGMENT_SCHEMA = pa.schema(
@@ -88,10 +92,13 @@ def _manifest_matches(
         recorded_mtime = int(payload.get("archive_mtime_ns") or -1)
     except (TypeError, ValueError):
         return False
+    same_mtime = recorded_mtime == mtime_ns or (
+        abs(recorded_mtime - mtime_ns) <= ARCHIVE_MTIME_TOLERANCE_NS
+    )
     return (
         str(payload.get("archive_path") or "") == str(archive.resolve())
         and recorded_size == size_bytes
-        and recorded_mtime == mtime_ns
+        and same_mtime
     )
 
 

@@ -1,0 +1,226 @@
+table FactFineYear
+	lineageTag: 6f020e6c-3f3f-5ea3-92f9-8b2ef0fe1520
+	sourceLineageTag: 6f020e6c-3f3f-5ea3-92f9-8b2ef0fe1520
+
+	/// 年度（Year）
+	column '年度'
+		dataType: string
+		lineageTag: 318591c5-cbf0-5fcf-bee1-143f51d4bfbb
+		summarizeBy: none
+		sourceColumn: Year
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 程序（Procedure）
+	column '程序'
+		dataType: string
+		lineageTag: 7eb560c8-3edc-55e2-9b1d-a505d49d3ff1
+		summarizeBy: none
+		sourceColumn: Procedure
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 樣本數（N）
+	column '樣本數'
+		dataType: int64
+		lineageTag: b33e7c83-b59a-5789-a75f-b5d8ea651ad6
+		summarizeBy: none
+		formatString: #,##0
+		sourceColumn: N
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 名目平均（Mean）
+	column '名目平均'
+		dataType: double
+		lineageTag: b31c6b5f-ef5a-5481-b2bf-3a3d20587fd5
+		summarizeBy: none
+		formatString: 0.00
+		sourceColumn: Mean
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 名目中位數（Median）
+	column '名目中位數'
+		dataType: double
+		lineageTag: 36dceec9-a266-51a3-8558-46c9ffe9db6e
+		summarizeBy: none
+		formatString: 0.00
+		sourceColumn: Median
+
+		annotation SummarizationSetBy = Automatic
+
+	/// P25（P25）
+	column 'P25'
+		dataType: double
+		lineageTag: 694d21ea-16ba-5437-8520-e387b6783d35
+		summarizeBy: none
+		formatString: 0.00
+		sourceColumn: P25
+
+		annotation SummarizationSetBy = Automatic
+
+	/// P75（P75）
+	column 'P75'
+		dataType: double
+		lineageTag: 4352d5eb-3e12-5026-b862-72d4a53ce0bf
+		summarizeBy: none
+		formatString: 0.00
+		sourceColumn: P75
+
+		annotation SummarizationSetBy = Automatic
+
+	/// CPI實質平均（MeanReal）
+	column 'CPI實質平均'
+		dataType: double
+		lineageTag: cc597c2f-438b-5ef1-b546-e48a0366dace
+		summarizeBy: none
+		formatString: 0.00
+		sourceColumn: MeanReal
+
+		annotation SummarizationSetBy = Automatic
+
+	/// CPI實質中位數（MedianReal）
+	column 'CPI實質中位數'
+		dataType: double
+		lineageTag: eb312615-f137-5d9c-a687-cafbd0133c8c
+		summarizeBy: none
+		formatString: 0.00
+		sourceColumn: MedianReal
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 量值：名目加權平均罰鍰
+	measure '名目加權平均罰鍰' = DIVIDE(SUMX('FactFineYear', 'FactFineYear'[樣本數] * 'FactFineYear'[名目平均]), SUM('FactFineYear'[樣本數]))
+		formatString: #,##0
+		lineageTag: 4d39351c-eced-58a4-a242-37d8b48040b4
+
+	/// 量值：實質加權平均罰鍰
+	measure '實質加權平均罰鍰' = DIVIDE(SUMX('FactFineYear', 'FactFineYear'[樣本數] * 'FactFineYear'[CPI實質平均]), SUM('FactFineYear'[樣本數]))
+		formatString: #,##0
+		lineageTag: d9b18495-3a17-52d4-8b5c-1d0afcb2973b
+
+	partition FactFineYear = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRecords({
+				        [Year = "1996", Procedure = "刑事", N = 3, Mean = 6600.0, Median = 9000.0, P25 = 5400.0, P75 = 9000.0, MeanReal = 8384.1, MedianReal = 11432.9],
+				        [Year = "1997", Procedure = "刑事", N = 4, Mean = 43425.0, Median = 25500.0, P25 = 11925.0, P75 = 57000.0, MeanReal = 54670.800000000003, MedianReal = 32103.700000000001],
+				        [Year = "1998", Procedure = "刑事", N = 6, Mean = 60633.333333333336, Median = 51400.0, P25 = 9500.0, P75 = 95700.0, MeanReal = 75069.100000000006, MedianReal = 63637.5],
+				        [Year = "1999", Procedure = "刑事", N = 8, Mean = 47387.5, Median = 17500.0, P25 = 7400.0, P75 = 83250.0, MeanReal = 58568.199999999997, MedianReal = 21629.0],
+				        [Year = "1999", Procedure = "行政", N = 1, Mean = 60000.0, Median = 60000.0, P25 = 60000.0, P75 = 60000.0, MeanReal = 74156.5, MedianReal = 74156.5],
+				        [Year = "2000", Procedure = "其他", N = 250, Mean = 7151.52, Median = 5000.0, P25 = 3000.0, P75 = 8000.0, MeanReal = 8729.9, MedianReal = 6103.5],
+				        [Year = "2000", Procedure = "刑事", N = 9783, Mean = 106249.902279464382, Median = 10000.0, P25 = 3000.0, P75 = 30000.0, MeanReal = 129699.600000000006, MedianReal = 12207.0],
+				        [Year = "2000", Procedure = "民事", N = 1047, Mean = 31311.155682903533, Median = 5000.0, P25 = 2850.0, P75 = 30000.0, MeanReal = 38221.599999999999, MedianReal = 6103.5],
+				        [Year = "2000", Procedure = "行政", N = 537, Mean = 31706.703910614524, Median = 30000.0, P25 = 8000.0, P75 = 40000.0, MeanReal = 38704.5, MedianReal = 36621.099999999999],
+				        [Year = "2001", Procedure = "其他", N = 1577, Mean = 9852.504755865568, Median = 8000.0, P25 = 5000.0, P75 = 10000.0, MeanReal = 12027.0, MedianReal = 9765.6],
+				        [Year = "2001", Procedure = "刑事", N = 19514, Mean = 60849.773444706363, Median = 15000.0, P25 = 5000.0, P75 = 22000.0, MeanReal = 74279.5, MedianReal = 18310.5],
+				        [Year = "2001", Procedure = "民事", N = 1247, Mean = 32030.801924619085, Median = 8000.0, P25 = 3000.0, P75 = 30000.0, MeanReal = 39100.099999999999, MedianReal = 9765.6],
+				        [Year = "2001", Procedure = "行政", N = 1049, Mean = 38103.908484270731, Median = 30000.0, P25 = 20000.0, P75 = 50000.0, MeanReal = 46513.599999999999, MedianReal = 36621.099999999999],
+				        [Year = "2002", Procedure = "其他", N = 1925, Mean = 9548.623376623376, Median = 8000.0, P25 = 5000.0, P75 = 10000.0, MeanReal = 11678.799999999999, MedianReal = 9784.700000000001],
+				        [Year = "2002", Procedure = "刑事", N = 17560, Mean = 121733.652904328017, Median = 15000.0, P25 = 5000.0, P75 = 20000.0, MeanReal = 148891.5, MedianReal = 18346.400000000001],
+				        [Year = "2002", Procedure = "民事", N = 982, Mean = 33795.315682281056, Median = 5000.0, P25 = 2000.0, P75 = 20000.0, MeanReal = 41334.800000000003, MedianReal = 6115.5],
+				        [Year = "2002", Procedure = "行政", N = 648, Mean = 22008.418209876541, Median = 3000.0, P25 = 900.0, P75 = 30000.0, MeanReal = 26918.299999999999, MedianReal = 3669.3],
+				        [Year = "2003", Procedure = "其他", N = 1485, Mean = 8373.60606060606, Median = 6000.0, P25 = 5000.0, P75 = 10000.0, MeanReal = 10270.6, MedianReal = 7359.3],
+				        [Year = "2003", Procedure = "刑事", N = 14609, Mean = 86795.541241700324, Median = 15000.0, P25 = 4000.0, P75 = 21000.0, MeanReal = 106458.399999999994, MedianReal = 18398.099999999999],
+				        [Year = "2003", Procedure = "民事", N = 837, Mean = 29567.634408602153, Median = 5000.0, P25 = 2000.0, P75 = 20000.0, MeanReal = 36266.0, MedianReal = 6132.7],
+				        [Year = "2003", Procedure = "行政", N = 569, Mean = 13533.919156414762, Median = 1800.0, P25 = 600.0, P75 = 6000.0, MeanReal = 16599.900000000001, MedianReal = 2207.8],
+				        [Year = "2004", Procedure = "其他", N = 1166, Mean = 8721.783876500858, Median = 6000.0, P25 = 5000.0, P75 = 10000.0, MeanReal = 10528.5, MedianReal = 7242.9],
+				        [Year = "2004", Procedure = "刑事", N = 12292, Mean = 102255.85144809632, Median = 15000.0, P25 = 7000.0, P75 = 26000.0, MeanReal = 123437.800000000003, MedianReal = 18107.200000000001],
+				        [Year = "2004", Procedure = "民事", N = 754, Mean = 28229.177718832892, Median = 5000.0, P25 = 2000.0, P75 = 20000.0, MeanReal = 34076.699999999997, MedianReal = 6035.7],
+				        [Year = "2004", Procedure = "行政", N = 462, Mean = 36524.722943722947, Median = 3000.0, P25 = 900.0, P75 = 13750.0, MeanReal = 44090.699999999997, MedianReal = 3621.4],
+				        [Year = "2005", Procedure = "其他", N = 1188, Mean = 10010.185185185184, Median = 8000.0, P25 = 5000.0, P75 = 12000.0, MeanReal = 11811.4, MedianReal = 9439.5],
+				        [Year = "2005", Procedure = "刑事", N = 13291, Mean = 87198.994808517047, Median = 15000.0, P25 = 9000.0, P75 = 30000.0, MeanReal = 102889.699999999997, MedianReal = 17699.099999999999],
+				        [Year = "2005", Procedure = "民事", N = 689, Mean = 50789.071117561682, Median = 5000.0, P25 = 2000.0, P75 = 30000.0, MeanReal = 59928.099999999999, MedianReal = 5899.7],
+				        [Year = "2005", Procedure = "行政", N = 458, Mean = 22099.235807860263, Median = 2700.0, P25 = 900.0, P75 = 5400.0, MeanReal = 26075.799999999999, MedianReal = 3185.8],
+				        [Year = "2006", Procedure = "其他", N = 1514, Mean = 9123.910171730515, Median = 6000.0, P25 = 4000.0, P75 = 10000.0, MeanReal = 10701.299999999999, MedianReal = 7037.3],
+				        [Year = "2006", Procedure = "刑事", N = 15848, Mean = 163957.073700151435, Median = 20000.0, P25 = 10000.0, P75 = 50000.0, MeanReal = 192302.5, MedianReal = 23457.700000000001],
+				        [Year = "2006", Procedure = "民事", N = 810, Mean = 51761.851851851854, Median = 6000.0, P25 = 2700.0, P75 = 30000.0, MeanReal = 60710.599999999999, MedianReal = 7037.3],
+				        [Year = "2006", Procedure = "行政", N = 582, Mean = 17766.494845360827, Median = 3000.0, P25 = 900.0, P75 = 6000.0, MeanReal = 20838.0, MedianReal = 3518.6],
+				        [Year = "2007", Procedure = "其他", N = 1737, Mean = 7157.444444444444, Median = 6000.0, P25 = 4000.0, P75 = 9000.0, MeanReal = 8246.9, MedianReal = 6913.2],
+				        [Year = "2007", Procedure = "刑事", N = 20008, Mean = 219544.629948020796, Median = 50000.0, P25 = 20000.0, P75 = 70000.0, MeanReal = 252960.700000000012, MedianReal = 57610.300000000003],
+				        [Year = "2007", Procedure = "民事", N = 938, Mean = 56072.388059701494, Median = 6000.0, P25 = 3000.0, P75 = 30000.0, MeanReal = 64607.0, MedianReal = 6913.2],
+				        [Year = "2007", Procedure = "行政", N = 653, Mean = 89106.473200612556, Median = 3000.0, P25 = 1200.0, P75 = 5400.0, MeanReal = 102669.100000000006, MedianReal = 3456.6],
+				        [Year = "2008", Procedure = "其他", N = 1663, Mean = 7506.494287432351, Median = 6000.0, P25 = 4000.0, P75 = 9000.0, MeanReal = 8353.5, MedianReal = 6677.1],
+				        [Year = "2008", Procedure = "刑事", N = 21751, Mean = 296114.079168773838, Median = 55000.0, P25 = 25000.0, P75 = 80000.0, MeanReal = 329528.200000000012, MedianReal = 61206.300000000003],
+				        [Year = "2008", Procedure = "民事", N = 1213, Mean = 39420.558120362737, Median = 6000.0, P25 = 3000.0, P75 = 34500.0, MeanReal = 43868.900000000001, MedianReal = 6677.1],
+				        [Year = "2008", Procedure = "行政", N = 764, Mean = 13805.759162303664, Median = 3000.0, P25 = 1800.0, P75 = 8000.0, MeanReal = 15363.6, MedianReal = 3338.5],
+				        [Year = "2009", Procedure = "其他", N = 1949, Mean = 7022.729604925603, Median = 6000.0, P25 = 4000.0, P75 = 10000.0, MeanReal = 7884.5, MedianReal = 6736.3],
+				        [Year = "2009", Procedure = "刑事", N = 24080, Mean = 245662.080149501649, Median = 55000.0, P25 = 30000.0, P75 = 72000.0, MeanReal = 275807.900000000023, MedianReal = 61749.199999999997],
+				        [Year = "2009", Procedure = "民事", N = 1341, Mean = 35154.000745712154, Median = 10000.0, P25 = 3000.0, P75 = 39500.0, MeanReal = 39467.800000000003, MedianReal = 11227.1],
+				        [Year = "2009", Procedure = "行政", N = 1119, Mean = 17403.753351206433, Median = 4500.0, P25 = 1800.0, P75 = 25000.0, MeanReal = 19539.400000000001, MedianReal = 5052.2],
+				        [Year = "2010", Procedure = "其他", N = 1181, Mean = 4147.375105842506, Median = 3000.0, P25 = 2000.0, P75 = 5000.0, MeanReal = 4611.8, MedianReal = 3335.9],
+				        [Year = "2010", Procedure = "刑事", N = 22219, Mean = 214864.910842072102, Median = 55000.0, P25 = 30000.0, P75 = 80000.0, MeanReal = 238924.600000000006, MedianReal = 61158.699999999997],
+				        [Year = "2010", Procedure = "民事", N = 2111, Mean = 30773.567029843674, Median = 15000.0, P25 = 6000.0, P75 = 30000.0, MeanReal = 34219.5, MedianReal = 16679.599999999999],
+				        [Year = "2010", Procedure = "行政", N = 1564, Mean = 130045.374680306908, Median = 19500.0, P25 = 4000.0, P75 = 30000.0, MeanReal = 144607.299999999988, MedianReal = 21683.5],
+				        [Year = "2011", Procedure = "其他", N = 1107, Mean = 4285.727190605239, Median = 3000.0, P25 = 2000.0, P75 = 5000.0, MeanReal = 4698.7, MedianReal = 3289.1],
+				        [Year = "2011", Procedure = "刑事", N = 22606, Mean = 147805.974387330789, Median = 60000.0, P25 = 30000.0, P75 = 80000.0, MeanReal = 162050.200000000012, MedianReal = 65782.300000000003],
+				        [Year = "2011", Procedure = "民事", N = 1306, Mean = 369858.486217457859, Median = 15000.0, P25 = 5000.0, P75 = 25000.0, MeanReal = 405502.099999999977, MedianReal = 16445.599999999999],
+				        [Year = "2011", Procedure = "行政", N = 831, Mean = 79903.487364620945, Median = 4500.0, P25 = 3600.0, P75 = 19500.0, MeanReal = 87603.899999999994, MedianReal = 4933.7],
+				        [Year = "2012", Procedure = "其他", N = 507, Mean = 5796.646942800789, Median = 5000.0, P25 = 3000.0, P75 = 7000.0, MeanReal = 6235.0, MedianReal = 5378.1],
+				        [Year = "2012", Procedure = "刑事", N = 22124, Mean = 185253.010531549458, Median = 60000.0, P25 = 17000.0, P75 = 80000.0, MeanReal = 199261.100000000006, MedianReal = 64536.900000000001],
+				        [Year = "2012", Procedure = "民事", N = 782, Mean = 300869.864450127876, Median = 6000.0, P25 = 3000.0, P75 = 20000.0, MeanReal = 323620.400000000023, MedianReal = 6453.7],
+				        [Year = "2012", Procedure = "行政", N = 338, Mean = 123537.150887573967, Median = 9000.0, P25 = 1800.0, P75 = 38140.0, MeanReal = 132878.5, MedianReal = 9680.5],
+				        [Year = "2013", Procedure = "其他", N = 502, Mean = 5965.737051792828, Median = 5000.0, P25 = 3000.0, P75 = 8000.0, MeanReal = 6366.2, MedianReal = 5335.6],
+				        [Year = "2013", Procedure = "刑事", N = 20574, Mean = 138132.426411976281, Median = 40000.0, P25 = 10000.0, P75 = 80000.0, MeanReal = 147404.100000000006, MedianReal = 42684.900000000001],
+				        [Year = "2013", Procedure = "民事", N = 545, Mean = 142082.293577981647, Median = 7000.0, P25 = 4000.0, P75 = 20000.0, MeanReal = 151619.100000000006, MedianReal = 7469.9],
+				        [Year = "2013", Procedure = "行政", N = 42, Mean = 4257448.023809524253, Median = 60000.0, P25 = 12000.0, P75 = 157500.0, MeanReal = 4543216.299999999814, MedianReal = 64027.300000000003],
+				        [Year = "2014", Procedure = "其他", N = 589, Mean = 5752.801358234296, Median = 5000.0, P25 = 3000.0, P75 = 6000.0, MeanReal = 6066.4, MedianReal = 5272.6],
+				        [Year = "2014", Procedure = "刑事", N = 21107, Mean = 117902.467143601651, Median = 20000.0, P25 = 10000.0, P75 = 30000.0, MeanReal = 124330.300000000003, MedianReal = 21090.400000000001],
+				        [Year = "2014", Procedure = "民事", N = 481, Mean = 58691.891891891893, Median = 7000.0, P25 = 5000.0, P75 = 15000.0, MeanReal = 61891.699999999997, MedianReal = 7381.6],
+				        [Year = "2014", Procedure = "行政", N = 34, Mean = 69191.970588235301, Median = 50000.0, P25 = 20000.0, P75 = 97750.0, MeanReal = 72964.199999999997, MedianReal = 52725.900000000001],
+				        [Year = "2015", Procedure = "其他", N = 862, Mean = 5269.83758700696, Median = 5000.0, P25 = 3000.0, P75 = 6000.0, MeanReal = 5574.2, MedianReal = 5288.8],
+				        [Year = "2015", Procedure = "刑事", N = 22338, Mean = 109554.03473900976, Median = 15000.0, P25 = 10000.0, P75 = 30000.0, MeanReal = 115881.100000000006, MedianReal = 15866.299999999999],
+				        [Year = "2015", Procedure = "民事", N = 482, Mean = 473204.979253112047, Median = 6000.0, P25 = 4000.0, P75 = 20000.0, MeanReal = 500534.099999999977, MedianReal = 6346.5],
+				        [Year = "2015", Procedure = "行政", N = 37, Mean = 125559.16216216216, Median = 90000.0, P25 = 40000.0, P75 = 120000.0, MeanReal = 132810.600000000006, MedianReal = 95197.800000000003],
+				        [Year = "2016", Procedure = "其他", N = 1204, Mean = 4819.019933554818, Median = 4000.0, P25 = 3000.0, P75 = 6000.0, MeanReal = 5027.1, MedianReal = 4172.8],
+				        [Year = "2016", Procedure = "刑事", N = 22891, Mean = 148444.373334498261, Median = 15000.0, P25 = 10000.0, P75 = 25000.0, MeanReal = 154855.399999999994, MedianReal = 15647.799999999999],
+				        [Year = "2016", Procedure = "民事", N = 476, Mean = 560813.609243697487, Median = 6000.0, P25 = 4750.0, P75 = 20000.0, MeanReal = 585034.0, MedianReal = 6259.1],
+				        [Year = "2016", Procedure = "行政", N = 18, Mean = 287573.555555555562, Median = 90000.0, P25 = 33750.0, P75 = 275000.0, MeanReal = 299993.299999999988, MedianReal = 93886.899999999994],
+				        [Year = "2017", Procedure = "其他", N = 1561, Mean = 4621.332479180013, Median = 3000.0, P25 = 3000.0, P75 = 5000.0, MeanReal = 4791.4, MedianReal = 3110.4],
+				        [Year = "2017", Procedure = "刑事", N = 24232, Mean = 124884.403474744133, Median = 15000.0, P25 = 10000.0, P75 = 25000.0, MeanReal = 129481.0, MedianReal = 15552.1],
+				        [Year = "2017", Procedure = "民事", N = 590, Mean = 99469.305084745763, Median = 6000.0, P25 = 4000.0, P75 = 20000.0, MeanReal = 103130.399999999994, MedianReal = 6220.8],
+				        [Year = "2017", Procedure = "行政", N = 34, Mean = 156592.911764705874, Median = 90000.0, P25 = 50000.0, P75 = 200000.0, MeanReal = 162356.600000000006, MedianReal = 93312.600000000006],
+				        [Year = "2018", Procedure = "其他", N = 2181, Mean = 4515.914718019258, Median = 3000.0, P25 = 3000.0, P75 = 5000.0, MeanReal = 4619.9, MedianReal = 3069.1],
+				        [Year = "2018", Procedure = "刑事", N = 24466, Mean = 183544.964031717478, Median = 15000.0, P25 = 9000.0, P75 = 25000.0, MeanReal = 187769.799999999988, MedianReal = 15345.299999999999],
+				        [Year = "2018", Procedure = "民事", N = 605, Mean = 36146.21487603306, Median = 5500.0, P25 = 3000.0, P75 = 10000.0, MeanReal = 36978.199999999997, MedianReal = 5626.6],
+				        [Year = "2018", Procedure = "行政", N = 19, Mean = 100263.15789473684, Median = 70000.0, P25 = 30000.0, P75 = 100000.0, MeanReal = 102571.0, MedianReal = 71611.300000000003],
+				        [Year = "2019", Procedure = "其他", N = 3691, Mean = 6126.442698455703, Median = 3000.0, P25 = 2000.0, P75 = 5000.0, MeanReal = 6232.4, MedianReal = 3051.9],
+				        [Year = "2019", Procedure = "刑事", N = 23158, Mean = 166086.824164435617, Median = 14000.0, P25 = 8000.0, P75 = 25000.0, MeanReal = 168959.100000000006, MedianReal = 14242.1],
+				        [Year = "2019", Procedure = "民事", N = 597, Mean = 84493.299832495817, Median = 5000.0, P25 = 4000.0, P75 = 10000.0, MeanReal = 85954.5, MedianReal = 5086.5],
+				        [Year = "2019", Procedure = "行政", N = 16, Mean = 114250.0, Median = 85000.0, P25 = 50000.0, P75 = 150000.0, MeanReal = 116225.800000000003, MedianReal = 86470.0],
+				        [Year = "2020", Procedure = "其他", N = 4227, Mean = 3720.558315590253, Median = 3000.0, P25 = 2000.0, P75 = 5000.0, MeanReal = 3793.8, MedianReal = 3059.0],
+				        [Year = "2020", Procedure = "刑事", N = 23188, Mean = 344287.130153527658, Median = 10000.0, P25 = 7000.0, P75 = 25000.0, MeanReal = 351062.599999999977, MedianReal = 10196.799999999999],
+				        [Year = "2020", Procedure = "民事", N = 730, Mean = 42688.443835616439, Median = 6000.0, P25 = 4000.0, P75 = 10000.0, MeanReal = 43528.5, MedianReal = 6118.1],
+				        [Year = "2020", Procedure = "行政", N = 17, Mean = 170039.117647058825, Median = 108665.0, P25 = 20000.0, P75 = 300000.0, MeanReal = 173385.5, MedianReal = 110803.5],
+				        [Year = "2021", Procedure = "其他", N = 2137, Mean = 3969.21151146467, Median = 3000.0, P25 = 2000.0, P75 = 5000.0, MeanReal = 3969.2, MedianReal = 3000.0],
+				        [Year = "2021", Procedure = "刑事", N = 23398, Mean = 211901.128130609461, Median = 10000.0, P25 = 7000.0, P75 = 25000.0, MeanReal = 211901.100000000006, MedianReal = 10000.0],
+				        [Year = "2021", Procedure = "民事", N = 659, Mean = 68752.688922610017, Median = 6000.0, P25 = 4000.0, P75 = 15000.0, MeanReal = 68752.699999999997, MedianReal = 6000.0],
+				        [Year = "2021", Procedure = "行政", N = 15, Mean = 42164373.79999999702, Median = 400000.0, P25 = 30000.0, P75 = 725000.0, MeanReal = 42164373.79999999702, MedianReal = 400000.0],
+				        [Year = "2022", Procedure = "其他", N = 1753, Mean = 4144.951511694238, Median = 3000.0, P25 = 2000.0, P75 = 5000.0, MeanReal = 4026.2, MedianReal = 2914.0],
+				        [Year = "2022", Procedure = "刑事", N = 33284, Mean = 141536.040199495241, Median = 13000.0, P25 = 9000.0, P75 = 30000.0, MeanReal = 137480.399999999994, MedianReal = 12627.5],
+				        [Year = "2022", Procedure = "民事", N = 875, Mean = 42888.244571428571, Median = 6000.0, P25 = 5000.0, P75 = 20000.0, MeanReal = 41659.300000000003, MedianReal = 5828.1],
+				        [Year = "2022", Procedure = "行政", N = 17, Mean = 136705.882352941175, Median = 80000.0, P25 = 20000.0, P75 = 200000.0, MeanReal = 132788.600000000006, MedianReal = 77707.600000000006],
+				        [Year = "2023", Procedure = "其他", N = 1980, Mean = 4606.338383838384, Median = 3000.0, P25 = 2000.0, P75 = 5000.0, MeanReal = 4365.8, MedianReal = 2843.3],
+				        [Year = "2023", Procedure = "刑事", N = 40224, Mean = 85850.058323389021, Median = 15000.0, P25 = 10000.0, P75 = 30000.0, MeanReal = 81366.800000000003, MedianReal = 14216.700000000001],
+				        [Year = "2023", Procedure = "民事", N = 792, Mean = 50798.106060606064, Median = 5000.0, P25 = 3000.0, P75 = 10000.0, MeanReal = 48145.300000000003, MedianReal = 4738.9],
+				        [Year = "2023", Procedure = "行政", N = 13, Mean = 188307.692307692312, Median = 150000.0, P25 = 50000.0, P75 = 300000.0, MeanReal = 178473.799999999988, MedianReal = 142166.600000000006],
+				        [Year = "2024", Procedure = "其他", N = 1959, Mean = 4292.368555385401, Median = 3000.0, P25 = 2000.0, P75 = 5000.0, MeanReal = 3981.4, MedianReal = 2782.7],
+				        [Year = "2024", Procedure = "刑事", N = 45124, Mean = 75605.748448719081, Median = 20000.0, P25 = 10000.0, P75 = 30000.0, MeanReal = 70128.699999999997, MedianReal = 18551.200000000001],
+				        [Year = "2024", Procedure = "民事", N = 760, Mean = 60941.973684210527, Median = 5000.0, P25 = 3000.0, P75 = 10000.0, MeanReal = 56527.199999999997, MedianReal = 4637.8],
+				        [Year = "2024", Procedure = "行政", N = 24, Mean = 490055.541666666686, Median = 110000.0, P25 = 50000.0, P75 = 275000.0, MeanReal = 454554.799999999988, MedianReal = 102031.399999999994],
+				        [Year = "2025", Procedure = "其他", N = 1792, Mean = 4412.5, Median = 3000.0, P25 = 2000.0, P75 = 5000.0, MeanReal = 4026.0, MedianReal = 2737.2],
+				        [Year = "2025", Procedure = "刑事", N = 50966, Mean = 135840.128752501681, Median = 20000.0, P25 = 10000.0, P75 = 30000.0, MeanReal = 123941.699999999997, MedianReal = 18248.200000000001],
+				        [Year = "2025", Procedure = "民事", N = 654, Mean = 80098.623853211015, Median = 8000.0, P25 = 4250.0, P75 = 30000.0, MeanReal = 73082.699999999997, MedianReal = 7299.3],
+				        [Year = "2025", Procedure = "行政", N = 12, Mean = 140958.333333333343, Median = 65000.0, P25 = 32500.0, P75 = 120000.0, MeanReal = 128611.600000000006, MedianReal = 59306.599999999999],
+				        [Year = "2026", Procedure = "其他", N = 1650, Mean = 4084.848484848485, Median = 3000.0, P25 = 2000.0, P75 = 5000.0, MeanReal = 3654.7, MedianReal = 2684.1],
+				        [Year = "2026", Procedure = "刑事", N = 40360, Mean = 69875.176040634295, Median = 20000.0, P25 = 10000.0, P75 = 30000.0, MeanReal = 62516.900000000001, MedianReal = 17893.900000000001],
+				        [Year = "2026", Procedure = "民事", N = 470, Mean = 48385.106382978724, Median = 10000.0, P25 = 5000.0, P75 = 30000.0, MeanReal = 43289.900000000001, MedianReal = 8946.9],
+				        [Year = "2026", Procedure = "行政", N = 14, Mean = 169285.71428571429, Median = 100000.0, P25 = 50000.0, P75 = 195000.0, MeanReal = 151459.0, MedianReal = 89469.399999999994]
+				    }, type table [Year = Text.Type, Procedure = Text.Type, N = Int64.Type, Mean = Number.Type, Median = Number.Type, P25 = Number.Type, P75 = Number.Type, MeanReal = Number.Type, MedianReal = Number.Type])
+				in
+				    Source
+
+	annotation PBI_ResultType = Table
+

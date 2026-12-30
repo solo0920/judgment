@@ -1,0 +1,87 @@
+table FactL3
+	lineageTag: f9d50002-9cf6-5207-93f9-3b9f073408de
+	sourceLineageTag: f9d50002-9cf6-5207-93f9-3b9f073408de
+
+	/// L1領域（L1）
+	column 'L1領域'
+		dataType: string
+		lineageTag: bfb71b4f-7a4e-5756-a349-235cc957559c
+		summarizeBy: none
+		sourceColumn: L1
+
+		annotation SummarizationSetBy = Automatic
+
+	/// L3類型（L3）
+	column 'L3類型'
+		dataType: string
+		lineageTag: ab022017-430f-54a2-9cca-2402d181dc57
+		summarizeBy: none
+		sourceColumn: L3
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 判決數（Docs）
+	column '判決數'
+		dataType: int64
+		lineageTag: 8182b208-59d5-5a79-9aa2-7ee58da1367f
+		summarizeBy: none
+		formatString: #,##0
+		sourceColumn: Docs
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 主要案由（TopTitles）
+	column '主要案由'
+		dataType: string
+		lineageTag: dafcb23b-435a-5736-b3e6-633f73c64e6f
+		summarizeBy: none
+		sourceColumn: TopTitles
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 量值：L3判決數
+	measure 'L3判決數' = SUM('FactL3'[判決數])
+		formatString: #,##0
+		lineageTag: eed2fa7b-ab2d-5a30-a78d-088ae3aa50bd
+
+	partition FactL3 = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRecords({
+				        [L1 = "非訟", L3 = "支付命令", Docs = 4674725, TopTitles = "支付命令"],
+				        [L1 = "民事", L3 = "其他民事", Docs = 3741830, TopTitles = "公示催告、消債之前置協商認可事件、給付簽帳卡消費款"],
+				        [L1 = "非訟", L3 = "本票裁定", Docs = 1928064, TopTitles = "本票裁定、本票裁定強制執行"],
+				        [L1 = "刑事", L3 = "其他刑事", Docs = 1836559, TopTitles = "聲請定其應執行刑、定應執行刑、賭博"],
+				        [L1 = "民事", L3 = "清償借款/票款", Docs = 1687114, TopTitles = "清償借款、清償債務、給付票款"],
+				        [L1 = "民事", L3 = "損害賠償", Docs = 1222476, TopTitles = "損害賠償、侵權行為損害賠償、請求損害賠償"],
+				        [L1 = "刑事", L3 = "公共危險", Docs = 1138586, TopTitles = "公共危險、公共危險等"],
+				        [L1 = "刑事", L3 = "毒品", Docs = 948199, TopTitles = "毒品危害防制條例、違反毒品危害防制條例、毒品危害防制條例等"],
+				        [L1 = "刑事", L3 = "竊盜", Docs = 595144, TopTitles = "竊盜、竊盜等、竊佔"],
+				        [L1 = "刑事", L3 = "詐欺", Docs = 507713, TopTitles = "詐欺、詐欺等、加重詐欺等"],
+				        [L1 = "民事", L3 = "繼承與家事", Docs = 400596, TopTitles = "離婚、陳報遺產清冊、監護宣告"],
+				        [L1 = "民事", L3 = "租賃與不動產", Docs = 360791, TopTitles = "分割共有物、遷讓房屋等、拆屋還地"],
+				        [L1 = "刑事", L3 = "傷害", Docs = 342891, TopTitles = "過失傷害、業務過失傷害、業務過失致死"],
+				        [L1 = "刑事", L3 = "偽造", Docs = 279698, TopTitles = "偽造文書等、偽造文書、贓物"],
+				        [L1 = "民事", L3 = "票據與擔保", Docs = 279191, TopTitles = "拍賣抵押物、確認本票債權不存在、除權判決（票據）"],
+				        [L1 = "刑事", L3 = "毒品與保安處分", Docs = 231169, TopTitles = "聲請假釋期中交付保護管束、保護管束、聲請假釋期中付保護管束"],
+				        [L1 = "行政", L3 = "交通裁決", Docs = 182979, TopTitles = "交通裁決、違反道路交通管理處罰條例聲明異議、交管條例聲異"],
+				        [L1 = "刑事", L3 = "洗錢與金融犯罪", Docs = 165400, TopTitles = "洗錢防制法等、違反洗錢防制法等、洗錢防制法"],
+				        [L1 = "行政", L3 = "收容與移民", Docs = 156715, TopTitles = "續予收容、就業服務法、延長收容"],
+				        [L1 = "民事", L3 = "買賣與工程", Docs = 127564, TopTitles = "給付工程款、給付買賣價金、給付分期買賣價金"],
+				        [L1 = "民事", L3 = "勞動與保險", Docs = 73797, TopTitles = "給付保險金、確認僱傭關係存在等、給付勞工保險費"],
+				        [L1 = "其他", L3 = "社會秩序維護法", Docs = 69802, TopTitles = "違反社會秩序維護法、社會秩序維護法"],
+				        [L1 = "刑事", L3 = "槍砲彈藥", Docs = 69238, TopTitles = "違反槍砲彈藥刀械管制條例、違反槍砲彈藥刀械管制條例等、槍砲彈藥刀械管制"],
+				        [L1 = "行政", L3 = "稅務", Docs = 61854, TopTitles = "綜合所得稅、營利事業所得稅、營業稅"],
+				        [L1 = "其他", L3 = "其他", Docs = 51693, TopTitles = ""],
+				        [L1 = "刑事", L3 = "性侵與兒少", Docs = 46414, TopTitles = "妨害性自主、妨害性自主罪、妨害性自主等"],
+				        [L1 = "行政", L3 = "環保與國土", Docs = 21850, TopTitles = "違反廢棄物清理法、廢棄物清理法、建築法"],
+				        [L1 = "其他", L3 = "冤獄賠償", Docs = 9581, TopTitles = "冤獄賠償、聲請冤獄賠償"],
+				        [L1 = "行政", L3 = "其他行政", Docs = 6706, TopTitles = "違反臺灣地區與大陸地區人民關係條例等、違反臺灣地區與大陸地區人民關係條例"],
+				        [L1 = "行政", L3 = "公務與政府採購", Docs = 5148, TopTitles = "政府採購法"]
+				    }, type table [L1 = Text.Type, L3 = Text.Type, Docs = Int64.Type, TopTitles = Text.Type])
+				in
+				    Source
+
+	annotation PBI_ResultType = Table
+

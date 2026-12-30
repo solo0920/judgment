@@ -257,7 +257,7 @@ def test_rerank_heartbeat_sends_one_small_request(monkeypatch) -> None:
         rerank_fallback_url="http://127.0.0.1:11435",
         rerank_model="bge-reranker-v2-m3",
         rerank_timeout_seconds=3.0,
-        rerank_connect_timeout_seconds=0.75,
+        rerank_connect_timeout_seconds=2.0,
         rerank_total_timeout_seconds=4.0,
     )
 
@@ -278,6 +278,7 @@ def test_rerank_heartbeat_sends_one_small_request(monkeypatch) -> None:
 
 def test_reranker_status_checks_primary_and_fallback(monkeypatch) -> None:
     calls = []
+    timeouts = []
     codes = {"http://x570:11435/health": 503, "http://127.0.0.1:11435/health": 200}
 
     class Response:
@@ -286,6 +287,7 @@ def test_reranker_status_checks_primary_and_fallback(monkeypatch) -> None:
 
     def fake_get(url, timeout):
         calls.append(url)
+        timeouts.append(timeout)
         return Response(codes.get(url, 500))
 
     monkeypatch.setattr("judgment.web.status.httpx.get", fake_get)
@@ -301,6 +303,7 @@ def test_reranker_status_checks_primary_and_fallback(monkeypatch) -> None:
         "http://x570:11435/health",
         "http://127.0.0.1:11435/health",
     ]
+    assert timeouts == [2.5, 2.5]
     assert metrics["status"] == "operational"
     assert metrics["detail"].startswith("fallback ")
     assert metrics["model"] == "bge-reranker-v2-m3"
@@ -337,7 +340,7 @@ def test_rerank_service_test_runs_actual_scoring(monkeypatch) -> None:
         rerank_fallback_url="http://127.0.0.1:11435",
         rerank_model="bge-reranker-v2-m3",
         rerank_timeout_seconds=3.0,
-        rerank_connect_timeout_seconds=0.75,
+        rerank_connect_timeout_seconds=2.0,
     )
 
     result = rerank_service_test(settings)
@@ -360,7 +363,7 @@ def test_rerank_service_test_reports_disabled() -> None:
         rerank_fallback_url="",
         rerank_model="bge-reranker-v2-m3",
         rerank_timeout_seconds=3.0,
-        rerank_connect_timeout_seconds=0.75,
+        rerank_connect_timeout_seconds=2.0,
     )
 
     result = rerank_service_test(settings)

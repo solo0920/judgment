@@ -733,3 +733,135 @@
   --hero-bg: linear-gradient(180deg, #f1f0ec, #f9f9f7 70%);
   --brand-bar: linear-gradient(90deg, #0d0d0d 0 70%, #10a37f 70% 100%);
 }
+
+/* ---------------------------------------------------------------- Claude */
+[data-theme="claude"] {
+  color-scheme: light;
+  --font-display: "Noto Serif TC", "Songti TC", Georgia, serif;
+  --font-body: "Inter", "Noto Sans TC", -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+  --display-weight: 600;
+  --display-tracking: -0.02em;
+
+  --bg: #faf9f5;
+  --bg-soft: #f0eee6;
+  --surface: #ffffff;
+  --surface-2: #f5f4ee;
+  --surface-3: #e9e6dd;
+  --ink: #141413;
+  --muted: #6b6a63;
+  --faint: #8f8d84;
+  --line: #e6e3d9;
+  --line-strong: #d6d2c6;
+
+  --accent: #c96442;
+  --accent-hover: #b05535;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(201, 100, 66, 0.1);
+  --accent-border: rgba(201, 100, 66, 0.32);
+  --action-bg: #141413;
+  --action-bg-hover: #2d2c29;
+  --action-ink: #ffffff;
+
+  --success: #3f7d4e;
+  --success-soft: rgba(63, 125, 78, 0.11);
+  --warning: #9a6a1f;
+  --warning-soft: rgba(154, 106, 31, 0.12);
+  --danger: #b4453c;
+  --danger-soft: rgba(180, 69, 60, 0.1);
+  --info: #4a6f8a;
+  --info-soft: rgba(74, 111, 138, 0.1);
+
+  --radius-xs: 5px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-pill: 999px;
+
+  --header-bg: #f0eee6;
+  --header-ink: #141413;
+  --header-muted: #6b6a63;
+  --header-line: #e0ddd2;
+  --header-shadow: none;
+  --code-bg: #f0eee6;
+  --code-ink: #3b3a35;
+  --chip-bg: #efede5;
+  --table-stripe: rgba(20, 20, 19, 0.025);
+  --focus: 0 0 0 3px rgba(201, 100, 66, 0.25);
+  --shadow-xs: 0 1px 2px rgba(20, 20, 19, 0.05);
+  --shadow-sm: 0 2px 8px rgba(20, 20, 19, 0.06);
+  --shadow-md: 0 12px 30px rgba(20, 20, 19, 0.08);
+  --shadow-lg: 0 24px 60px rgba(20, 20, 19, 0.12);
+  --page-backdrop: radial-gradient(
+    1000px 520px at 84% -16%,
+    rgba(201, 100, 66, 0.06),
+    transparent 60%
+  );
+  --hero-bg: linear-gradient(
+    180deg,
+    rgba(240, 238, 230, 0.8),
+    rgba(250, 249, 245, 0)
+  );
+  --brand-bar: linear-gradient(90deg, #d97757, #c96442);
+  --selection: rgba(201, 100, 66, 0.22);
+}
+
+:root[data-theme="claude"][data-appearance="dark"] {
+  color-scheme: dark;
+  --bg: #262624;
+  --bg-soft: #1f1e1d;
+  --surface: #30302e;
+  --surface-2: #383735;
+  --surface-3: #454440;
+  --ink: #f5f4ef;
+  --muted: #b7b3a9;
+  --faint: #8f8b82;
+  --line: #3b3a36;
+  --line-strong: #4d4b45;
+
+  --accent: #d97757;
+  --accent-hover: #e08a6d;
+  --accent-ink: #1f1e1d;
+  --accent-soft: rgba(217, 119, 87, 0.14);
+  --accent-border: rgba(217, 119, 87, 0.4);
+  --action-bg: #f5f4ef;
+  --action-bg-hover: #e8e5dc;
+  --action-ink: #1f1e1d;
+
+  --success: #7fb98a;
+  --success-soft: rgba(127, 185, 138, 0.14);
+  --warning: #e0a458;
+  --warning-soft: rgba(224, 164, 88, 0.14);
+  --danger: #e58a80;
+  --danger-soft: rgba(229, 138, 128, 0.14);
+  --info: #9ab8d8;
+  --info-soft: rgba(154, 184, 216, 0.14);
+
+  --header-bg: #1f1e1d;
+  --header-ink: #f5f4ef;
+  --header-muted: #b7b3a9;
+  --header-line: #3b3a36;
+  --header-shadow: none;
+  --code-bg: #1a1918;
+  --code-ink: #e8e4da;
+  --chip-bg: #383735;
+  --table-stripe: rgba(245, 244, 239, 0.03);
+  --focus: 0 0 0 3px rgba(217, 119, 87, 0.35);
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.45);
+  --shadow-md: 0 14px 34px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 26px 64px rgba(0, 0, 0, 0.6);
+  --page-backdrop: radial-gradient(
+    1000px 520px at 82% -16%,
+    rgba(217, 119, 87, 0.08),
+    transparent 60%
+  );
+  --hero-bg: linear-gradient(
+    180deg,
+    rgba(48, 48, 46, 0.6),
+    rgba(31, 30, 29, 0)
+  );
+  --brand-bar: linear-gradient(90deg, #d97757, #c96442);
+  --selection: rgba(217, 119, 87, 0.35);
+}

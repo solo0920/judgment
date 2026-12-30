@@ -562,13 +562,31 @@ class OllamaEmbedder:
             return []
         if not self.configured:
             raise EmbeddingError("EMBEDDING_URL 未設定")
+        from .llm_health import cached_host_alive, mark_host_alive
+
         self.last_call = {}
         down_until = _primary_down_until(self._cooldown_key)
+        cached_down = (
+            cached_host_alive(self.base_url, self.api) is False
+            if self.base_url
+            else False
+        )
         primary_available = bool(
             self.base_url
+            and not cached_down
             and (time.monotonic() >= down_until or not self._fallback_urls)
         )
-        primary_error: Optional[Exception] = None
+        primary_error: Optional[Exception] = (
+            EmbeddingError(
+                f"Embedding primary health cache is down：{self.base_url}"
+            )
+            if cached_down
+            else None
+        )
+        if cached_down:
+            _mark_primary_down(
+                self._cooldown_key, self.fallback_cooldown_seconds
+            )
         if primary_available:
             health_failed = bool(
                 check_primary_health
@@ -585,6 +603,12 @@ class OllamaEmbedder:
                 )
                 _mark_primary_down(
                     self._cooldown_key, self.fallback_cooldown_seconds
+                )
+                mark_host_alive(
+                    self.base_url,
+                    self.api,
+                    alive=False,
+                    source="embedding_health",
                 )
                 if not self._fallback_urls:
                     raise primary_error
@@ -615,6 +639,12 @@ class OllamaEmbedder:
                         }
                     )
                     _clear_primary_down(self._cooldown_key)
+                    mark_host_alive(
+                        self.base_url,
+                        self.api,
+                        alive=True,
+                        source="embedding",
+                    )
                     return result
                 except EmbeddingInputError:
                     # Bad input is not a host outage.  Let the caller split or
@@ -624,6 +654,12 @@ class OllamaEmbedder:
                     primary_error = exc
                     _mark_primary_down(
                         self._cooldown_key, self.fallback_cooldown_seconds
+                    )
+                    mark_host_alive(
+                        self.base_url,
+                        self.api,
+                        alive=False,
+                        source="embedding_request",
                     )
                     if not self._fallback_urls:
                         raise

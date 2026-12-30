@@ -69,6 +69,38 @@ stop_web_tmux_session() {
   fi
 }
 
+wait_for_web_service_unload() {
+  local label="$1"
+  local attempts="${2:-80}"
+  for _ in $(seq 1 "${attempts}"); do
+    if ! launchctl print "gui/$(id -u)/${label}" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 0.5
+  done
+  return 1
+}
+
+stop_web_service() {
+  local agent_label="${JUDGMENT_WEB_AGENT_LABEL:-com.judgment.web}"
+  if ! command -v launchctl >/dev/null 2>&1; then
+    return 0
+  fi
+  if launchctl print "gui/$(id -u)/${agent_label}" >/dev/null 2>&1; then
+    # Bootout stops the KeepAlive service and prevents launchd from starting
+    # it again until ./up.sh bootstraps the plist.  Wait for the job to
+    # actually disappear: uvicorn may need a few seconds to close SSE
+    # connections, and bootout returns before the job is fully unloaded.
+    echo "停止 web service LaunchAgent（${agent_label}）…"
+    launchctl bootout "gui/$(id -u)/${agent_label}" >/dev/null 2>&1 || true
+    if ! wait_for_web_service_unload "${agent_label}" 80; then
+      echo "警告：web service 尚未完全卸載，再次嘗試…" >&2
+      launchctl bootout "gui/$(id -u)/${agent_label}" >/dev/null 2>&1 || true
+      wait_for_web_service_unload "${agent_label}" 40 || true
+    fi
+  fi
+}
+
 stop_backend() {
   echo "停止後端…"
   stop_web_tmux_session
@@ -120,6 +152,7 @@ stop_reranker() {
   rm -f "${RERANK_PID_FILE}"
 }
 
+stop_web_service
 stop_backend
 stop_agent
 stop_reranker

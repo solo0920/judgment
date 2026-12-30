@@ -29,6 +29,7 @@ from ..judgment_raw_parquet import (
 )
 from ..models import (
     JudgmentDocument,
+    JudgmentSnapshot,
     LawDatasetVersion,
     LawDocument,
     OllamaModelCapability,
@@ -163,6 +164,18 @@ def _cached_index_pending_count() -> Optional[int]:
         return None
 
 
+def _cached_legal_index_pending_count() -> Optional[int]:
+    """Read the last processing snapshot's legal-index rebuild count."""
+
+    try:
+        cache_path = _processing_snapshot_cache_path(default_state_path())
+        payload = json.loads(cache_path.read_text(encoding="utf-8"))
+        capabilities = payload.get("capabilities") or {}
+        return _safe_int(capabilities.get("legal_index_pending_count"))
+    except (OSError, ValueError, TypeError):
+        return None
+
+
 def apply_live_judgment_pending(
     update_state: Dict[str, Any], settings: Settings
 ) -> Dict[str, Any]:
@@ -175,6 +188,7 @@ def apply_live_judgment_pending(
 
     cached_import_pending = _cached_import_pending_count()
     cached_index_pending = _cached_index_pending_count()
+    cached_legal_index_pending = _cached_legal_index_pending_count()
     try:
         manifest = _judgment_download_manifest(settings)
         backfill = manifest.get("backfill") or {}
@@ -209,6 +223,10 @@ def apply_live_judgment_pending(
         update_state["import_pending_count"] = cached_import_pending
     if cached_index_pending is not None:
         update_state["index_pending_count"] = cached_index_pending
+    if cached_legal_index_pending is not None:
+        update_state["legal_index_pending_count"] = (
+            cached_legal_index_pending
+        )
     return update_state
 
 
@@ -1400,6 +1418,7 @@ def _database_metrics(session_factory) -> Dict[str, Any]:
         "status": "unavailable",
         "error": "",
         "judgment_count": None,
+        "financial_judgment_count": None,
         "court_pending_count": None,
         "law_count": None,
         "order_count": None,
@@ -1419,6 +1438,18 @@ def _database_metrics(session_factory) -> Dict[str, Any]:
                     select(func.count())
                     .select_from(JudgmentDocument)
                     .where(JudgmentDocument.is_current.is_(True))
+                )
+                or 0
+            )
+            result["financial_judgment_count"] = int(
+                session.scalar(
+                    select(func.count())
+                    .select_from(JudgmentDocument)
+                    .where(
+                        JudgmentDocument.is_current.is_(True),
+                        JudgmentDocument.source_category == "051",
+                        JudgmentDocument.is_financial.is_(True),
+                    )
                 )
                 or 0
             )
@@ -1723,6 +1754,20 @@ def _processed_archive_names(session_factory, runs: Sequence[Dict[str, Any]]) ->
         names.update(str(value) for value in values if value)
     except Exception:
         logger.warning("failed to read processed archive names", exc_info=True)
+    try:
+        with session_factory() as session:
+            values = session.scalars(
+                select(JudgmentSnapshot.source_archive)
+                .where(JudgmentSnapshot.source_archive != "")
+                .distinct()
+            ).all()
+        # An imported update archive creates a snapshot even when every
+        # document in it is unchanged.  Those unchanged documents keep their
+        # older source_archive value, so snapshot source archives are required
+        # to avoid reporting the same update file as unimported forever.
+        names.update(str(value) for value in values if value)
+    except Exception:
+        logger.warning("failed to read imported snapshot names", exc_info=True)
     return names
 
 
@@ -5106,6 +5151,24 @@ def build_processing_snapshot(
             update_message = (
                 f"待建立 {index_pending_months:,} 個月份的新 embedding"
             )
+        legal_index_pending = str(legal_index.get("status") or "") in {
+            "stale",
+            "not_indexed",
+        }
+        if definition["id"] == "legal_index_versions" and legal_index_pending:
+            workflow_update_available = True
+            workflow_pending_count = 1
+            update_count = 1
+            update_origin = "Qdrant／PostgreSQL"
+            update_mechanism = (
+                "active 法規／命令索引與目前條文版本、數量比對"
+            )
+            reasons = "；".join(legal_index.get("reasons") or [])
+            update_message = (
+                f"法規／命令索引需要重建：{reasons}"
+                if reasons
+                else "法規／命令索引需要重建。"
+            )
         active_run_label = ""
         if active_runs:
             active_run = active_runs[0]
@@ -5164,6 +5227,12 @@ def build_processing_snapshot(
         "active_update_id": active_update.get("id") if active_update else None,
         "index_backlog": backlog,
         "index_pending_months": index_pending_months,
+        "legal_index_pending_count": (
+            1
+            if str(legal_index.get("status") or "")
+            in {"stale", "not_indexed"}
+            else 0
+        ),
         "unprocessed_archives": int(local.get("unprocessed") or 0),
         "external_processes": len(external_processes),
         "external_index_running": external_index is not None,
@@ -5213,7 +5282,7 @@ def build_processing_snapshot(
         },
         "judgment_stats": judgment_stats_from_counts(
             (raw_backups.get("totals") or {}).get("row_count"),
-            database.get("judgment_count"),
+            database.get("financial_judgment_count"),
         ),
         "index": index,
         "legal_index": legal_index,
