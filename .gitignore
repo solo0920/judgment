@@ -5,6 +5,7 @@ __pycache__/
 .ruff_cache/
 .run/
 .wrangler/
+.feedback/
 .coverage
 htmlcov/
 .env
@@ -13,3 +14,5 @@ htmlcov/
 /data/tmp/
 
 /data/judgments/
+
+/build/

@@ -1,19 +1,25 @@
 # Supply Chain／CI 現況
 
-- 日期：2026-11-21
+- 日期：2026-11-22
 - 目的：把建置、依賴與秘密掃描變成可重複的 CI 檢查
 
 ## 已加入
 
 - `.github/workflows/ci.yml`
-  - pytest
-  - ruff
-  - frontend build（esbuild 固定 `0.28.2`）
-  - pip-audit
-  - gitleaks push／PR 差異掃描（全歷史掃描尚未完成；目前 action 只掃最後 1 個 commit，HIST-01 仍 open）
-  - Syft SBOM（SPDX JSON artifact）
+  - pytest／ruff／frontend build／pip-audit／Syft SBOM。
+  - GitHub Actions 全部以 commit SHA 固定：`actions/checkout`、`actions/setup-python`、`actions/setup-node`、`astral-sh/setup-uv` 為 major v7，`anchore/sbom-action` 為 v0；註解保留可讀版本。
+  - `actions/checkout` 設 `persist-credentials: false`，避免 checkout token 留在 workspace。
+  - `uv sync --frozen --extra dev`，lockfile 過期時 CI 直接失敗。
+  - gitleaks CLI 8.24.3；binary 以 version＋SHA-256 固定；全歷史掃描 305 commits、約 45.7 MB，0 credential leaks。
+  - `.gitleaks.toml` 自訂規則：Judgment token／secret assignment、PostgreSQL DSN、age identity；分隔符只允許同行的空白，避免把下一個變數名稱誤判為 secret。
+  - `scripts/gitleaks_selftest.sh` 負向／正向對照：假 token 必須被偵測（exit 2），placeholder 必須乾淨（exit 0）。
 - `.github/dependabot.yml`
-  - pip／docker／github-actions 每週更新
+  - pip／docker／github-actions 每週更新。
+- `main` branch protection（2026-11-22 設定）：
+  - required checks：`test`、`frontend`、`security`
+  - 需要 PR、分支需為最新、conversation 需 resolved
+  - 禁止 force push／刪除；`enforce_admins=true`
+  - 核准數 0，適合單人 repo；仍保留 PR 與 CI 關卡
 - Docker image digest pinning：
   - `postgres:16-alpine@sha256:0cefaabd...`
   - `qdrant/qdrant:v1.19.1@sha256:12364fe...`
@@ -41,7 +47,7 @@ CI 已移除 `--ignore-vuln`。若未來出現新的 advisory，security job 會
 
 先在 temp venv 完成相容性測試；正式 `.venv` 同步後也重跑一次：
 
-- `pyarrow 25.0.1` + `pytest 9.2.0`：689 tests pass。
+- `pyarrow 25.0.1` + `pytest 9.2.0`：697 tests pass。
 - `pytest-cov 6.3.0` 可搭配 pytest 9.2.0，`--cov` 正常。
 - 法規 Parquet（1,351 rows／26 columns）與判決 Parquet（1,295 rows／18 columns）：pyarrow 18 與 25 的 schema、row count、前 100 筆 SHA-256 相同。
 - pyarrow 25 寫出的 ZSTD Parquet 可被 pyarrow 18 與 DuckDB 讀取；DuckDB 寫出的 Parquet 也可被 pyarrow 18 與 25 讀取。
@@ -49,14 +55,28 @@ CI 已移除 `--ignore-vuln`。若未來出現新的 advisory，security job 會
 
 正式環境升級仍應在備份完成、展示關閉時進行，並先跑一個月份的匯入與查詢 smoke test；不要只在測試套件通過後就直接切 production。
 
+## 尚未完成的 CI 硬化
+
+- Dependabot 的 pip major PR（FastAPI、uvicorn、ruff、pyarrow、pytest 等）仍待逐一評估；`uv.lock` 需與 `pyproject.toml` 同步更新後再合併。
+- Actions 目前已 pin 到 v7／v0 的 commit SHA；未來 Dependabot 更新時需保持 SHA pin 與版本註解，不接受只改 tag。
+- `uv sync --frozen` 已進 CI；可再視需要加 `uv lock --check` 作為獨立步驟。
+
 ## 手動驗證
 
 ```bash
-uv sync --extra dev
+uv sync --frozen --extra dev
 uv run pytest -q
 uv run ruff check .
 uv run --with pip-audit pip-audit
 
 npx --yes esbuild@0.28.2 --version
 docker compose config
+```
+
+若本機已安裝 gitleaks，先跑自訂規則的負向／正向對照，再跑全歷史掃描：
+
+```bash
+bash scripts/gitleaks_selftest.sh
+gitleaks detect --source . --config .gitleaks.toml \
+  --log-opts=--all --redact -v --exit-code=2
 ```

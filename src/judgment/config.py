@@ -68,6 +68,12 @@ class Settings:
     admin_token: str = ""
     allow_local_admin_bypass: bool = False
     public_rag_enabled: bool = False
+    site_url: str = ""
+    site_deploy_enabled: bool = False
+    site_check_on_startup: bool = True
+    site_check_timeout_seconds: float = 6.0
+    site_deploy_timeout_seconds: float = 600.0
+    site_deploy_script: str = ""
     demo_hard_disable: bool = False
     demo_rag_daily_token_budget: int = 1_000_000
     demo_rag_daily_request_limit: int = 400
@@ -80,6 +86,29 @@ class Settings:
     demo_poll_rate_per_minute: int = 120
     demo_poll_rate_per_hour: int = 3000
     demo_poll_rate_per_day: int = 20000
+    demo_feedback_rate_per_minute: int = 10
+    demo_feedback_rate_per_hour: int = 60
+    demo_feedback_rate_per_day: int = 200
+    demo_feedback_daily_limit: int = 1000
+    rag_feedback_edit_seconds: int = 900
+    rag_feedback_token_ttl_seconds: int = 7 * 24 * 60 * 60
+    rag_conversation_max_turns: int = 50
+    rag_conversation_daily_limit: int = 20
+    rag_interaction_retention_days: int = 180
+    rag_feedback_retention_days: int = 180
+    rag_quality_report_slack_webhook: str = ""
+    rag_quality_report_email_to: tuple[str, ...] = ()
+    rag_quality_report_smtp_host: str = ""
+    rag_quality_report_smtp_port: int = 587
+    rag_quality_report_smtp_user: str = ""
+    rag_quality_report_smtp_password: str = ""
+    rag_quality_report_email_from: str = ""
+    rag_quality_report_console_url: str = ""
+    rag_quality_report_database_url: str = ""
+    rag_holdout_rotation_database_url: str = ""
+    rag_quality_report_statement_timeout_ms: int = 30000
+    rag_prompt_version: str = "rag-system-prompt-v1"
+    feedback_secret: str = ""
     demo_query_timeout_seconds: float = 10.0
     demo_query_max_page_size: int = 50
     demo_query_max_total: int = 100
@@ -89,7 +118,7 @@ class Settings:
     google_oauth_redirect_uri: str = ""
     google_allowed_emails: tuple[str, ...] = ("solo4study@gmail.com",)
     auth_session_secret: str = ""
-    auth_session_ttl_seconds: int = 60 * 60 * 24 * 7
+    auth_session_ttl_seconds: int = 60 * 60 * 12
     auth_cookie_samesite: str = "lax"
     auth_cookie_secure: str = "auto"
     ollama_allowed_hosts: tuple[str, ...] = ()
@@ -118,6 +147,11 @@ class Settings:
     llm_fallback_api: str = "ollama"
     llm_model: str = ""
     llm_timeout_seconds: float = 180.0
+    llm_connect_timeout_seconds: float = 5.0
+    llm_health_check_enabled: bool = True
+    llm_health_interval_seconds: float = 10.0
+    llm_health_timeout_seconds: float = 1.0
+    llm_health_ttl_seconds: float = 15.0
     llm_num_ctx: int = 8192
     llm_max_concurrent: int = 4
     llm_admission_max_queue: int = 8
@@ -159,7 +193,7 @@ class Settings:
     rerank_fallback_url: str = ""
     rerank_model: str = "bge-reranker-v2-m3"
     rerank_timeout_seconds: float = 3.0
-    rerank_connect_timeout_seconds: float = 0.75
+    rerank_connect_timeout_seconds: float = 2.0
     rerank_total_timeout_seconds: float = 4.0
     rerank_heartbeat_enabled: bool = True
     rerank_heartbeat_seconds: float = 60.0
@@ -253,6 +287,22 @@ class Settings:
                 "JUDGMENT_ALLOW_LOCAL_ADMIN_BYPASS", False
             ),
             public_rag_enabled=_env_bool("PUBLIC_RAG_ENABLED", False),
+            site_url=os.getenv("JUDGMENT_SITE_URL", "").strip().rstrip("/"),
+            site_deploy_enabled=_env_bool(
+                "JUDGMENT_SITE_DEPLOY_ENABLED", False
+            ),
+            site_check_on_startup=_env_bool(
+                "JUDGMENT_SITE_CHECK_ON_STARTUP", True
+            ),
+            site_check_timeout_seconds=_env_float(
+                "JUDGMENT_SITE_CHECK_TIMEOUT_SECONDS", 6.0
+            ),
+            site_deploy_timeout_seconds=_env_float(
+                "JUDGMENT_SITE_DEPLOY_TIMEOUT_SECONDS", 600.0
+            ),
+            site_deploy_script=os.getenv(
+                "JUDGMENT_SITE_DEPLOY_SCRIPT", ""
+            ).strip(),
             demo_hard_disable=_env_bool(
                 "JUDGMENT_DEMO_HARD_DISABLE", False
             ),
@@ -289,6 +339,76 @@ class Settings:
             demo_poll_rate_per_day=_env_int(
                 "JUDGMENT_DEMO_POLL_RATE_PER_DAY", 20000
             ),
+            demo_feedback_rate_per_minute=_env_int(
+                "JUDGMENT_DEMO_FEEDBACK_RATE_PER_MINUTE", 10
+            ),
+            demo_feedback_rate_per_hour=_env_int(
+                "JUDGMENT_DEMO_FEEDBACK_RATE_PER_HOUR", 60
+            ),
+            demo_feedback_rate_per_day=_env_int(
+                "JUDGMENT_DEMO_FEEDBACK_RATE_PER_DAY", 200
+            ),
+            demo_feedback_daily_limit=_env_int(
+                "JUDGMENT_DEMO_FEEDBACK_DAILY_LIMIT", 1000
+            ),
+            rag_feedback_edit_seconds=_env_int(
+                "RAG_FEEDBACK_EDIT_SECONDS", 900
+            ),
+            rag_feedback_token_ttl_seconds=_env_int(
+                "RAG_FEEDBACK_TOKEN_TTL_SECONDS", 7 * 24 * 60 * 60
+            ),
+            rag_conversation_max_turns=_env_int(
+                "RAG_CONVERSATION_MAX_TURNS", 50
+            ),
+            rag_conversation_daily_limit=_env_int(
+                "RAG_CONVERSATION_DAILY_LIMIT", 20
+            ),
+            rag_interaction_retention_days=_env_int(
+                "RAG_INTERACTION_RETENTION_DAYS", 180
+            ),
+            rag_feedback_retention_days=_env_int(
+                "RAG_FEEDBACK_RETENTION_DAYS", 180
+            ),
+            rag_quality_report_slack_webhook=os.getenv(
+                "RAG_QUALITY_REPORT_SLACK_WEBHOOK", ""
+            ).strip(),
+            rag_quality_report_email_to=_env_csv(
+                "RAG_QUALITY_REPORT_EMAIL_TO", ()
+            ),
+            rag_quality_report_smtp_host=os.getenv(
+                "RAG_QUALITY_REPORT_SMTP_HOST", ""
+            ).strip(),
+            rag_quality_report_smtp_port=_env_int(
+                "RAG_QUALITY_REPORT_SMTP_PORT", 587
+            ),
+            rag_quality_report_smtp_user=os.getenv(
+                "RAG_QUALITY_REPORT_SMTP_USER", ""
+            ).strip(),
+            rag_quality_report_smtp_password=os.getenv(
+                "RAG_QUALITY_REPORT_SMTP_PASSWORD", ""
+            ).strip(),
+            rag_quality_report_email_from=os.getenv(
+                "RAG_QUALITY_REPORT_EMAIL_FROM", ""
+            ).strip(),
+            rag_quality_report_console_url=os.getenv(
+                "RAG_QUALITY_REPORT_CONSOLE_URL", ""
+            ).strip(),
+            rag_quality_report_database_url=os.getenv(
+                "RAG_QUALITY_REPORT_DATABASE_URL", ""
+            ).strip(),
+            rag_holdout_rotation_database_url=os.getenv(
+                "RAG_HOLDOUT_ROTATION_DATABASE_URL", ""
+            ).strip(),
+            rag_quality_report_statement_timeout_ms=_env_int(
+                "RAG_QUALITY_REPORT_STATEMENT_TIMEOUT_MS", 30000
+            ),
+            rag_prompt_version=(
+                os.getenv("RAG_PROMPT_VERSION", "").strip()
+                or "rag-system-prompt-v1"
+            ),
+            feedback_secret=os.getenv(
+                "JUDGMENT_FEEDBACK_SECRET", ""
+            ).strip(),
             demo_query_timeout_seconds=_env_float(
                 "JUDGMENT_DEMO_QUERY_TIMEOUT_SECONDS", 10.0
             ),
@@ -313,7 +433,7 @@ class Settings:
             ),
             auth_session_secret=os.getenv("AUTH_SESSION_SECRET", "").strip(),
             auth_session_ttl_seconds=_env_int(
-                "AUTH_SESSION_TTL_SECONDS", 60 * 60 * 24 * 7
+                "AUTH_SESSION_TTL_SECONDS", 60 * 60 * 12
             ),
             auth_cookie_samesite=(
                 os.getenv("AUTH_COOKIE_SAMESITE", "lax").strip().lower() or "lax"
@@ -421,6 +541,21 @@ class Settings:
             ),
             llm_model=os.getenv("LLM_MODEL", "").strip(),
             llm_timeout_seconds=_env_float("LLM_TIMEOUT_SECONDS", 180.0),
+            llm_connect_timeout_seconds=_env_float(
+                "LLM_CONNECT_TIMEOUT_SECONDS", 5.0
+            ),
+            llm_health_check_enabled=_env_bool(
+                "LLM_HEALTH_CHECK_ENABLED", True
+            ),
+            llm_health_interval_seconds=_env_float(
+                "LLM_HEALTH_INTERVAL_SECONDS", 10.0
+            ),
+            llm_health_timeout_seconds=_env_float(
+                "LLM_HEALTH_TIMEOUT_SECONDS", 1.0
+            ),
+            llm_health_ttl_seconds=_env_float(
+                "LLM_HEALTH_TTL_SECONDS", 15.0
+            ),
             llm_num_ctx=_env_int("LLM_NUM_CTX", 8192),
             llm_max_concurrent=_env_int("LLM_MAX_CONCURRENT", 4),
             llm_admission_max_queue=_env_int(
@@ -518,7 +653,7 @@ class Settings:
             or "bge-reranker-v2-m3",
             rerank_timeout_seconds=_env_float("RERANK_TIMEOUT_SECONDS", 3.0),
             rerank_connect_timeout_seconds=_env_float(
-                "RERANK_CONNECT_TIMEOUT_SECONDS", 0.75
+                "RERANK_CONNECT_TIMEOUT_SECONDS", 2.0
             ),
             rerank_total_timeout_seconds=_env_float(
                 "RERANK_TOTAL_TIMEOUT_SECONDS", 4.0

@@ -1,0 +1,110 @@
+table FactSentenceYear
+	lineageTag: 980a2503-f026-511c-9165-cbf6043b6803
+	sourceLineageTag: 980a2503-f026-511c-9165-cbf6043b6803
+
+	/// 年度（Year）
+	column '年度'
+		dataType: string
+		lineageTag: 0c3d8d80-edd2-50da-afe0-56c0ae948210
+		summarizeBy: none
+		sourceColumn: Year
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 樣本數（N）
+	column '樣本數'
+		dataType: int64
+		lineageTag: f298f3b8-29b0-5e85-9389-8fb8fc301dee
+		summarizeBy: none
+		formatString: #,##0
+		sourceColumn: N
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 平均月數（MeanMonths）
+	column '平均月數'
+		dataType: double
+		lineageTag: 1d5ef548-d773-500b-aab1-71604e9965a6
+		summarizeBy: none
+		formatString: 0.00
+		sourceColumn: MeanMonths
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 中位數月數（MedianMonths）
+	column '中位數月數'
+		dataType: double
+		lineageTag: c1659e92-ea23-5327-aa94-13901ec429f7
+		summarizeBy: none
+		formatString: 0.00
+		sourceColumn: MedianMonths
+
+		annotation SummarizationSetBy = Automatic
+
+	/// P25（P25）
+	column 'P25'
+		dataType: double
+		lineageTag: c77f94f4-5e9d-58b1-9bb4-73b5912d506a
+		summarizeBy: none
+		formatString: 0.00
+		sourceColumn: P25
+
+		annotation SummarizationSetBy = Automatic
+
+	/// P75（P75）
+	column 'P75'
+		dataType: double
+		lineageTag: 270f8ec6-1852-5861-9031-7f81c3d686b6
+		summarizeBy: none
+		formatString: 0.00
+		sourceColumn: P75
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 量值：平均刑度月
+	measure '平均刑度月' = DIVIDE(SUMX('FactSentenceYear', 'FactSentenceYear'[樣本數] * 'FactSentenceYear'[平均月數]), SUM('FactSentenceYear'[樣本數]))
+		formatString: 0.0
+		lineageTag: 4e22aa0d-bf2f-552e-8c2d-1b4b8cb23c50
+
+	partition FactSentenceYear = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRecords({
+				        [Year = "1996", N = 50, MeanMonths = 21.98, MedianMonths = 7.0, P25 = 4.25, P75 = 18.0],
+				        [Year = "1997", N = 58, MeanMonths = 20.448275862069, MedianMonths = 7.5, P25 = 4.25, P75 = 18.0],
+				        [Year = "1998", N = 59, MeanMonths = 38.745762711864, MedianMonths = 14.0, P25 = 5.5, P75 = 63.0],
+				        [Year = "1999", N = 70, MeanMonths = 42.085714285714, MedianMonths = 16.0, P25 = 6.25, P75 = 62.0],
+				        [Year = "2000", N = 47963, MeanMonths = 16.529428934804, MedianMonths = 7.0, P25 = 5.0, P75 = 14.0],
+				        [Year = "2001", N = 58852, MeanMonths = 14.202830829878, MedianMonths = 6.0, P25 = 4.0, P75 = 12.0],
+				        [Year = "2002", N = 56973, MeanMonths = 15.096326330016, MedianMonths = 6.0, P25 = 4.0, P75 = 12.0],
+				        [Year = "2003", N = 58894, MeanMonths = 15.623272319761, MedianMonths = 6.0, P25 = 4.0, P75 = 12.0],
+				        [Year = "2004", N = 59147, MeanMonths = 15.627994657379, MedianMonths = 6.0, P25 = 4.0, P75 = 12.0],
+				        [Year = "2005", N = 72526, MeanMonths = 15.786917794998, MedianMonths = 7.0, P25 = 4.0, P75 = 13.0],
+				        [Year = "2006", N = 90270, MeanMonths = 16.40641409106, MedianMonths = 7.0, P25 = 4.0, P75 = 14.0],
+				        [Year = "2007", N = 165315, MeanMonths = 19.694244321447, MedianMonths = 6.0, P25 = 4.0, P75 = 14.0],
+				        [Year = "2008", N = 139549, MeanMonths = 21.051415631785, MedianMonths = 8.0, P25 = 4.0, P75 = 15.0],
+				        [Year = "2009", N = 118925, MeanMonths = 20.34329199075, MedianMonths = 7.0, P25 = 4.0, P75 = 15.0],
+				        [Year = "2010", N = 119374, MeanMonths = 20.175750163352, MedianMonths = 6.0, P25 = 4.0, P75 = 15.0],
+				        [Year = "2011", N = 121771, MeanMonths = 20.534306197699, MedianMonths = 6.0, P25 = 4.0, P75 = 15.0],
+				        [Year = "2012", N = 121013, MeanMonths = 20.800880897094, MedianMonths = 6.0, P25 = 4.0, P75 = 15.0],
+				        [Year = "2013", N = 126981, MeanMonths = 16.699041588899, MedianMonths = 5.0, P25 = 3.0, P75 = 11.0],
+				        [Year = "2014", N = 154999, MeanMonths = 14.036845399003, MedianMonths = 4.0, P25 = 3.0, P75 = 9.0],
+				        [Year = "2015", N = 155517, MeanMonths = 12.799423857199, MedianMonths = 4.0, P25 = 3.0, P75 = 8.0],
+				        [Year = "2016", N = 159272, MeanMonths = 13.384938972324, MedianMonths = 5.0, P25 = 3.0, P75 = 9.0],
+				        [Year = "2017", N = 166187, MeanMonths = 12.726609181224, MedianMonths = 5.0, P25 = 3.0, P75 = 9.0],
+				        [Year = "2018", N = 164372, MeanMonths = 13.607986761736, MedianMonths = 5.0, P25 = 3.0, P75 = 10.0],
+				        [Year = "2019", N = 155947, MeanMonths = 13.977845037096, MedianMonths = 5.0, P25 = 3.0, P75 = 10.0],
+				        [Year = "2020", N = 141815, MeanMonths = 14.944385290696, MedianMonths = 5.0, P25 = 3.0, P75 = 11.0],
+				        [Year = "2021", N = 100515, MeanMonths = 15.876933790976, MedianMonths = 5.0, P25 = 3.0, P75 = 12.0],
+				        [Year = "2022", N = 120506, MeanMonths = 14.254219706903, MedianMonths = 5.0, P25 = 3.0, P75 = 12.0],
+				        [Year = "2023", N = 134288, MeanMonths = 13.398188966996, MedianMonths = 5.0, P25 = 3.0, P75 = 11.0],
+				        [Year = "2024", N = 145160, MeanMonths = 13.55780518049, MedianMonths = 5.0, P25 = 3.0, P75 = 12.0],
+				        [Year = "2025", N = 163206, MeanMonths = 13.67972991189, MedianMonths = 6.0, P25 = 3.0, P75 = 14.0],
+				        [Year = "2026", N = 136043, MeanMonths = 14.300926912814, MedianMonths = 6.0, P25 = 4.0, P75 = 16.0]
+				    }, type table [Year = Text.Type, N = Int64.Type, MeanMonths = Number.Type, MedianMonths = Number.Type, P25 = Number.Type, P75 = Number.Type])
+				in
+				    Source
+
+	annotation PBI_ResultType = Table
+

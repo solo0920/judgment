@@ -126,6 +126,8 @@ def test_init_db_migrates_existing_judgment_columns(tmp_path: Path) -> None:
     }
     assert {
         "issue_month",
+        "source_category",
+        "is_financial",
         "first_seen_snapshot_id",
         "content_first_seen_snapshot_id",
         "last_seen_snapshot_id",
@@ -1103,4 +1105,65 @@ def test_raw_phase2_duckdb_prefilter_then_python_exact_match(tmp_path: Path) -> 
     assert rows["P3"]["citation_count"] == 1
     assert rows["P4"]["matched_laws"] == ["個人資料保護法"]
     assert rows["P4"]["citation_count"] == 1
+    engine.dispose()
+
+
+@pytest.mark.skipif(shutil.which("bsdtar") is None, reason="bsdtar not installed")
+def test_import_all_stores_unmatched_with_financial_marker(tmp_path: Path) -> None:
+    law_list = tmp_path / "laws.md"
+    law_list.write_text("銀行法\n", encoding="utf-8")
+    archive = tmp_path / "202602--all.rar"
+    _write_archive(
+        archive,
+        [
+            _judgment("ALL-1", "臺灣臺北地方法院民事判決\n依銀行法第1條。"),
+            _judgment("ALL-2", "臺灣臺北地方法院刑事判決\n被告涉犯刑法第1條。"),
+        ],
+    )
+    engine = create_engine(
+        "sqlite+pysqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+        future=True,
+    )
+    Base.metadata.create_all(engine)
+    session_factory = sessionmaker(
+        bind=engine, autoflush=False, expire_on_commit=False, future=True
+    )
+    settings = Settings(
+        database_url="sqlite+pysqlite:///:memory:",
+        law_data_dir=tmp_path / "laws",
+        law_api_url="https://example.test/law",
+        order_api_url="https://example.test/order",
+        judgment_data_dir=tmp_path,
+        judgment_law_list=law_list,
+        auto_create_schema=False,
+    )
+
+    summary = import_judgments(
+        settings=settings,
+        data_dir=tmp_path,
+        law_list_path=law_list,
+        archives=[archive],
+        batch_size=10,
+        include_all=True,
+        session_factory=session_factory,
+    )
+
+    assert summary["import_mode"] == "all"
+    assert summary["candidate_count"] == 2
+    assert summary["matched_count"] == 1
+    assert summary["stored_count"] == 2
+    with session_factory() as session:
+        rows = {
+            row.jid: row
+            for row in session.scalars(select(JudgmentDocument)).all()
+        }
+        run = session.scalars(select(JudgmentImportRun)).one()
+    assert set(rows) == {"ALL-1", "ALL-2"}
+    assert rows["ALL-1"].is_financial is True
+    assert rows["ALL-2"].is_financial is False
+    assert rows["ALL-1"].source_category == "051"
+    assert rows["ALL-2"].matched_laws == []
+    assert run.import_mode == "all"
     engine.dispose()

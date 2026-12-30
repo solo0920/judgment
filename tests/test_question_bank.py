@@ -146,11 +146,13 @@ def test_create_review_and_benchmark_suite(session_factory) -> None:
         decision="approved",
         reviewer="reviewer",
         rubric_scores={"overall": 5},
+        reasons=["labels_wrong"],
         comment="標註正確",
     )
     assert reviewed["status"] == "accepted"
     assert reviewed["benchmark_ready"] is True
     assert reviewed["reviews"][0]["decision"] == "approved"
+    assert reviewed["reviews"][0]["reasons"] == ["labels_wrong"]
     listed = next(
         entry
         for entry in list_items(session_factory, limit=10)["items"]
@@ -180,6 +182,34 @@ def test_create_review_and_benchmark_suite(session_factory) -> None:
     assert frozen["status"] == "frozen"
     assert frozen["version"] == 2
     assert get_suite(session_factory, frozen["id"])["item_count"] == 1
+
+
+def test_precheck_flags_missing_reference_citations(session_factory) -> None:
+    _seed_security_law(session_factory)
+    item = create_item(session_factory, _payload(), actor="tester")
+    assert item["precheck"]["passed"] is True
+    assert item["precheck"]["reference_cites_articles"] is True
+    assert item["precheck"]["missing_citations"] == []
+
+    incomplete = create_item(
+        session_factory,
+        {
+            **_payload(),
+            "question": "證券交易法第 171 條的刑責是什麼？",
+            "reference_answer": "證券交易法對內線交易有刑事責任。",
+            "expected_articles": [
+                {"law_name": "證券交易法", "article_no": "第 171 條"}
+            ],
+        },
+        actor="tester",
+    )
+    assert incomplete["precheck"]["passed"] is False
+    assert incomplete["precheck"]["reference_cites_articles"] is False
+    assert incomplete["precheck"]["missing_citations"] == ["證券交易法 第 171 條"]
+    assert any(
+        check["key"] == "reference_cites" and check["passed"] is False
+        for check in incomplete["precheck"]["checks"]
+    )
 
 
 def test_submit_for_review_moves_item_into_queue(session_factory) -> None:

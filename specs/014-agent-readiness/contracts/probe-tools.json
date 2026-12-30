@@ -1,0 +1,132 @@
+{
+  "version": "1.1",
+  "description": "P0 工具呼叫探測固定工具定義與假回傳。所有 fake_result 均為測試假資料，不得作為法律依據或真實查詢結果。key_tokens 用於判定 follow-up 回答是否引用工具結果的關鍵欄位。",
+  "tools": [
+    {
+      "name": "search_law",
+      "description": "搜尋臺灣金融法規與命令條文，回傳符合條件的法規名稱、條號與條文摘要。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "要搜尋的法規問題或關鍵詞"
+          },
+          "law_name": {
+            "type": "string",
+            "description": "選填，指定法規名稱，例如：證券交易法"
+          },
+          "article_no": {
+            "type": "string",
+            "description": "選填，指定條號，例如：第 157-1 條"
+          },
+          "scope": {
+            "type": "string",
+            "enum": ["law", "order"],
+            "description": "選填，搜尋範圍：law 僅法規、order 僅命令"
+          }
+        },
+        "required": ["query"],
+        "additionalProperties": false
+      },
+      "fake_result": {
+        "items": [
+          {
+            "law_name": "證券交易法",
+            "article_no": "第 157-1 條",
+            "snippet": "（探測用假資料，非真實條文內容）"
+          }
+        ],
+        "note": "probe fake result; not real legal data"
+      },
+      "key_tokens": ["證券交易法", "157-1"]
+    },
+    {
+      "name": "search_judgment",
+      "description": "搜尋金融相關判決，可依關鍵字、法院或案號查詢，回傳案號、法院、摘要與引用條文。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "要搜尋的判決關鍵字、法律爭點或案號"
+          },
+          "court": {
+            "type": "string",
+            "description": "選填，法院名稱"
+          },
+          "year_from": {
+            "type": "integer",
+            "description": "選填，起始民國或西元年（依查詢上下文）"
+          },
+          "year_to": {
+            "type": "integer",
+            "description": "選填，結束年份"
+          },
+          "sort_by": {
+            "type": "string",
+            "enum": ["relevance", "date_desc"],
+            "description": "選填，排序方式：relevance 相關度、date_desc 日期新到舊"
+          }
+        },
+        "required": ["query"],
+        "additionalProperties": false
+      },
+      "fake_result": {
+        "items": [
+          {
+            "jid": "PROBE-FAKE-001",
+            "case_no": "106年度台上字第0000號",
+            "court": "最高法院",
+            "date": "2017-01-01",
+            "snippet": "（探測用假資料，非真實判決內容）",
+            "cited_articles": [
+              {
+                "law_name": "證券交易法",
+                "article_no": "第 157-1 條"
+              }
+            ]
+          }
+        ],
+        "note": "probe fake result; not real judgment data"
+      },
+      "key_tokens": ["PROBE-FAKE-001", "106年度台上字第0000號", "最高法院", "157-1"]
+    },
+    {
+      "name": "verify_citation",
+      "description": "驗證法規條號或判決案號引用是否可對應到現有資料來源，回傳驗證狀態與來源。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "law_name": {
+            "type": "string",
+            "description": "法規名稱，例如：證券交易法"
+          },
+          "article_no": {
+            "type": "string",
+            "description": "條號，例如：第 157-1 條"
+          },
+          "case_no": {
+            "type": "string",
+            "description": "選填，判決案號"
+          },
+          "citation_type": {
+            "type": "string",
+            "enum": ["law_article", "judgment_case"],
+            "description": "選填，引用類型：law_article 法規條文、judgment_case 判決案號"
+          }
+        },
+        "required": ["law_name", "article_no"],
+        "additionalProperties": false
+      },
+      "fake_result": {
+        "verified": true,
+        "law_name": "證券交易法",
+        "article_no": "第 157-1 條",
+        "source": "probe-fake",
+        "note": "探測用假資料；不代表真實引用驗證結果"
+      },
+      "key_tokens": ["證券交易法", "157-1", "probe-fake", "verified"]
+    }
+  ]
+}

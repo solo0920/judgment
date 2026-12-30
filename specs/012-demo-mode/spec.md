@@ -1,10 +1,10 @@
 # 展示模式（Demo Mode）規格
 
-**Status**: Implemented and deployed 2026-11-20（demo closed; v7 indexing resumed）
+**Status**: Implemented and deployed 2026-11-20；runtime 開關與到期狀態存在 `demo_settings`，本文件不記錄目前是開啟或關閉。
 
-**Version**: 1.5
+**Version**: 1.8
 
-**Last Updated**: 2026-11-20
+**Last Updated**: 2026-12-12
 
 **Applies To**: `judgment.ragdemo.win` 首頁、`#/rag`、`#/data`、`#/quality`、`#/performance`、`#/processing`、`#/status`、右上角帳號選單、`#/admin`、Google 登入、`/api/*` 訪客邊界。
 
@@ -44,7 +44,9 @@
 
 - `demo_settings` 第一次建立時 MUST 為 `enabled=false`、六個 feature flags 全 `true`。
 - 若設定列缺失、讀取失敗或格式錯誤，訪客 MUST 視同全部關閉。
-- 總開關關閉時，首頁 MUST 顯示靜態「展示目前未開放」；除 `PUBLIC_ALWAYS` 外，其他 API MUST 回 401／403。
+- 總開關關閉時，首頁 MUST 仍可瀏覽：`GET /api/home` MAY 回 200，但 MUST 經 `sanitize_infrastructure` 去敏；首頁 RAG 提問輸入與送出 MUST 停用，其他 feature API MUST 回 401／403。
+- 總開關關閉時，右上角 Login 與設定選項 MUST 保持可見且可用；不得以全頁封鎖取代首頁。
+- `JUDGMENT_DEMO_HARD_DISABLE=1` 時仍為完整 kill switch，`GET /api/home` MUST 回 403。
 
 ### FR-002 管理者登入
 
@@ -56,6 +58,10 @@
   - `GET /api/auth/me`
 - MUST NOT 使用 `/api/auth/*` 前綴放行。
 - 管理者登入後 MUST 看到完整站台，不受 demo master 限制。
+- 右上角帳號標籤 MUST 為：
+  - 未登入且 demo 關閉：`Login`，並保留 Google 圖示。
+  - 未登入且 demo 開啟：`Demo`，角色顯示「展示訪客」；帳號選單 MUST 仍提供 Google 登入。
+  - 已登入管理者：`Admin`，角色顯示「管理員」。
 
 ### FR-003 展示狀態
 
@@ -118,20 +124,21 @@
 
 MVP 直接以既有唯讀端點加上 `DEMO_*` policy，不另建重複的 `/api/demo/*` 包裝；response MUST 依 principal 套用基礎設施欄位隔離。
 
-訪客可用代表端點：
+訪客可用端點以 `src/judgment/web/demo_policies.json` 為唯一來源，目前為：
 
-- RAG：`POST /api/rag/query`、`POST /api/rag/query/stream`
+- RAG：`POST /api/rag/query`、`POST /api/rag/query/stream`、`POST /api/rag/share`、`GET /api/rag/share/{share_id}`
 - 資料：`GET /api/catalog`、`POST /api/query`、`GET /api/data/suggest`、`GET /api/schema/suggest`、`GET /api/law`、`GET /api/judgment`
-- 品質：`GET /api/quality`（訪客使用最近一次快取掃描）、`GET /api/demo/quality`（訪客專用摘要）、`GET /api/question-bank/stats`、`GET /api/question-bank/items`、`GET /api/question-bank/tags`
-- 效能：`GET /api/performance`、`GET /api/performance/options`
-- 處理：`GET /api/processing`（訪客版本回傳最近一次 cached、sanitized snapshot，供完整頁面使用）、`GET /api/demo/processing`（輕量摘要；MUST NOT 建置完整 snapshot）
+- 品質：`GET /api/quality`（訪客使用最近一次快取掃描）、`GET /api/demo/quality`（訪客專用摘要）
+- 效能：`GET /api/performance`
+- 處理：`GET /api/processing`（訪客版本回傳最近一次 cached、sanitized snapshot）、`GET /api/demo/processing`（輕量摘要；MUST NOT 建置完整 snapshot）
 - 狀態：`GET /api/status`
 - 首頁：`GET /api/home`
 
 永遠 admin-only：
 
-- 所有 `POST/PATCH/DELETE` 寫入、workflow、index、host、model、benchmark、test mode。
-- 匯出：`GET /api/question-bank/export`。
+- 所有寫入類 `POST/PATCH/DELETE`、workflow、index、host、model、benchmark、test mode；`POST /api/query`、`POST /api/rag/query`、`POST /api/rag/query/stream` 是 READ-ONLY DEMO_QUERY 例外；`POST /api/rag/share` 只建立 7 天後到期的對話快照，屬受限 DEMO_QUERY 例外。
+- 題庫所有端點，包括 `GET /api/question-bank/stats`、`items`、`tags`、`export` 與 `POST/PATCH/DELETE`。
+- `GET /api/performance/options`、`GET /api/processing/plan`、`GET /api/processing/active`、`GET /api/updates/status`、`GET /api/courts/check`、`GET /api/law-versions/check`、`GET /api/judgment-download/status`。
 - `/api/docs`、`/api/openapi.json`。
 - 管理 API。
 
@@ -144,7 +151,8 @@ MVP 直接以既有唯讀端點加上 `DEMO_*` policy，不另建重複的 `/api
   - 原始 SQL、schema 內部細節、錯誤堆疊
   - admin email、token、session、ticket
   - 其他訪客的 IP／usage
-- `/api/status`、`/api/processing` 對訪客 MUST 套用 sanitizer；admin 版本不變。
+- `/api/status`、`/api/processing`、`/api/catalog`、`/api/query`、`/api/performance`、`/api/rag/query`、`/api/rag/query/stream` 對訪客 MUST 套用對應 sanitizer（`sanitize_status_payload`、`sanitize_processing_payload`、`sanitize_catalog_payload`、`sanitize_query_payload`、`sanitize_performance_payload`、`sanitize_rag_result`／SSE event sanitizer）；admin 版本不變。`/api/home` 使用 `sanitize_infrastructure`。`POST /api/rag/share` 與 `GET /api/rag/share/{share_id}` MUST 使用 `sanitize_rag_result` 清理後再儲存／回傳，且回應 MUST 為 `Cache-Control: no-store`。
+- `/api/judgment`、`/api/law`、`/api/quality` 目前沒有經過 query sanitizer；其 payload 只包含判決／法規公開資料與品質統計（archive 名稱、計數），不得再加入 host、path、DSN、token 或內部 endpoint。若欄位變更，必須同步加 sanitizer 與測試。
 
 ### FR-010a 訪客處理頁效能
 
@@ -170,13 +178,13 @@ MVP 直接以既有唯讀端點加上 `DEMO_*` policy，不另建重複的 `/api
 - 訪客 MUST NOT 執行任何寫入、workflow、索引驗證／切換、模型設定、主機管理、測試、Benchmark 或題庫管理操作。
 - 上述執行／管理按鈕 MUST 以停用或 LOCK 狀態呈現，點擊不得送出請求；唯讀查詢、分頁、展開階段、切換唯讀分類與重新整理 MAY 保持可用。
 - admin-only 分類（系統測試、系統資料使用、Model Provider、題庫管理、RAG Benchmark）在訪客頁面 MUST 顯示鎖定說明，不得呼叫 admin-only API。
-- demo mode 關閉時，訪客 MUST 看到既有「展示目前未開放」狀態，不得顯示 cached 資料頁。
+- demo mode 關閉時，訪客 MUST 只看到首頁公開摘要；首頁 RAG 提問 MUST 停用並顯示「展示目前未開放，RAG 提問已鎖定」。其他功能頁 MUST 顯示「展示目前未開放」，不得顯示 cached 資料頁。
 
 ### FR-011 限流與成本
 
 - RAG per-IP：
   - 10 次／分、60 次／小時、200 次／日（可設定）。
-  - 全站每日 token 預算預設 1,000,000；約 244–356 題（P95 4,096／P50 2,809）。
+  - 另有全站每日 request limit 預設 400；全站每日 token 預算預設 1,000,000；約 244–356 題（P95 4,096／P50 2,809）。
 - 資料／效能查詢 per-IP：
   - 20 次／分、200 次／小時、500 次／日。
   - 查詢 timeout 10 秒。
@@ -189,13 +197,13 @@ MVP 直接以既有唯讀端點加上 `DEMO_*` policy，不另建重複的 `/api
 ### FR-012 管理頁
 
 - 右上角帳號選單只有 admin 顯示「管理設定」，連到 `#/admin`。
-- 管理頁 sidebar 顯示「展示模式」；右側面板包含：
+- 管理頁採單一「展示模式」卡片，不再另設 sidebar；卡片包含：
   - 目前狀態、實際生效狀態、原因、剩餘時間、今日用量
   - 總開關
   - 六個 feature toggle（關閉時 disabled，但保留值）
-  - 2h／24h／7d
-  - 「套用並開啟」與「立即關閉展示」
-  - 最近 audit
+  - 卡片標頭集中顯示 2h／24h／7d 與「開啟展示」、「立即關閉展示」
+  - 功能旗標、總開關與期限變更時自動儲存；總開關立即生效，展示開啟時功能變更於下一個請求生效
+  - 最近 audit 與安全稽核
 - 開啟時至少一個 feature 為 true。
 - 390px 無水平溢出；toggle 可用鍵盤操作。
 
@@ -219,6 +227,16 @@ MVP 直接以既有唯讀端點加上 `DEMO_*` policy，不另建重複的 `/api
 - Cloudflare：停止 `com.cloudflare.cloudflared`。
 - runbook MUST 記錄於 `restart-checklist.md`。
 - 面試後 MUST 兩層都關。
+
+### FR-016 專案與展示站版本
+
+- 側邊欄 MUST 顯示專案版本（`__version__` 與 Git commit）；管理者另 MUST 看到展示站版本與更新狀態。
+- `#/admin` MUST 顯示「專案與網站版本」卡片，以單一表格呈現「部署項目／版本／時間／更新選項」四欄；列為後端、本機前端、Cloudflare 前端。後端列 MUST 顯示版本與後端啟動時間；前端列 MUST 顯示 asset version 與建置／檢查時間。
+- 後端啟動時 MUST 在背景讀取 `JUDGMENT_SITE_URL` 的 `config.js` 版本；MUST NOT 阻塞啟動。
+- 本機 `src/judgment/web/static` 來源 hash 與展示站不同時 MUST 顯示「有新版本」；可更新且部署啟用時，Cloudflare 前端列的「發布更新」按鈕 MUST 使用主題主要動作樣式（`btn-primary`）且可用，其餘狀態 MUST 停用。
+- `JUDGMENT_SITE_DEPLOY_ENABLED=1` 時，管理者 MUST 能按「發布更新」背景執行 `scripts/deploy_frontend_pages.sh`；同一時間只允許一個部署。
+- `GET /api/admin/site`、`POST /api/admin/site/check`、`POST /api/admin/site/deploy` MUST 為 `ADMIN_ONLY`；部署輸出 MUST NOT 包含權杖。
+- 發布更新 MUST 重建同一份 `src/judgment/web/static` 來源；展示站與管理者主控台 MUST 使用相同頁面與元件，只差功能權限。
 
 ## 4. 資料模型
 
@@ -297,16 +315,20 @@ updated_at  TIMESTAMPTZ NOT NULL
 ## 6. 驗收
 
 - [ ] Migration 後 `enabled=false`，六 flags true；缺列／讀取失敗時全關。
-- [ ] 關閉時首頁靜態關閉頁；`/api/health` 與四條 auth 精確路徑可用；其他 API 拒絕。
+- [ ] 關閉時首頁仍可載入 `/api/home`（去敏），RAG 表單 disabled；`/api/health` 與四條 auth 精確路徑可用；其他 API 拒絕。
+- [ ] 關閉時右上角顯示 `Login`；demo 開啟且未登入顯示 `Demo`；管理者登入顯示 `Admin`。
 - [ ] 管理者登入後完整站台可用。
 - [ ] 開啟 2h／24h／7d；到期下一個請求即關閉。
 - [ ] 六 flags 分別控制；關閉顯示鎖定頁與 403。
 - [ ] 「立即關閉展示」只關 master，保留 flags；下一個請求生效。
 - [ ] `JUDGMENT_DEMO_HARD_DISABLE=1` 時全部 demo API 403，管理頁顯示原因。
 - [ ] `/api/status`、`/api/processing` 訪客版不含 host／IP／DSN／model path／error stack。
-- [ ] RAG 限流、每日 token 預算、資料／效能 timeout 與每日上限生效。
-- [ ] 390px 無水平溢出；console error 0。
-- [ ] 全站 tests、ruff、frontend build 通過。
-- [ ] 不影響 v7 索引；production 重啟等 v7 完成後。
+- [ ] RAG 限流、每日 token 預算、資料／效能 timeout 與每日上限 code 已存在；端到端 429／串流併發／Cloudflare edge 規則待驗。
+- [ ] 後端啟動後背景檢查 `JUDGMENT_SITE_URL`；本機來源較新時側邊欄與管理頁顯示「有新版本」。
+- [ ] 管理者按「發布更新」後背景重建／部署，成功後展示站版本變為 current。
+- [ ] 非管理者無法呼叫 `/api/admin/site*`，也看不到發布按鈕。
+- [x] 390px 無水平溢出；console error 0（Playwright 已驗證）。
+- [x] 全站 697 tests、ruff、frontend build 通過。
+- [x] 不影響 v7 索引；v7 已完成並由 `judgments_v005` 提供，production 已重啟多次。
 
-**Revision**: 1.5（2026-11-21）資料品質頁 first paint 改用 cached snapshot；索引 coverage 共用 120 秒快取，前端快取最近品質 snapshot。完整 DuckDB 掃描只保留給手動重新整理。
+**Revision**: 1.6（2026-11-21）與程式碼重新對照：訪客 route 以 `demo_policies.json` 為準、移除已改為 admin-only 的題庫／performance options、文件不再記錄 demo 開關狀態；資料品質頁 first paint 使用 cached snapshot，索引 coverage 共用 120 秒快取。

@@ -11,7 +11,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, time as dt_time, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import quote, unquote
 
 import httpx
@@ -29,6 +29,13 @@ WINDOW_END = dt_time(6, 0)
 ARCHIVE_FORMATS = {"RAR": "rar", "7Z": "7z", "ZIP": "zip"}
 MANIFEST_NAME = "download_manifest.json"
 PROGRESS_NAME = "download_progress.json"
+SPECIAL_DIR_NAME = "raw_special"
+SPECIAL_CATEGORIES = ("052", "053", "054")
+SPECIAL_CATEGORY_LABELS = {
+    "052": "大法官解釋",
+    "053": "憲法法庭判決",
+    "054": "憲法法庭實體裁定",
+}
 PROGRESS_WRITE_INTERVAL_SECONDS = 0.5
 PROGRESS_MAX_AGE_SECONDS = 12 * 60 * 60
 CHUNK_SIZE = 1024 * 1024
@@ -96,7 +103,9 @@ def _filename_from_headers(headers: httpx.Headers) -> str:
     )
     if not match:
         return ""
-    return unquote((match.group(1) or match.group(2) or "").strip())
+    return _safe_filename(
+        unquote((match.group(1) or match.group(2) or "").strip())
+    )
 
 
 def _part_path(destination: Path) -> Path:
@@ -516,8 +525,415 @@ def _archive_entries(resources: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 def _safe_filename(value: str) -> str:
-    text = re.sub(r"[\x00-\x1f/\\:*?\"<>|]+", "_", str(value or "").strip())
+    text = str(value or "").strip()
+    if text:
+        # Never trust a catalog/header/manifest value as a path. Keep only the
+        # basename before replacing filesystem metacharacters.
+        text = Path(text).name
+    text = re.sub(r"[\x00-\x1f/\\:*?\"<>|]+", "_", text)
     return text[:180] or "judgment_archive"
+
+
+def _special_entries(resources: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Collect downloadable document ZIP/RAR/7Z entries for a special category."""
+
+    entries: List[Dict[str, Any]] = []
+    seen: set[int] = set()
+    for dataset in resources:
+        title = str(dataset.get("title") or "").strip()
+        for fileset in dataset.get("filesets") or []:
+            fileset_id = int(fileset.get("fileSetId") or 0)
+            if not fileset_id or fileset_id in seen:
+                continue
+            resource_format = str(fileset.get("resourceFormat") or "").upper()
+            extension = ARCHIVE_FORMATS.get(resource_format)
+            if not extension:
+                continue
+            description = str(
+                fileset.get("resourceDescription") or title or ""
+            ).strip()
+            if not description:
+                description = f"fileset-{fileset_id}"
+            filename = _safe_filename(description) + "." + extension
+            entries.append(
+                {
+                    "fileset_id": fileset_id,
+                    "dataset_id": int(dataset.get("datasetId") or 0),
+                    "title": title,
+                    "resource_description": description,
+                    "format": resource_format,
+                    "extension": extension,
+                    "filename": filename,
+                }
+            )
+            seen.add(fileset_id)
+    entries.sort(key=lambda item: int(item["fileset_id"]))
+    return entries
+
+
+def _sha256_path(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _special_root(settings: Settings) -> Path:
+    return (
+        Path(settings.judgment_data_dir).expanduser().resolve()
+        / SPECIAL_DIR_NAME
+    )
+
+
+def run_special_download(
+    *,
+    settings: Settings,
+    categories: Optional[Sequence[str]] = None,
+    client: Optional["JudicialOpenDataClient"] = None,
+    now: Optional[datetime] = None,
+    overwrite: bool = False,
+    max_workers: int = 1,
+) -> Dict[str, Any]:
+    """Download 052/053/054 documents (大法官解釋、憲法法庭裁判).
+
+    051 裁判書 is delivered as monthly archives and handled by
+    :func:`run_download`; the remaining categories are one archive per
+    document.  Files live under ``JUDGMENT_DATA_DIR/raw_special/<category>/``
+    with their own manifest so monthly archive scans are unaffected.
+    """
+
+    root = _special_root(settings)
+    manifest_path = root / MANIFEST_NAME
+    manifest = _load_manifest(manifest_path)
+    categories_map = manifest.setdefault("categories", {})
+    selected = [
+        str(item).strip()
+        for item in (categories or SPECIAL_CATEGORIES)
+        if str(item).strip()
+    ]
+    stats: Dict[str, Any] = {
+        "status": "success",
+        "categories": {},
+        "downloaded": 0,
+        "skipped": 0,
+        "errors": 0,
+        "bytes_downloaded": 0,
+        "manifest": str(manifest_path),
+    }
+    current = now or now_taipei()
+    owns_client = client is None
+    if client is None:
+        client = JudicialOpenDataClient(settings)
+        client.authenticate()
+    saved_at = time.monotonic()
+    try:
+        for category in selected:
+            label = SPECIAL_CATEGORY_LABELS.get(category, category)
+            cat_stats: Dict[str, Any] = {
+                "category": category,
+                "label": label,
+                "total": 0,
+                "downloaded": 0,
+                "skipped": 0,
+                "errors": 0,
+            }
+            cat_manifest = categories_map.setdefault(
+                category,
+                {"category": category, "label": label, "files": {}},
+            )
+            cat_manifest["label"] = label
+            files_map = cat_manifest.setdefault("files", {})
+            try:
+                resources = client.resources(category)
+            except Exception as exc:  # noqa: BLE001 - isolate one category
+                cat_stats["errors"] += 1
+                cat_stats["error"] = f"{exc.__class__.__name__}: {exc}"
+                stats["errors"] += 1
+                stats["categories"][category] = cat_stats
+                _log(f"{label}（{category}）清單取得失敗：{exc}")
+                continue
+            entries = _special_entries(resources)
+            cat_stats["total"] = len(entries)
+            target_dir = root / category
+            target_dir.mkdir(parents=True, exist_ok=True)
+            _log(
+                f"{label}（{category}）：共 {len(entries)} 個檔案，"
+                f"開始下載至 {target_dir}。"
+            )
+            pending: List[Dict[str, Any]] = []
+            for entry in entries:
+                fileset_id = int(entry["fileset_id"])
+                destination = target_dir / entry["filename"]
+                previous = files_map.get(str(fileset_id))
+                existing_ok = False
+                if destination.is_file() and not overwrite:
+                    local_size = destination.stat().st_size
+                    if (
+                        isinstance(previous, dict)
+                        and int(previous.get("size_bytes") or -1)
+                        == local_size
+                    ):
+                        existing_ok = True
+                    elif previous is None:
+                        # Adopt a manually placed file without touching the network.
+                        files_map[str(fileset_id)] = {
+                            "fileset_id": fileset_id,
+                            "category": category,
+                            "title": entry["title"],
+                            "resource_description": entry[
+                                "resource_description"
+                            ],
+                            "format": entry["format"],
+                            "filename": entry["filename"],
+                            "path": f"{category}/{entry['filename']}",
+                            "size_bytes": local_size,
+                            "sha256": _sha256_path(destination),
+                            "source_url": FILESET_URL.format(
+                                fileset_id=fileset_id
+                            ),
+                            "downloaded_at": current.isoformat(),
+                        }
+                        existing_ok = True
+                if existing_ok:
+                    cat_stats["skipped"] += 1
+                    stats["skipped"] += 1
+                    continue
+                pending.append(entry)
+
+            def record_download(
+                entry: Dict[str, Any], written: int, digest: str
+            ) -> None:
+                fileset_id = int(entry["fileset_id"])
+                files_map[str(fileset_id)] = {
+                    "fileset_id": fileset_id,
+                    "category": category,
+                    "title": entry["title"],
+                    "resource_description": entry["resource_description"],
+                    "format": entry["format"],
+                    "filename": entry["filename"],
+                    "path": f"{category}/{entry['filename']}",
+                    "size_bytes": int(written),
+                    "sha256": str(digest),
+                    "source_url": FILESET_URL.format(fileset_id=fileset_id),
+                    "downloaded_at": current.isoformat(),
+                }
+                cat_stats["downloaded"] += 1
+                stats["downloaded"] += 1
+                stats["bytes_downloaded"] += int(written)
+
+            def record_error(entry: Dict[str, Any], exc: Exception) -> None:
+                cat_stats["errors"] += 1
+                stats["errors"] += 1
+                _log(
+                    f"{label} fileset {int(entry['fileset_id'])}"
+                    f"（{entry['filename']}）下載失敗：{exc}"
+                )
+
+            def maybe_save_manifest() -> None:
+                nonlocal saved_at
+                if time.monotonic() - saved_at >= 5.0:
+                    manifest["updated_at"] = current.isoformat()
+                    _save_manifest(manifest_path, manifest)
+                    saved_at = time.monotonic()
+
+            worker_clients: List[JudicialOpenDataClient] = []
+            workers = max(1, int(max_workers))
+            workers = min(workers, max(1, len(pending)))
+            if workers <= 1:
+                for entry in pending:
+                    destination = target_dir / entry["filename"]
+                    fileset_id = int(entry["fileset_id"])
+                    try:
+                        try:
+                            written, digest = client.download(
+                                fileset_id=fileset_id,
+                                destination=destination,
+                                expected_size=None,
+                            )
+                        except AuthenticationError:
+                            client.authenticate()
+                            written, digest = client.download(
+                                fileset_id=fileset_id,
+                                destination=destination,
+                                expected_size=None,
+                            )
+                    except Exception as exc:  # noqa: BLE001 - isolate one file
+                        record_error(entry, exc)
+                        continue
+                    record_download(entry, int(written), str(digest))
+                    maybe_save_manifest()
+            else:
+                thread_local = threading.local()
+
+                def worker_client() -> JudicialOpenDataClient:
+                    existing = getattr(thread_local, "client", None)
+                    if existing is None:
+                        existing = JudicialOpenDataClient(settings)
+                        existing.authenticate()
+                        thread_local.client = existing
+                        worker_clients.append(existing)
+                    return existing
+
+                def download_entry(entry: Dict[str, Any]):
+                    destination = target_dir / entry["filename"]
+                    fileset_id = int(entry["fileset_id"])
+                    worker = worker_client()
+                    try:
+                        written, digest = worker.download(
+                            fileset_id=fileset_id,
+                            destination=destination,
+                            expected_size=None,
+                        )
+                    except AuthenticationError:
+                        worker.authenticate()
+                        written, digest = worker.download(
+                            fileset_id=fileset_id,
+                            destination=destination,
+                            expected_size=None,
+                        )
+                    return entry, int(written), str(digest)
+
+                with ThreadPoolExecutor(max_workers=workers) as executor:
+                    futures = {
+                        executor.submit(download_entry, entry): entry
+                        for entry in pending
+                    }
+                    for future in as_completed(futures):
+                        entry = futures[future]
+                        try:
+                            _entry, written, digest = future.result()
+                        except Exception as exc:  # noqa: BLE001
+                            record_error(entry, exc)
+                            continue
+                        record_download(entry, written, digest)
+                        maybe_save_manifest()
+                for worker in worker_clients:
+                    try:
+                        worker.close()
+                    except Exception:
+                        pass
+            cat_manifest["updated_at"] = current.isoformat()
+            cat_manifest["total"] = len(entries)
+            cat_manifest["downloaded"] = int(cat_stats["downloaded"])
+            cat_manifest["skipped"] = int(cat_stats["skipped"])
+            cat_manifest["errors"] = int(cat_stats["errors"])
+            stats["categories"][category] = cat_stats
+            manifest["updated_at"] = current.isoformat()
+            _save_manifest(manifest_path, manifest)
+            saved_at = time.monotonic()
+            _log(
+                f"{label}（{category}）完成：下載 {cat_stats['downloaded']}、"
+                f"略過 {cat_stats['skipped']}、失敗 {cat_stats['errors']}。"
+            )
+    finally:
+        if owns_client:
+            client.close()
+    if stats["errors"]:
+        stats["status"] = "partial"
+    return stats
+
+
+def special_pending_summary(
+    settings: Settings,
+    client: "JudicialOpenDataClient",
+    categories: Optional[Sequence[str]] = None,
+) -> Dict[str, Any]:
+    """Compare remote 052/053/054 catalogs with local raw_special files."""
+
+    root = _special_root(settings)
+    manifest = _load_manifest(root / MANIFEST_NAME)
+    categories_map = manifest.get("categories")
+    categories_map = categories_map if isinstance(categories_map, dict) else {}
+    selected = [
+        str(item).strip()
+        for item in (categories or SPECIAL_CATEGORIES)
+        if str(item).strip()
+    ]
+    missing: List[Dict[str, Any]] = []
+    errors: Dict[str, str] = {}
+    totals: Dict[str, int] = {}
+    for category in selected:
+        try:
+            resources = client.resources(category)
+        except Exception as exc:  # noqa: BLE001 - report partial check
+            errors[category] = f"{exc.__class__.__name__}: {exc}"
+            continue
+        entries = _special_entries(resources)
+        totals[category] = len(entries)
+        info = categories_map.get(category)
+        info = info if isinstance(info, dict) else {}
+        files_map = info.get("files")
+        files_map = files_map if isinstance(files_map, dict) else {}
+        for entry in entries:
+            fileset_id = int(entry["fileset_id"])
+            record = files_map.get(str(fileset_id))
+            destination = root / category / entry["filename"]
+            if (
+                not destination.is_file()
+                or not isinstance(record, dict)
+                or int(record.get("size_bytes") or -1)
+                != destination.stat().st_size
+            ):
+                missing.append(
+                    {
+                        "category": category,
+                        "fileset_id": fileset_id,
+                        "filename": entry["filename"],
+                    }
+                )
+    return {
+        "total": sum(totals.values()),
+        "totals": totals,
+        "missing_count": len(missing),
+        "missing": missing,
+        "errors": errors,
+    }
+
+
+def special_download_status(settings: Settings) -> Dict[str, Any]:
+    root = _special_root(settings)
+    manifest_path = root / MANIFEST_NAME
+    manifest = _load_manifest(manifest_path)
+    categories = manifest.get("categories")
+    categories = categories if isinstance(categories, dict) else {}
+    summary: Dict[str, Any] = {}
+    for category in SPECIAL_CATEGORIES:
+        info = categories.get(category)
+        info = info if isinstance(info, dict) else {}
+        files = info.get("files") if isinstance(info.get("files"), dict) else {}
+        present = 0
+        for record in files.values():
+            if not isinstance(record, dict):
+                continue
+            filename = str(record.get("filename") or "")
+            if filename and (root / category / filename).is_file():
+                present += 1
+        summary[category] = {
+            "label": SPECIAL_CATEGORY_LABELS.get(category, category),
+            "files": present,
+            "total": int(info.get("total") or len(files)),
+            "downloaded": int(info.get("downloaded") or 0),
+            "skipped": int(info.get("skipped") or 0),
+            "errors": int(info.get("errors") or 0),
+        }
+    return {
+        "status": "ok" if categories else "not_checked",
+        "manifest_path": str(manifest_path),
+        "updated_at": manifest.get("updated_at"),
+        "categories": summary,
+    }
+
+
+def _archive_path(raw_dir: Path, filename: str) -> Path:
+    """Return a path strictly inside raw_rar for an archive filename."""
+
+    name = _safe_filename(filename)
+    candidate = (raw_dir / name).resolve()
+    root = raw_dir.resolve()
+    if candidate.parent != root:
+        raise JudgmentDownloadError("判決壓縮檔名不合法。")
+    return candidate
 
 
 def _latest_per_month(entries: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -570,7 +986,7 @@ def _build_month_status(
         month = _month_key(entry["resource_description"])
         if not month:
             continue
-        local_path = raw_dir / entry["filename"]
+        local_path = _archive_path(raw_dir, entry["filename"])
         if not local_path.is_file():
             continue
         current = local_by_month.get(month)
@@ -585,7 +1001,9 @@ def _build_month_status(
             str(info.get("resource_description") or info.get("filename") or "")
         )
         filename = str(info.get("filename") or "")
-        if not month or not filename or not (raw_dir / filename).is_file():
+        if not month or not filename or not _archive_path(
+            raw_dir, filename
+        ).is_file():
             continue
         current = local_by_month.get(month)
         if current is None or fileset_id > int(current["fileset_id"]):
@@ -1201,7 +1619,7 @@ def _prune_month_versions(
     month = _month_key(entry.get("resource_description") or entry.get("filename") or "")
     if not month:
         return []
-    keep_name = entry["filename"]
+    keep_name = _safe_filename(entry["filename"])
     removed: List[str] = []
     history_dir = raw_dir / "history"
 
@@ -1249,8 +1667,8 @@ def _prune_month_versions(
         )
         if other_month != month:
             continue
-        filename = str(info.get("filename") or "")
-        path = raw_dir / filename
+        filename = _safe_filename(str(info.get("filename") or ""))
+        path = _archive_path(raw_dir, filename)
         archive_or_remove(path, info, history_key=key)
         files_map.pop(key, None)
     pattern = re.compile(
@@ -1282,6 +1700,13 @@ def _load_manifest(path: Path) -> Dict[str, Any]:
         return {"version": 1, "files": {}}
     payload.setdefault("version", 1)
     payload.setdefault("files", {})
+    for group in ("files", "history_files"):
+        rows = payload.get(group)
+        if not isinstance(rows, dict):
+            continue
+        for info in rows.values():
+            if isinstance(info, dict) and info.get("filename"):
+                info["filename"] = _safe_filename(info["filename"])
     return payload
 
 
@@ -1336,7 +1761,7 @@ def _probe_next(
     if metadata is None:
         _log(f"fileset {next_id} 不存在，沒有更新的判決檔。")
         return None
-    filename = metadata.get("filename") or ""
+    filename = _safe_filename(metadata.get("filename") or "")
     if re.match(r"^\d{6}.*\.(rar|7z|zip)$", filename, re.IGNORECASE):
         _log(f"在 fileset {next_id} 發現新的判決壓縮檔：{filename}")
         extension = filename.rsplit(".", 1)[-1].lower()
@@ -1446,7 +1871,7 @@ def file_response_headers(
     filename = str(metadata.get("filename") or f"fileset_{fileset_id}.rar")
     headers = {
         "Content-Disposition": (
-            "attachment; filename*=UTF-8''" + quote(filename)
+            "attachment; filename*=UTF-8''" + quote(filename, safe="")
         )
     }
     if metadata.get("content_length") is not None:
@@ -1669,6 +2094,7 @@ def download_status(settings: Settings) -> Dict[str, Any]:
         ),
         "backfill": _backfill_status(manifest, months),
         "progress": _read_progress(raw_dir),
+        "special": special_download_status(settings),
     }
 
 
@@ -1687,6 +2113,9 @@ def run_download(
     max_file_attempts: int = DOWNLOAD_MAX_ATTEMPTS,
     deadline_buffer_seconds: float = DEADLINE_BUFFER_SECONDS,
     allow_off_hours: Optional[bool] = None,
+    include_special: bool = False,
+    special_categories: Optional[Sequence[str]] = None,
+    special_concurrency: int = 4,
 ) -> Dict[str, Any]:
     def current_time() -> datetime:
         if clock is not None:
@@ -1753,7 +2182,7 @@ def run_download(
         local_entries = [
             entry
             for entry in entries
-            if (raw_dir / entry["filename"]).is_file()
+            if _archive_path(raw_dir, entry["filename"]).is_file()
         ]
         latest_local = max(
             (int(entry["fileset_id"]) for entry in local_entries), default=0
@@ -1768,7 +2197,7 @@ def run_download(
         for baseline_id in (start, known_latest):
             entry = by_id.get(baseline_id)
             present = bool(
-                entry and (raw_dir / entry["filename"]).is_file()
+                entry and _archive_path(raw_dir, entry["filename"]).is_file()
             )
             baseline.append(
                 {
@@ -1907,7 +2336,7 @@ def run_download(
             if not off_hours_allowed and not window_is_open(current_time()):
                 return "window_closed", None
             fileset_id = int(entry["fileset_id"])
-            local_path = raw_dir / entry["filename"]
+            local_path = _archive_path(raw_dir, entry["filename"])
             progress.checking_file(
                 entry,
                 index=position,
@@ -2111,7 +2540,7 @@ def run_download(
             selected = [
                 entry
                 for entry in entries
-                if (raw_dir / entry["filename"]).is_file()
+                if _archive_path(raw_dir, entry["filename"]).is_file()
                 or int(entry["fileset_id"]) > latest_local
                 or int(entry["fileset_id"]) in {start, known_latest}
             ]
@@ -2192,7 +2621,7 @@ def run_download(
                     try:
                         plan_resume_offsets[fileset_id] = (
                             _part_resume_offset(
-                                raw_dir / entry["filename"],
+                                _archive_path(raw_dir, entry["filename"]),
                                 fileset_id,
                                 remote,
                             )
@@ -2504,7 +2933,7 @@ def run_download(
         local_entries = [
             entry
             for entry in entries
-            if (raw_dir / entry["filename"]).is_file()
+            if _archive_path(raw_dir, entry["filename"]).is_file()
         ]
         latest_local = max(
             (int(entry["fileset_id"]) for entry in local_entries), default=0
@@ -2554,6 +2983,17 @@ def run_download(
             "verification": dict(verification),
         }
         stats["manifest"] = str(manifest_path)
+        if include_special and not status_only and not check_only:
+            special_stats = run_special_download(
+                settings=settings,
+                categories=special_categories,
+                client=client,
+                max_workers=special_concurrency,
+            )
+            stats["special"] = special_stats
+            if int(special_stats.get("errors") or 0):
+                stats["errors"] += int(special_stats.get("errors") or 0)
+                stats["status"] = "partial"
         _log(json.dumps(stats, ensure_ascii=False, indent=2))
         return stats
     finally:
@@ -2643,21 +3083,64 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--start-id", type=int, default=None)
     parser.add_argument("--known-latest-id", type=int, default=None)
     parser.add_argument("--category", default=None)
+    parser.add_argument(
+        "--skip-special",
+        action="store_true",
+        help="不下載 052/053/054 大法官解釋與憲法法庭裁判。",
+    )
+    parser.add_argument(
+        "--special-categories",
+        default=",".join(SPECIAL_CATEGORIES),
+        help="要下載的特別分類代碼，逗號分隔（預設 052,053,054）。",
+    )
+    parser.add_argument(
+        "--special-only",
+        action="store_true",
+        help="只下載 052/053/054 大法官解釋與憲法法庭裁判，不檢查 051 月檔。",
+    )
+    parser.add_argument(
+        "--special-concurrency",
+        type=int,
+        default=4,
+        help="下載 052/053/054 檔案時的並行數（預設 4）。",
+    )
     args = parser.parse_args(argv)
     settings = Settings.from_env()
     try:
-        result = run_download(
-            settings=settings,
-            check_only=args.check_only,
-            full_range=args.full_range,
-            incremental=args.incremental,
-            status_only=args.refresh_status,
-            start_id=args.start_id,
-            known_latest_id=args.known_latest_id,
-            category=args.category,
-            allow_off_hours=False if args.require_window else None,
-        )
-        if not args.check_only and not args.refresh_status:
+        if args.special_only:
+            result = run_special_download(
+                settings=settings,
+                categories=[
+                    item.strip()
+                    for item in str(args.special_categories or "").split(",")
+                    if item.strip()
+                ],
+                max_workers=args.special_concurrency,
+            )
+        else:
+            result = run_download(
+                settings=settings,
+                check_only=args.check_only,
+                full_range=args.full_range,
+                incremental=args.incremental,
+                status_only=args.refresh_status,
+                start_id=args.start_id,
+                known_latest_id=args.known_latest_id,
+                category=args.category,
+                allow_off_hours=False if args.require_window else None,
+                include_special=not args.skip_special,
+                special_categories=[
+                    item.strip()
+                    for item in str(args.special_categories or "").split(",")
+                    if item.strip()
+                ],
+                special_concurrency=args.special_concurrency,
+            )
+        if (
+            not args.check_only
+            and not args.refresh_status
+            and not args.special_only
+        ):
             _record_judgment_update(settings, result)
         if result.get("status") == "success":
             return 0

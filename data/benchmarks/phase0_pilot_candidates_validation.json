@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "validated_at": "2026-12-07T01:38:41.392532+00:00",
+  "source": {
+    "law_api_url": "https://law.moj.gov.tw/api/ch/law/json",
+    "order_api_url": "https://law.moj.gov.tw/api/ch/order/json"
+  },
+  "counts": {
+    "total": 300,
+    "checked": 300,
+    "errors": 0,
+    "by_scope": {
+      "financial": 200,
+      "non_financial": 100
+    },
+    "quality_flags": {
+      "short_lt_80": 54,
+      "cross_reference": 15,
+      "definition": 9,
+      "commencement": 1,
+      "purpose": 3
+    }
+  },
+  "errors": []
+}

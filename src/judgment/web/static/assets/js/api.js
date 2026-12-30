@@ -592,6 +592,14 @@ export const api = {
     });
   },
 
+  authLogoutAll() {
+    return request("/api/auth/logout-all", {
+      method: "POST",
+      base: getAuthApiBase(),
+      trackClient: false,
+    });
+  },
+
   demoStatus() {
     return request("/api/demo/status", {
       timeout: 15000,
@@ -615,8 +623,43 @@ export const api = {
     });
   },
 
+  adminSecurityAudit(limit = 20) {
+    return request(
+      `/api/admin/security-audit?limit=${encodeURIComponent(limit)}`,
+      {
+        timeout: 15000,
+        trackClient: false,
+      },
+    );
+  },
+
   closeDemo() {
     return request("/api/admin/demo/close", {
+      method: "POST",
+      body: JSON.stringify({}),
+      timeout: 30000,
+      trackClient: false,
+    });
+  },
+
+  adminSiteVersion() {
+    return request("/api/admin/site", {
+      timeout: 15000,
+      trackClient: false,
+    });
+  },
+
+  checkSiteVersion() {
+    return request("/api/admin/site/check", {
+      method: "POST",
+      body: JSON.stringify({}),
+      timeout: 30000,
+      trackClient: false,
+    });
+  },
+
+  deploySiteVersion() {
+    return request("/api/admin/site/deploy", {
       method: "POST",
       body: JSON.stringify({}),
       timeout: 30000,
@@ -1321,8 +1364,560 @@ export const api = {
   rag(question, options = {}) {
     return request("/api/rag/query", {
       method: "POST",
-      body: JSON.stringify({ question }),
+      body: JSON.stringify({
+        question,
+        conversation_id: options.conversationId || "",
+      }),
       timeout: options.testMode ? 0 : RAG_TIMEOUT,
+    });
+  },
+
+  ragShareCreate(payload) {
+    return request("/api/rag/share", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeout: 30000,
+      trackClient: false,
+    });
+  },
+
+  ragShareGet(shareId) {
+    return request(`/api/rag/share/${encodeURIComponent(shareId)}`, {
+      timeout: 30000,
+      trackClient: false,
+    });
+  },
+
+  ragFeedbackCreate(payload) {
+    return request("/api/rag/feedback", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeout: 30000,
+      trackClient: false,
+    });
+  },
+
+  ragQuestionCandidateCreate(payload) {
+    return request("/api/rag/question-bank-candidate", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeout: 30000,
+      trackClient: false,
+    });
+  },
+
+  ragFeedbackStats() {
+    return request("/api/rag/feedback/stats", {
+      timeout: 30000,
+      trackClient: false,
+    });
+  },
+
+  ragOpencodeSummary() {
+    return request("/api/rag/opencode/summary", {
+      timeout: 30000,
+      trackClient: false,
+    });
+  },
+
+  ragOpencodeQueue(params = {}) {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value === undefined || value === null || value === "") continue;
+      query.set(key, String(value));
+    }
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    return request(`/api/rag/opencode/queue${suffix}`, {
+      timeout: 45000,
+      trackClient: false,
+    });
+  },
+
+  ragOpencodeBatches(params = {}) {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value === undefined || value === null || value === "") continue;
+      query.set(key, String(value));
+    }
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    return request(`/api/rag/opencode/batches${suffix}`, {
+      timeout: 45000,
+      trackClient: false,
+    });
+  },
+
+  ragOpencodeBatchCreate(payload) {
+    return request("/api/rag/opencode/batches", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeout: 60000,
+      trackClient: false,
+    });
+  },
+
+  ragOpencodeBatchDetail(batchId) {
+    return request(
+      `/api/rag/opencode/batches/${encodeURIComponent(batchId)}`,
+      { timeout: 60000, trackClient: false },
+    );
+  },
+
+  ragOpencodeBatchUpdate(batchId, payload) {
+    return request(
+      `/api/rag/opencode/batches/${encodeURIComponent(batchId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+        timeout: 30000,
+        trackClient: false,
+      },
+    );
+  },
+
+  ragOpencodeBatchDeliver(batchId) {
+    return request(
+      `/api/rag/opencode/batches/${encodeURIComponent(batchId)}/deliver`,
+      {
+        method: "POST",
+        body: JSON.stringify({}),
+        timeout: 45000,
+        trackClient: false,
+      },
+    );
+  },
+
+  ragOpencodeBatchRerun(batchId, limit = 5) {
+    return request(
+      `/api/rag/opencode/batches/${encodeURIComponent(batchId)}/rerun`,
+      {
+        method: "POST",
+        body: JSON.stringify({ limit }),
+        timeout: 0,
+        trackClient: false,
+      },
+    );
+  },
+
+  ragOpencodeItemUpdate(batchId, itemId, payload) {
+    return request(
+      `/api/rag/opencode/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+        timeout: 30000,
+        trackClient: false,
+      },
+    );
+  },
+
+  ragOpencodeItemAccept(batchId, itemId, payload = {}) {
+    return request(
+      `/api/rag/opencode/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}/accept`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+        timeout: 30000,
+        trackClient: false,
+      },
+    );
+  },
+
+  ragOpencodeItemReject(batchId, itemId, payload = {}) {
+    return request(
+      `/api/rag/opencode/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}/reject`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+        timeout: 30000,
+        trackClient: false,
+      },
+    );
+  },
+
+  ragOpencodeBatchAccept(batchId, payload = {}) {
+    return request(
+      `/api/rag/opencode/batches/${encodeURIComponent(batchId)}/accept`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+        timeout: 60000,
+        trackClient: false,
+      },
+    );
+  },
+
+  async ragOpencodeHandoffDownload(batchId) {
+    const token = adminTokenForRequest();
+    const response = await fetch(
+      apiUrl(
+        `/api/rag/opencode/batches/${encodeURIComponent(batchId)}/handoff`,
+      ),
+      {
+        credentials: "include",
+        cache: "no-store",
+        headers: token ? { "X-Judgment-Admin-Token": token } : {},
+      },
+    );
+    if (!response.ok) {
+      throw new Error(`下載 handoff 失敗（HTTP ${response.status}）`);
+    }
+    return response.blob();
+  },
+
+  speckitDocuments() {
+    return request("/api/speckit/documents", {
+      timeout: 45000,
+      trackClient: false,
+    });
+  },
+
+  speckitDocument(path) {
+    return request(
+      `/api/speckit/document?path=${encodeURIComponent(String(path || ""))}`,
+      { timeout: 45000, trackClient: false },
+    );
+  },
+
+  requirementFile(path) {
+    return request(
+      `/api/requirements/file?path=${encodeURIComponent(String(path || ""))}`,
+      { timeout: 45000, trackClient: false },
+    );
+  },
+
+  speckitImplementation() {
+    return request("/api/speckit/implementation", {
+      timeout: 45000,
+      trackClient: false,
+    });
+  },
+
+  speckitAcceptance() {
+    return request("/api/speckit/acceptance", {
+      timeout: 45000,
+      trackClient: false,
+    });
+  },
+
+  speckitUpdateAcceptance(itemId, payload = {}) {
+    return request(
+      `/api/speckit/acceptance/items/${encodeURIComponent(String(itemId || ""))}`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+        timeout: 45000,
+        trackClient: false,
+      },
+    );
+  },
+
+  speckitBulkAcceptance(documentPath, status = "pass") {
+    return request("/api/speckit/acceptance/bulk", {
+      method: "POST",
+      body: JSON.stringify({
+        document: String(documentPath || ""),
+        status: String(status || "pass"),
+      }),
+      timeout: 45000,
+      trackClient: false,
+    });
+  },
+
+  graphArticleRelations(params = {}) {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value === undefined || value === null || value === "") continue;
+      query.set(key, String(value));
+    }
+    return request(`/api/graph/articles/relations?${query.toString()}`, {
+      timeout: 45000,
+      trackClient: false,
+    });
+  },
+
+  graphArticleSearch(q, limit = 20, lawName = "") {
+    const query = new URLSearchParams({
+      q: String(q || ""),
+      limit: String(limit),
+    });
+    if (String(lawName || "").trim()) {
+      query.set("law_name", String(lawName).trim());
+    }
+    return request(`/api/graph/articles/search?${query.toString()}`, {
+      timeout: 30000,
+      trackClient: false,
+    });
+  },
+
+  graphNodeSearch(q, limit = 12) {
+    const query = new URLSearchParams({
+      q: String(q || ""),
+      limit: String(limit),
+    });
+    return request(`/api/graph/nodes/search?${query.toString()}`, {
+      timeout: 60000,
+      trackClient: false,
+    });
+  },
+
+  graphNodeNeighborhood(params = {}) {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value === undefined || value === null || value === "") continue;
+      query.set(key, String(value));
+    }
+    return request(`/api/graph/nodes/neighborhood?${query.toString()}`, {
+      timeout: 60000,
+      trackClient: false,
+    });
+  },
+
+  speckitRecords(params = {}) {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value === undefined || value === null || value === "") continue;
+      query.set(key, String(value));
+    }
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    return request(`/api/speckit/records${suffix}`, {
+      timeout: 45000,
+      trackClient: false,
+    });
+  },
+
+  ragFeedbackList(params = {}) {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value === undefined || value === null || value === "") continue;
+      query.set(key, String(value));
+    }
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    return request(`/api/rag/feedback${suffix}`, {
+      timeout: 45000,
+      trackClient: false,
+    });
+  },
+
+  ragFeedbackIssues(params = {}) {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value === undefined || value === null || value === "") continue;
+      query.set(key, String(value));
+    }
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    return request(`/api/rag/feedback-issues${suffix}`, {
+      timeout: 30000,
+      trackClient: false,
+    });
+  },
+
+  ragFeedbackIssueDetail(issueId, days = 30) {
+    return request(
+      `/api/rag/feedback-issues/${encodeURIComponent(issueId)}?days=${encodeURIComponent(days)}`,
+      { timeout: 45000, trackClient: false },
+    );
+  },
+
+  holdoutRotations(status = "pending", limit = 50) {
+    return request(
+      `/api/rag/holdout-rotations?status=${encodeURIComponent(status)}&limit=${encodeURIComponent(limit)}`,
+      { timeout: 45000, trackClient: false },
+    );
+  },
+
+  planHoldoutRotations(payload = {}) {
+    return request("/api/rag/holdout-rotations/plan", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeout: 60000,
+      trackClient: false,
+    });
+  },
+
+  applyHoldoutRotation(rotationId, payload = {}) {
+    return request(
+      `/api/rag/holdout-rotations/${encodeURIComponent(rotationId)}/apply`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+        timeout: 45000,
+        trackClient: false,
+      },
+    );
+  },
+
+  rejectHoldoutRotation(rotationId, payload = {}) {
+    return request(
+      `/api/rag/holdout-rotations/${encodeURIComponent(rotationId)}/reject`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+        timeout: 45000,
+        trackClient: false,
+      },
+    );
+  },
+
+  ragFeedbackIssueBatch(issueId, payload) {
+    return request(
+      `/api/rag/feedback-issues/${encodeURIComponent(issueId)}/batch`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+        timeout: 45000,
+        trackClient: false,
+      },
+    );
+  },
+
+  ragFeedbackIssueCreate(payload) {
+    return request("/api/rag/feedback-issues", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeout: 30000,
+      trackClient: false,
+    });
+  },
+
+  ragFeedbackIssueUpdate(issueId, payload) {
+    return request(
+      `/api/rag/feedback-issues/${encodeURIComponent(issueId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+        timeout: 30000,
+        trackClient: false,
+      },
+    );
+  },
+
+  ragFeedbackDetail(feedbackId) {
+    return request(
+      `/api/rag/feedback/${encodeURIComponent(feedbackId)}`,
+      {
+        timeout: 45000,
+        trackClient: false,
+      },
+    );
+  },
+
+  ragFeedbackUpdate(feedbackId, payload) {
+    return request(
+      `/api/rag/feedback/${encodeURIComponent(feedbackId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+        timeout: 45000,
+        trackClient: false,
+      },
+    );
+  },
+
+  ragFeedbackPromote(feedbackId) {
+    return request(
+      `/api/rag/feedback/${encodeURIComponent(feedbackId)}/promote`,
+      {
+        method: "POST",
+        body: JSON.stringify({}),
+        timeout: 60000,
+        trackClient: false,
+      },
+    );
+  },
+
+  ragFeedbackRerun(feedbackId) {
+    return request(
+      `/api/rag/feedback/${encodeURIComponent(feedbackId)}/rerun`,
+      {
+        method: "POST",
+        body: JSON.stringify({}),
+        timeout: 300000,
+        trackClient: false,
+      },
+    );
+  },
+
+  ragReviewQueue(params = {}) {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value === undefined || value === null || value === "") continue;
+      query.set(key, String(value));
+    }
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    return request(`/api/rag/feedback/review-queue${suffix}`, {
+      timeout: 45000,
+      trackClient: false,
+    });
+  },
+
+  ragReviewCandidate(requestId) {
+    return request(
+      `/api/rag/feedback/review-queue/${encodeURIComponent(requestId)}`,
+      { timeout: 45000, trackClient: false },
+    );
+  },
+
+  ragReviewMark(requestId, payload) {
+    return request(
+      `/api/rag/feedback/review-queue/${encodeURIComponent(requestId)}/review`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+        timeout: 30000,
+        trackClient: false,
+      },
+    );
+  },
+
+  ragQualityReport(days = 7) {
+    return request(
+      `/api/rag/feedback/report?days=${encodeURIComponent(days)}`,
+      { timeout: 60000, trackClient: false },
+    );
+  },
+
+  ragFeedbackExperiment(payload) {
+    return request("/api/rag/feedback/experiments", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeout: 900000,
+      trackClient: false,
+    });
+  },
+
+  ragFeedbackExperiments(limit = 20) {
+    return request(
+      `/api/rag/feedback/experiments?limit=${encodeURIComponent(limit)}`,
+      { timeout: 30000, trackClient: false },
+    );
+  },
+
+  ragFeedbackEvaluate(payload) {
+    return request("/api/rag/feedback/evaluate", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeout: 600000,
+      trackClient: false,
+    });
+  },
+
+  ragFeedbackEvaluations(limit = 20) {
+    return request(
+      `/api/rag/feedback/evaluations?limit=${encodeURIComponent(limit)}`,
+      { timeout: 30000, trackClient: false },
+    );
+  },
+
+  async ragFeedbackExport(params = {}) {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value === undefined || value === null || value === "") continue;
+      query.set(key, String(value));
+    }
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    return request(`/api/rag/feedback/export${suffix}`, {
+      timeout: 60000,
+      trackClient: false,
     });
   },
 
@@ -1330,6 +1925,7 @@ export const api = {
     question,
     {
       testMode = false,
+      conversationId = "",
       onStep = null,
       onPartial = null,
       onQueued = null,
@@ -1356,7 +1952,10 @@ export const api = {
       response = await fetch(apiUrl("/api/rag/query/stream", base), {
         method: "POST",
         headers,
-        body: JSON.stringify({ question }),
+        body: JSON.stringify({
+          question,
+          conversation_id: conversationId,
+        }),
         credentials: "include",
         signal: controller.signal,
       });

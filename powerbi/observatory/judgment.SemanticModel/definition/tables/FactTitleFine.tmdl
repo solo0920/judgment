@@ -1,0 +1,163 @@
+table FactTitleFine
+	lineageTag: 8f3366df-b994-50c9-a3c7-847f532a2ed7
+	sourceLineageTag: 8f3366df-b994-50c9-a3c7-847f532a2ed7
+
+	/// 案由（Title）
+	column '案由'
+		dataType: string
+		lineageTag: a26c8b1f-aeff-5185-b4e8-b65a873bd336
+		summarizeBy: none
+		sourceColumn: Title
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 程序（Procedure）
+	column '程序'
+		dataType: string
+		lineageTag: e07c73ee-608a-5e6b-bc71-8136e80e7688
+		summarizeBy: none
+		sourceColumn: Procedure
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 樣本數（N）
+	column '樣本數'
+		dataType: int64
+		lineageTag: f0b45f44-aad2-527d-87f9-b3ec3bd8ca88
+		summarizeBy: none
+		formatString: #,##0
+		sourceColumn: N
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 平均罰鍰（Mean）
+	column '平均罰鍰'
+		dataType: double
+		lineageTag: e3c43bfc-23b1-5941-ace1-d6754bafc5b3
+		summarizeBy: none
+		formatString: 0.00
+		sourceColumn: Mean
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 中位數（Median）
+	column '中位數'
+		dataType: double
+		lineageTag: d53ae193-a0be-55bd-8fa9-c7c977b4b139
+		summarizeBy: none
+		formatString: 0.00
+		sourceColumn: Median
+
+		annotation SummarizationSetBy = Automatic
+
+	partition FactTitleFine = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRecords({
+				        [Title = "公共危險", Procedure = "刑事", N = 301599, Mean = 43362.039771352029, Median = 20000.0],
+				        [Title = "竊盜", Procedure = "刑事", N = 58615, Mean = 7918.6448861213, Median = 4000.0],
+				        [Title = "洗錢防制法等", Procedure = "刑事", N = 54467, Mean = 37270.800723373788, Median = 20000.0],
+				        [Title = "違反社會秩序維護法", Procedure = "其他", N = 39929, Mean = 5708.416689624083, Median = 4500.0],
+				        [Title = "賭博", Procedure = "刑事", N = 31540, Mean = 12558.232213062778, Median = 5000.0],
+				        [Title = "違反槍砲彈藥刀械管制條例", Procedure = "刑事", N = 23199, Mean = 99984.199922410451, Median = 50000.0],
+				        [Title = "詐欺等", Procedure = "刑事", N = 18969, Mean = 93863.810216669299, Median = 20000.0],
+				        [Title = "違反洗錢防制法等", Procedure = "刑事", N = 18793, Mean = 39838.769967541106, Median = 20000.0],
+				        [Title = "侵占", Procedure = "刑事", N = 17933, Mean = 7767.976467964088, Median = 5000.0],
+				        [Title = "聲請定其應執行刑", Procedure = "刑事", N = 9845, Mean = 438787.612899949192, Median = 50000.0],
+				        [Title = "妨害名譽", Procedure = "刑事", N = 8705, Mean = 5204.497530155083, Median = 5000.0],
+				        [Title = "詐欺", Procedure = "刑事", N = 6406, Mean = 62940.821729628471, Median = 10000.0],
+				        [Title = "侵占遺失物", Procedure = "刑事", N = 6037, Mean = 5453.77306609243, Median = 5000.0],
+				        [Title = "違反槍砲彈藥刀械管制條例等", Procedure = "刑事", N = 5842, Mean = 170906.013865114684, Median = 70000.0],
+				        [Title = "定應執行刑", Procedure = "刑事", N = 5542, Mean = 156370.359076145804, Median = 35000.0],
+				        [Title = "聲明異議", Procedure = "民事", N = 5505, Mean = 17484.597456857402, Median = 10000.0],
+				        [Title = "違反道路交通管理處罰條例聲明異議", Procedure = "行政", N = 5025, Mean = 21868.809950248757, Median = 3600.0],
+				        [Title = "定其應執行刑", Procedure = "刑事", N = 3302, Mean = 56630.167171411267, Median = 23000.0],
+				        [Title = "傷害", Procedure = "民事", N = 3224, Mean = 7051.187965260546, Median = 5000.0],
+				        [Title = "社會秩序維護法", Procedure = "其他", N = 3151, Mean = 4471.659790542685, Median = 3000.0],
+				        [Title = "槍砲彈藥刀械管制", Procedure = "刑事", N = 3148, Mean = 69634.688691232528, Median = 50000.0],
+				        [Title = "違反洗錢防制法", Procedure = "刑事", N = 2947, Mean = 26237.190363081099, Median = 15000.0],
+				        [Title = "違反森林法", Procedure = "刑事", N = 2882, Mean = 822732.015614156844, Median = 149395.0],
+				        [Title = "偽造文書等", Procedure = "刑事", N = 2857, Mean = 42919.602030101501, Median = 6000.0],
+				        [Title = "竊盜等", Procedure = "刑事", N = 2855, Mean = 16731.91278458844, Median = 5000.0],
+				        [Title = "洗錢防制法", Procedure = "刑事", N = 2786, Mean = 40504.450825556356, Median = 20000.0],
+				        [Title = "傷害等", Procedure = "民事", N = 2545, Mean = 7212.180746561886, Median = 5000.0],
+				        [Title = "加重詐欺等", Procedure = "刑事", N = 2458, Mean = 59418.226200162731, Median = 30000.0],
+				        [Title = "聲請減刑", Procedure = "刑事", N = 2370, Mean = 192208.81476793249, Median = 50000.0],
+				        [Title = "聲請定應執行之刑", Procedure = "刑事", N = 2306, Mean = 104982.346053772766, Median = 35000.0],
+				        [Title = "定應執行之刑", Procedure = "刑事", N = 2239, Mean = 137102.322465386329, Median = 40000.0],
+				        [Title = "公共危險等", Procedure = "刑事", N = 2137, Mean = 50066.354702854471, Median = 20000.0],
+				        [Title = "交管條例聲異", Procedure = "行政", N = 2131, Mean = 7514.936649460347, Median = 2400.0],
+				        [Title = "毒品危害防制條例", Procedure = "刑事", N = 1917, Mean = 253702.38497652582, Median = 50000.0],
+				        [Title = "毀損", Procedure = "刑事", N = 1551, Mean = 5648.581560283688, Median = 5000.0],
+				        [Title = "過失傷害", Procedure = "刑事", N = 1525, Mean = 78478.75409836066, Median = 6000.0],
+				        [Title = "毒品危害防制條例等", Procedure = "刑事", N = 1439, Mean = 294718.137595552485, Median = 60000.0],
+				        [Title = "妨害自由", Procedure = "刑事", N = 1225, Mean = 9356.0, Median = 5000.0],
+				        [Title = "毀棄損壞", Procedure = "刑事", N = 1186, Mean = 5998.819561551433, Median = 5000.0],
+				        [Title = "違反就業服務法", Procedure = "刑事", N = 1185, Mean = 85569.625316455698, Median = 40000.0],
+				        [Title = "殺人未遂等", Procedure = "刑事", N = 1110, Mean = 149631.855855855858, Median = 100000.0],
+				        [Title = "聲請定應執行刑並諭知易服勞役標準", Procedure = "刑事", N = 1081, Mean = 37674.930619796483, Median = 14000.0],
+				        [Title = "", Procedure = "刑事", N = 987, Mean = 35578.35866261398, Median = 20000.0],
+				        [Title = "違反廢棄物清理法", Procedure = "刑事", N = 915, Mean = 359722.404371584707, Median = 150000.0],
+				        [Title = "違反商標法", Procedure = "刑事", N = 905, Mean = 27902.320441988952, Median = 20000.0],
+				        [Title = "違反著作權法", Procedure = "刑事", N = 902, Mean = 183146.341463414632, Median = 100000.0],
+				        [Title = "侮辱罪", Procedure = "民事", N = 870, Mean = 5406.32183908046, Median = 5000.0],
+				        [Title = "妨害自由等", Procedure = "刑事", N = 838, Mean = 31027.983293556084, Median = 5000.0],
+				        [Title = "聲請減刑及定應執行刑", Procedure = "刑事", N = 834, Mean = 152246.811750599532, Median = 60000.0],
+				        [Title = "違反森林法等", Procedure = "刑事", N = 817, Mean = 1321891.705018359935, Median = 272485.0],
+				        [Title = "公然侮辱", Procedure = "民事", N = 795, Mean = 4562.138364779874, Median = 5000.0],
+				        [Title = "槍砲彈藥刀械管制等", Procedure = "刑事", N = 772, Mean = 127398.316062176164, Median = 50000.0],
+				        [Title = "侮辱", Procedure = "民事", N = 763, Mean = 4557.273918741808, Median = 5000.0],
+				        [Title = "台灣地區與大陸地區人民關係條例", Procedure = "民事", N = 760, Mean = 46944.73684210526, Median = 30000.0],
+				        [Title = "違反就業服務法", Procedure = "行政", N = 759, Mean = 60075.098814229248, Median = 40000.0],
+				        [Title = "電子遊戲場業管理條例等", Procedure = "刑事", N = 750, Mean = 8163.066666666667, Median = 3000.0],
+				        [Title = "賭博等", Procedure = "刑事", N = 742, Mean = 14892.991913746631, Median = 3000.0],
+				        [Title = "違反毒品危害防制條例", Procedure = "刑事", N = 672, Mean = 260320.130952380947, Median = 50000.0],
+				        [Title = "強盜等", Procedure = "刑事", N = 665, Mean = 113896.6060150376, Median = 60000.0],
+				        [Title = "贓物", Procedure = "刑事", N = 655, Mean = 18641.432061068703, Median = 5000.0],
+				        [Title = "違反政府採購法", Procedure = "刑事", N = 653, Mean = 195566.615620214405, Median = 100000.0],
+				        [Title = "恐嚇", Procedure = "刑事", N = 617, Mean = 6593.192868719611, Median = 5000.0],
+				        [Title = "違反毒品危害防制條例等", Procedure = "刑事", N = 562, Mean = 234111.806049822073, Median = 60000.0],
+				        [Title = "贓物等", Procedure = "刑事", N = 544, Mean = 9807.215073529413, Median = 5000.0],
+				        [Title = "聲請定應執行之刑等", Procedure = "刑事", N = 529, Mean = 210253.402646502829, Median = 30000.0],
+				        [Title = "違反台灣地區與大陸地區人民關係條例", Procedure = "刑事", N = 526, Mean = 47536.1216730038, Median = 30000.0],
+				        [Title = "違反電信法", Procedure = "刑事", N = 503, Mean = 87974.353876739566, Median = 60000.0],
+				        [Title = "妨害風化", Procedure = "刑事", N = 501, Mean = 32269.860279441116, Median = 15000.0],
+				        [Title = "妨害公務等", Procedure = "刑事", N = 493, Mean = 23335.496957403651, Median = 10000.0],
+				        [Title = "違反公司法", Procedure = "刑事", N = 482, Mean = 66771.784232365142, Median = 50000.0],
+				        [Title = "殺人等", Procedure = "刑事", N = 482, Mean = 271215.767634854768, Median = 100000.0],
+				        [Title = "過失致死等", Procedure = "刑事", N = 470, Mean = 74863.829787234048, Median = 60000.0],
+				        [Title = "業務過失致死等", Procedure = "刑事", N = 462, Mean = 68773.376623376622, Median = 60000.0],
+				        [Title = "違反電子遊戲場業管理條例", Procedure = "刑事", N = 444, Mean = 90968.018018018018, Median = 3000.0],
+				        [Title = "妨害公務", Procedure = "刑事", N = 434, Mean = 7156.221198156682, Median = 3000.0],
+				        [Title = "聲請定其應執行刑等", Procedure = "刑事", N = 431, Mean = 762240.227378190262, Median = 88000.0],
+				        [Title = "政府採購法", Procedure = "刑事", N = 429, Mean = 158764.568764568772, Median = 100000.0],
+				        [Title = "違反勞動基準法", Procedure = "刑事", N = 417, Mean = 14867.146282973621, Median = 12000.0],
+				        [Title = "就業服務法", Procedure = "行政", N = 403, Mean = 54362.282878411912, Median = 30000.0],
+				        [Title = "違反電子遊戲場業管理條例等", Procedure = "刑事", N = 400, Mean = 4584.5, Median = 3000.0],
+				        [Title = "違反道路交通管理處罰條例", Procedure = "行政", N = 400, Mean = 10684.5, Median = 3900.0],
+				        [Title = "偽造文書", Procedure = "刑事", N = 394, Mean = 348875.167512690357, Median = 5000.0],
+				        [Title = "違反藥事法", Procedure = "刑事", N = 384, Mean = 284580.078125, Median = 80000.0],
+				        [Title = "組織犯罪防制條例等", Procedure = "刑事", N = 375, Mean = 268151.12533333333, Median = 50000.0],
+				        [Title = "恐嚇等", Procedure = "刑事", N = 372, Mean = 9958.064516129032, Median = 5000.0],
+				        [Title = "違反動產擔保交易法", Procedure = "刑事", N = 371, Mean = 23512.938005390835, Median = 4000.0],
+				        [Title = "侵占等", Procedure = "刑事", N = 369, Mean = 13101.626016260163, Median = 5000.0],
+				        [Title = "違反臺灣地區與大陸地區人民關係條例", Procedure = "刑事", N = 348, Mean = 53890.80459770115, Median = 40000.0],
+				        [Title = "勞動基準法", Procedure = "民事", N = 339, Mean = 18179.941002949854, Median = 15000.0],
+				        [Title = "違反臺灣地區與大陸地區人民關係條例", Procedure = "行政", N = 329, Mean = 42765.957446808512, Median = 30000.0],
+				        [Title = "違反建築法", Procedure = "刑事", N = 320, Mean = 94606.25, Median = 80000.0],
+				        [Title = "就業服務法", Procedure = "刑事", N = 309, Mean = 103061.48867313916, Median = 50000.0],
+				        [Title = "偽造貨幣", Procedure = "刑事", N = 300, Mean = 4555.833333333333, Median = 3000.0],
+				        [Title = "損害賠償", Procedure = "民事", N = 294, Mean = 26565.986394557822, Median = 10000.0],
+				        [Title = "大陸人民條例", Procedure = "民事", N = 285, Mean = 45231.57894736842, Median = 30000.0],
+				        [Title = "誣告", Procedure = "刑事", N = 283, Mean = 270436.042402826832, Median = 2500.0],
+				        [Title = "毀損等", Procedure = "刑事", N = 275, Mean = 7741.832727272727, Median = 4000.0],
+				        [Title = "違反電信法等", Procedure = "刑事", N = 274, Mean = 8002.189781021898, Median = 5000.0],
+				        [Title = "廢棄物清理法", Procedure = "刑事", N = 273, Mean = 298956.043956043955, Median = 100000.0],
+				        [Title = "違反勞工安全衛生法", Procedure = "刑事", N = 255, Mean = 62109.803921568629, Median = 50000.0]
+				    }, type table [Title = Text.Type, Procedure = Text.Type, N = Int64.Type, Mean = Number.Type, Median = Number.Type])
+				in
+				    Source
+
+	annotation PBI_ResultType = Table
+
