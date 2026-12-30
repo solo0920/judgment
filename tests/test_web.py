@@ -549,6 +549,7 @@ def test_static_console_is_served(web_client) -> None:
     boot_js = web_client.get("/assets/js/boot.js")
     assert boot_js.status_code == 200
     assert "judgment.theme" in boot_js.text
+    assert "judgment.demo_context.v1" in boot_js.text
 
     home_js = web_client.get("/assets/js/pages/home.js")
     assert home_js.status_code == 200
@@ -1008,6 +1009,7 @@ def test_static_console_is_served(web_client) -> None:
     theme_script = web_client.get("/assets/js/themes.js")
     assert theme_script.status_code == 200
     assert 'DEFAULT_THEME = "claude"' in theme_script.text
+    assert 'DEMO_VISITOR_THEME = "nvidia"' in theme_script.text
     assert "initThemePicker" not in theme_script.text
     assert 'id="theme-label"' not in page.text
     assert 'id="theme-swatches"' not in page.text
@@ -7036,6 +7038,8 @@ def test_ai_requirements_sidebar_workspace_sources() -> None:
         "export const REQUIREMENT_ROLES",
         "export const REQUIREMENT_TABS",
         "renderRequirementArticle",
+        "renderRequirementArticles",
+        "requirements-article-stack",
         "Data Architect, Knowledge Graph Engineer",
         "Power BI",
         "ETL",
@@ -7046,11 +7050,17 @@ def test_ai_requirements_sidebar_workspace_sources() -> None:
         "requirements-article",
         "data-requirement-feature",
         "requirements-feature-link",
+        "requirements-feature-toggle",
+        "requirements-feature-details",
+        "專案目錄相關檔案路徑",
+        "本專案採用技術",
+        "採用技術的理由",
         "#/processing/overview",
         "#/quality/overview",
         "帳號選單 › UI",
-        "MSI 筆電 › %OneDrive%\\\\powerbi\\\\judgment.pbip",
-        "Power BI Desktop 專案",
+        "./assets/documents/demo.pdf",
+        "[PDF 1]",
+        "Power BI 司法觀測儀表板 PDF 報告",
         "網站功能列表",
         "judgment:subnav",
     ):
@@ -7058,6 +7068,33 @@ def test_ai_requirements_sidebar_workspace_sources() -> None:
     assert ".requirements-article" in css
     assert ".requirements-feature-list" in css
     assert ".requirements-feature-link" in css
+    assert ".requirements-feature-toggle" in css
+    assert ".requirements-feature-details" in css
+
+
+def test_sidebar_primary_navigation_follows_interview_order() -> None:
+    root = Path(__file__).resolve().parents[1]
+    index_html = (
+        root / "src" / "judgment" / "web" / "static" / "index.html"
+    ).read_text(encoding="utf-8")
+    nav = index_html.split('<nav class="primary-nav"', 1)[1].split("</nav>", 1)[0]
+    assert re.findall(r'data-nav-group="([^"]+)"', nav) == [
+        "requirements",
+        "observatory",
+        "graph",
+        "performance",
+        "processing",
+        "status",
+        "data",
+        "quality",
+        "speckit",
+    ]
+    assert nav.index('data-route="rag"') < nav.index('data-nav-group="performance"')
+    assert (
+        'data-route="performance" href="#/performance/benchmark"'
+        in nav
+    )
+    assert "<span>RAG Benchmark</span>" in nav
 
 
 def test_speckit_routes_are_admin_only_and_not_demo_features() -> None:
@@ -7074,6 +7111,32 @@ def test_speckit_routes_are_admin_only_and_not_demo_features() -> None:
     )
     assert policy_for("POST", "/api/speckit/acceptance/bulk") == "ADMIN_WRITE"
     assert not any("speckit" in key for key in load_demo_policies())
+
+
+def test_requirements_file_endpoint_previews_allowed_source_files(web_client) -> None:
+    from judgment.web.route_policy import policy_for
+
+    assert policy_for("GET", "/api/requirements/file") == "PUBLIC_READ"
+    response = web_client.get(
+        "/api/requirements/file",
+        params={"path": "src/judgment/workflows.py"},
+    )
+    assert response.status_code == 200
+    assert response.headers.get("cache-control") == "no-store"
+    payload = response.json()
+    assert payload["language"] == "python"
+    assert payload["truncated"] is False
+    assert "WorkflowDefinition" in payload["content"]
+    for path, status_code in (
+        ("../.env", 400),
+        (".env", 403),
+        ("data/observatory_v1/index.html", 403),
+        ("src/judgment/web/static/index.html/", 400),
+        ("src/judgment/workflows.bin", 400),
+    ):
+        bad = web_client.get("/api/requirements/file", params={"path": path})
+        assert bad.status_code == status_code, path
+        assert bad.headers.get("cache-control") == "no-store"
 
 
 def test_speckit_api_browses_documents_and_persists_acceptance(

@@ -241,6 +241,10 @@ from .opencode import (
     update_opencode_batch,
     update_opencode_item,
 )
+from .requirements_files import (
+    RequirementFileError,
+    read_requirement_file,
+)
 from .speckit import (
     SpeckitError,
     list_acceptance as list_speckit_acceptance,
@@ -1525,6 +1529,7 @@ API_ENDPOINT_LABELS = {
     "/api/speckit/acceptance/bulk": "Spec Kit 文件驗收批次更新",
     "/api/speckit/acceptance/items/{item_id}": "Spec Kit 驗收項目更新",
     "/api/speckit/records": "Spec Kit 驗收記錄",
+    "/api/requirements/file": "需求檔案內容",
     "/api/graph/articles/relations": "引用圖譜條文關聯查詢",
     "/api/graph/articles/search": "引用圖譜條文搜尋",
     "/api/graph/nodes/search": "引用圖譜節點模糊搜尋",
@@ -1674,6 +1679,14 @@ def _feedback_error_response(exc: FeedbackError) -> JSONResponse:
 
 
 def _speckit_error_response(exc: SpeckitError) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": str(exc)},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def _requirement_file_error_response(exc: RequirementFileError) -> JSONResponse:
     return JSONResponse(
         status_code=exc.status_code,
         content={"detail": str(exc)},
@@ -5835,6 +5848,16 @@ def create_app(
             payload = read_speckit_document(path)
         except SpeckitError as exc:
             return _speckit_error_response(exc)
+        return JSONResponse(payload, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/requirements/file")
+    def requirements_file(
+        path: str = Query(..., min_length=1, max_length=500),
+    ) -> JSONResponse:
+        try:
+            payload = read_requirement_file(path)
+        except RequirementFileError as exc:
+            return _requirement_file_error_response(exc)
         return JSONResponse(payload, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/speckit/implementation")

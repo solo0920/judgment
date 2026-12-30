@@ -1578,6 +1578,13 @@ export const api = {
     );
   },
 
+  requirementFile(path) {
+    return request(
+      `/api/requirements/file?path=${encodeURIComponent(String(path || ""))}`,
+      { timeout: 45000, trackClient: false },
+    );
+  },
+
   speckitImplementation() {
     return request("/api/speckit/implementation", {
       timeout: 45000,

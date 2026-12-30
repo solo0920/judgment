@@ -1,6 +1,7 @@
 import { api, needsApiConfiguration, subscribeRefresh } from "./api.js";
 import { initAuth, setAuthUser } from "./auth.js";
 import { initSettings, refreshSettings } from "./settings.js";
+import { applyTheme, getStoredTheme } from "./themes.js";
 import {
   applyDemoShell,
   demoActive,
@@ -684,6 +685,11 @@ function initAppSidebar() {
   sync();
 }
 
+function syncThemeForPrincipal() {
+  const demoVisitor = !isAdmin();
+  applyTheme(getStoredTheme({ demoVisitor }), { persist: false, demoVisitor });
+}
+
 async function boot() {
   applySharedEntryRoute();
   const bootRoute = parseRoute();
@@ -718,6 +724,7 @@ async function boot() {
     setAuthUser(state.me);
     ensureAdminChrome();
     applyDemoShell();
+    syncThemeForPrincipal();
     void refreshSiteVersion({ force: true });
     renderRoute();
   });
@@ -726,12 +733,14 @@ async function boot() {
     setAuthUser(state.me);
     ensureAdminChrome();
     applyDemoShell();
+    syncThemeForPrincipal();
     renderRoute();
   });
   if (cachedContext) {
     initAuth({ user: cachedContext.me });
     ensureAdminChrome();
     applyDemoShell();
+    syncThemeForPrincipal();
     renderRoute();
   }
   const freshContext = await freshContextPromise;
@@ -739,11 +748,13 @@ async function boot() {
     initAuth({ user: freshContext.me });
     ensureAdminChrome();
     applyDemoShell();
+    syncThemeForPrincipal();
     renderRoute();
   } else {
     setAuthUser(freshContext.me);
     ensureAdminChrome();
     applyDemoShell();
+    syncThemeForPrincipal();
     if (demoContextChanged(cachedContext, freshContext)) {
       renderRoute();
     }

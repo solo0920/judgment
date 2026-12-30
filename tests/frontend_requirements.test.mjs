@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import {
   REQUIREMENT_ROLES,
   REQUIREMENT_TABS,
   normalizeRequirementTab,
   renderRequirementArticle,
+  renderRequirementArticles,
   requirementRoleByTab,
 } from "../src/judgment/web/static/assets/js/pages/requirements.js";
 
@@ -57,6 +61,93 @@ test("requirements define the four roles and their website feature names", () =>
   assert.equal(normalizeRequirementTab("missing"), "knowledge-graph");
 });
 
+test("requirements render every role application list on one page", () => {
+  const html = renderRequirementArticles("full-stack");
+  assert.equal(html.includes("data-requirement-article-stack"), true);
+  for (const tab of REQUIREMENT_TABS) {
+    assert.equal(html.includes(`data-requirement-article="${tab}"`), true);
+    assert.equal(html.includes(`id="requirement-${tab}"`), true);
+  }
+  assert.equal(
+    (html.match(/data-requirement-feature(?=[ >])/g) || []).length,
+    15,
+  );
+  assert.equal(
+    (html.match(/requirements-article is-active/g) || []).length,
+    1,
+  );
+  assert.equal(
+    html.includes(
+      '<article class="report-card requirements-article is-active" id="requirement-full-stack" data-requirement-article="full-stack">',
+    ),
+    true,
+  );
+});
+
+test("requirements render collapsed detail panels with files, technology and rationale", () => {
+  const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+  const features = REQUIREMENT_ROLES.flatMap((role) => role.features);
+  assert.equal(features.length, 15);
+  for (const feature of features) {
+    assert.equal(
+      Array.isArray(feature.files) && feature.files.length > 0,
+      true,
+      `missing files for ${feature.name}`,
+    );
+    assert.equal(
+      feature.technology.trim().length > 0,
+      true,
+      `missing technology for ${feature.name}`,
+    );
+    assert.equal(
+      feature.rationale.trim().length > 0,
+      true,
+      `missing rationale for ${feature.name}`,
+    );
+    for (const file of feature.files) {
+      assert.equal(
+        existsSync(resolve(repoRoot, file)),
+        true,
+        `missing referenced path for ${feature.name}: ${file}`,
+      );
+    }
+  }
+
+  const html = renderRequirementArticle("knowledge-graph");
+  assert.equal(
+    (html.match(/data-requirement-feature-toggle/g) || []).length,
+    3,
+  );
+  assert.equal(
+    (html.match(/aria-expanded="false"/g) || []).length,
+    3,
+  );
+  assert.equal(
+    (html.match(/data-requirement-feature-details/g) || []).length,
+    3,
+  );
+  assert.equal((html.match(/data-requirement-feature-details[^>]* hidden>/g) || []).length, 3);
+  for (const label of [
+    "專案目錄相關檔案路徑",
+    "本專案採用技術",
+    "採用技術的理由",
+  ]) {
+    assert.equal((html.match(new RegExp(label, "g")) || []).length, 3);
+  }
+  const powerBiBlock = featureBlock(html, "Power BI");
+  assert.equal(
+    powerBiBlock.includes(
+      'class="requirements-feature-file">powerbi/skeleton/judgment.pbip</code>',
+    ),
+    true,
+  );
+  assert.equal(powerBiBlock.includes("PBIP"), true);
+  assert.equal(powerBiBlock.includes("單一來源重建"), true);
+  const neoBlock = featureBlock(html, "Neo4j");
+  assert.equal(neoBlock.includes("src/judgment/graph/queries.py"), true);
+  assert.equal(neoBlock.includes("Cypher"), true);
+});
+
 test("requirements link Neo4j and Ontology to the verified graph pages", () => {
   const graphLocations = [
     { label: "知識圖譜 › 條文關聯搜尋", href: "#/graph/relations" },
@@ -74,13 +165,25 @@ test("requirements link Neo4j and Ontology to the verified graph pages", () => {
     requirementRoleByTab("knowledge-graph").features[0].locations,
     [
       {
-        label: "MSI 筆電 › %OneDrive%\\powerbi\\judgment.pbip",
+        label: "[PDF 1]",
+        href: "./assets/documents/demo.pdf",
       },
     ],
   );
   assert.deepEqual(
     requirementRoleByTab("ai-engineer").features[1].locations,
-    [],
+    [
+      { label: "資料處理 › 處理總覽", href: "#/processing/overview" },
+      {
+        label: "資料品質 › OpenCode 批次佇列",
+        href: "#/quality/opencode-queue",
+      },
+      {
+        label: "資料品質 › OpenCode 驗收",
+        href: "#/quality/opencode-acceptance",
+      },
+      { label: "系統狀態 › 前後端架構", href: "#/status/architecture" },
+    ],
   );
 });
 
@@ -128,14 +231,25 @@ test("requirements render the selected role article with site locations", () => 
     assert.equal(first.includes(`>${feature}<`), true);
   }
   const powerBiBlock = featureBlock(first, "Power BI");
-  assert.equal(powerBiBlock.includes("requirements-feature-link"), false);
-  assert.equal(powerBiBlock.includes("requirements-feature-location"), true);
+  assert.equal(powerBiBlock.includes('class="requirements-feature-link"'), true);
   assert.equal(
-    powerBiBlock.includes("MSI 筆電 › %OneDrive%\\powerbi\\judgment.pbip"),
-    true,
+    powerBiBlock.includes('class="requirements-feature-location"'),
+    false,
   );
   assert.equal(
-    powerBiBlock.includes("Power BI Desktop 專案"),
+    powerBiBlock.includes('href="./assets/documents/demo.pdf"'),
+    true,
+  );
+  assert.equal(powerBiBlock.includes(">[PDF 1]</a>"), true);
+  assert.equal(powerBiBlock.includes('target="_blank"'), true);
+  assert.equal(powerBiBlock.includes('rel="noopener noreferrer"'), true);
+  assert.equal(
+    powerBiBlock.includes("Power BI 司法觀測儀表板 PDF 報告"),
+    true,
+  );
+  const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+  assert.equal(
+    existsSync(resolve(repoRoot, "src/judgment/web/static/assets/documents/demo.pdf")),
     true,
   );
   assert.equal(
@@ -168,12 +282,21 @@ test("requirements render the selected role article with site locations", () => 
   const aiBlock = featureBlock(second, "AI / GenAI / Agent / LLM / RAG");
   assert.equal(aiBlock.includes('href="#/rag"'), true);
   assert.equal(aiBlock.includes('href="#/quality/create"'), true);
+  const agentBlock = featureBlock(second, "開發 Agent 流程與平台服務");
+  assert.equal(agentBlock.includes('href="#/processing/overview"'), true);
+  assert.equal(agentBlock.includes('href="#/quality/opencode-queue"'), true);
   assert.equal(
-    featureBlock(second, "開發 Agent 流程與平台服務").includes(
-      "requirements-feature-location",
-    ),
-    false,
+    agentBlock.includes('href="#/quality/opencode-acceptance"'),
+    true,
   );
+  assert.equal(agentBlock.includes('href="#/status/architecture"'), true);
+  assert.equal(
+    agentBlock.includes(
+      'title="將人工批註的回饋建立 OpenCode 修正批次並檢視交付佇列。"',
+    ),
+    true,
+  );
+  assert.equal(agentBlock.includes('class="requirements-feature-location"'), false);
   const llmBlock = featureBlock(second, "LLM 調校");
   assert.equal(llmBlock.includes('href="#/status/local-model"'), true);
   assert.equal(llmBlock.includes('href="#/status/tests"'), true);
@@ -203,4 +326,37 @@ test("requirements render the selected role article with site locations", () => 
   assert.equal(fourth.includes("平台 UX/UI 設計與開發"), true);
   assert.equal(fourth.includes("帳號選單 › UI"), true);
   assert.equal(fourth.includes("Power BI"), false);
+});
+
+test("requirements render clickable file buttons and non-clickable directories", () => {
+  const html = renderRequirementArticle("ai-engineer");
+  const agentBlock = featureBlock(html, "開發 Agent 流程與平台服務");
+  assert.equal(
+    agentBlock.includes(
+      'data-requirement-file-open="src/judgment/workflows.py"',
+    ),
+    true,
+  );
+  assert.equal(
+    agentBlock.includes(
+      'data-requirement-file-open="specs/014-agent-readiness/decision.md"',
+    ),
+    true,
+  );
+
+  const etlBlock = featureBlock(
+    renderRequirementArticle("knowledge-graph"),
+    "ETL",
+  );
+  assert.equal(
+    etlBlock.includes(
+      'class="requirements-file-button" type="button" data-requirement-file-open="src/judgment/workflows.py"',
+    ),
+    true,
+  );
+  assert.equal(etlBlock.includes("requirements-feature-file--dir"), true);
+  assert.equal(
+    etlBlock.includes('data-requirement-file-open="src/judgment/law_download/"'),
+    false,
+  );
 });

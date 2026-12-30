@@ -1,4 +1,5 @@
 import { applyTheme, getStoredTheme, getTheme, THEMES } from "./themes.js";
+import { isDemoVisitor } from "./demo.js";
 import { escapeHtml, icon, toast } from "./utils.js";
 
 const STORAGE_KEY = "judgment.fontSizes.v1";
@@ -248,7 +249,9 @@ function applyAppearance({ persist = false } = {}) {
   document.documentElement.dataset.appearanceMode = appearanceMode;
   const meta = document.getElementById("theme-color-meta");
   if (meta) {
-    const theme = getTheme(getStoredTheme());
+    const theme = getTheme(getStoredTheme({ demoVisitor: isDemoVisitor() }), {
+      demoVisitor: isDemoVisitor(),
+    });
     meta.setAttribute(
       "content",
       (resolved === "dark" && theme.metaColorDark) || theme.metaColor,
@@ -546,7 +549,7 @@ function renderFontPanel() {
 
 function renderThemePanel() {
   clearHighlight();
-  const current = getStoredTheme();
+  const current = getStoredTheme({ demoVisitor: isDemoVisitor() });
   const options = THEMES.map((theme, index) => {
     const swatches = theme.swatches
       .map((color) => `<i style="--swatch:${escapeHtml(color)}"></i>`)
@@ -751,7 +754,7 @@ function handlePanelClick(event) {
 
   const theme = event.target.closest(".theme-option");
   if (theme) {
-    applyTheme(theme.dataset.themeId);
+    applyTheme(theme.dataset.themeId, { demoVisitor: isDemoVisitor() });
   }
 }
 
@@ -822,7 +825,10 @@ export function initSettings() {
   if (!sidebar || !panel || !optionsBox) return;
 
   applyAppearance();
-  applyTheme(getStoredTheme(), { persist: false });
+  applyTheme(getStoredTheme({ demoVisitor: isDemoVisitor() }), {
+    persist: false,
+    demoVisitor: isDemoVisitor(),
+  });
   renderOptions();
   renderFontPanel();
   observePageChanges();

@@ -205,6 +205,9 @@ def build(
     vendor_dir = STATIC_DIR / "assets" / "vendor"
     if vendor_dir.is_dir():
         shutil.copytree(vendor_dir, assets_dir / "vendor")
+    documents_dir = STATIC_DIR / "assets" / "documents"
+    if documents_dir.is_dir():
+        shutil.copytree(documents_dir, assets_dir / "documents")
     shutil.copy2(STATIC_DIR / "favicon.svg", out_dir / "favicon.svg")
     shutil.copytree(
         STATIC_DIR / "assets" / "observatory",

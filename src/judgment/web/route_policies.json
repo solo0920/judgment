@@ -78,6 +78,7 @@
     "GET /api/rag/opencode/queue": "ADMIN_ONLY",
     "GET /api/rag/opencode/summary": "ADMIN_ONLY",
     "GET /api/rag/share/{share_id}": "DEMO_READ",
+    "GET /api/requirements/file": "PUBLIC_READ",
     "GET /api/rerank/status": "ADMIN_ONLY",
     "GET /api/schema/suggest": "DEMO_READ",
     "GET /api/graph/articles/relations": "ADMIN_ONLY",
