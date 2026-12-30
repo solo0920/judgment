@@ -201,6 +201,9 @@ class JudgmentImportRun(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     status = Column(String(16), nullable=False, default="running", index=True)
+    # "financial" imports only judgments matching the financial-law whitelist;
+    # "all" imports every row in the monthly archives.
+    import_mode = Column(String(16), nullable=False, default="financial")
     data_dir = Column(Text, nullable=False, default="")
     law_list_path = Column(Text, nullable=False, default="")
     law_list_sha256 = Column(String(64), nullable=False, default="")
@@ -258,6 +261,16 @@ class JudgmentDocument(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     jid = Column(String(255), nullable=False, unique=True, index=True)
     issue_month = Column(String(6), nullable=False, default="", index=True)
+    # Judicial Yuan open-data category: 051 裁判書, 052 大法官解釋,
+    # 053 憲法法庭判決, 054 憲法法庭實體裁定.
+    source_category = Column(
+        String(16), nullable=False, default="051", index=True
+    )
+    # Marks documents containing at least one citation to the financial-law
+    # whitelist.  Kept after the importer switches to importing all documents.
+    is_financial = Column(
+        Boolean, nullable=False, default=True, index=True
+    )
     jyear = Column(String(16), nullable=False, default="")
     jcase = Column(String(64), nullable=False, default="")
     jno = Column(String(32), nullable=False, default="")
@@ -317,6 +330,12 @@ class JudgmentDocumentVersion(Base):
     issue_month = Column(String(6), nullable=False, default="", index=True)
     snapshot_id = Column(
         Integer, ForeignKey("judgment_snapshots.id"), nullable=False, index=True
+    )
+    source_category = Column(
+        String(16), nullable=False, default="051", index=True
+    )
+    is_financial = Column(
+        Boolean, nullable=False, default=True, index=True
     )
     content_hash = Column(String(64), nullable=False, default="")
     normalized_hash = Column(String(64), nullable=False, default="")
@@ -773,6 +792,7 @@ class QuestionBankReview(Base):
     reviewer = Column(String(120), nullable=False, default="")
     decision = Column(String(24), nullable=False, default="", index=True)
     rubric_scores = Column(JSON, nullable=False, default=dict)
+    reasons = Column(JSON, nullable=False, default=list)
     comment = Column(Text, nullable=False, default="")
     created_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
 
@@ -899,6 +919,7 @@ class DemoSettings(Base):
     id = Column(SmallInteger, primary_key=True, default=1)
     enabled = Column(Boolean, nullable=False, default=False)
     allow_rag = Column(Boolean, nullable=False, default=False)
+    allow_observatory = Column(Boolean, nullable=False, default=False)
     allow_data = Column(Boolean, nullable=False, default=False)
     allow_quality = Column(Boolean, nullable=False, default=False)
     allow_performance = Column(Boolean, nullable=False, default=False)
@@ -1071,6 +1092,7 @@ class RagFeedback(Base):
     feedback_scope = Column(String(16), nullable=False, default="turn")
     primary_reason = Column(String(40), nullable=False, default="")
     comment = Column(Text, nullable=False, default="")
+    user_answer = Column(Text, nullable=False, default="")
 
     snapshot = Column(JSON, nullable=False, default=dict)
     snapshot_version = Column(SmallInteger, nullable=False, default=1)
@@ -1113,6 +1135,22 @@ class RagFeedback(Base):
     )
     linked_pr_url = Column(Text, nullable=False, default="")
 
+    opencode_requested = Column(
+        Boolean, nullable=False, default=False, index=True
+    )
+    opencode_state = Column(
+        String(24), nullable=False, default="none", index=True
+    )
+    opencode_batch_id = Column(Integer, nullable=True, index=True)
+    correction_type = Column(String(32), nullable=False, default="")
+    correction_scope = Column(String(16), nullable=False, default="engine")
+    scope_confidence = Column(SmallInteger, nullable=True)
+    required_sources = Column(JSON, nullable=False, default=list)
+    forbidden_sources = Column(JSON, nullable=False, default=list)
+    acceptance_criteria = Column(JSON, nullable=False, default=list)
+    root_cause_hypothesis = Column(Text, nullable=False, default="")
+    correct_answer = Column(Text, nullable=False, default="")
+
     is_demo = Column(Boolean, nullable=False, default=False)
     reviewed_by = Column(String(120), nullable=False, default="")
     review_comment = Column(Text, nullable=False, default="")
@@ -1145,6 +1183,102 @@ class RagFeedback(Base):
         Index("ix_rag_feedback_sentiment_created", "sentiment", "created_at"),
         Index("ix_rag_feedback_status_created", "status", "created_at"),
         Index("ix_rag_feedback_reason_created", "primary_reason", "created_at"),
+    )
+
+
+class RagOpencodeBatch(Base):
+    __tablename__ = "rag_opencode_batches"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    batch_code = Column(String(40), nullable=False, unique=True, index=True)
+    title = Column(Text, nullable=False, default="")
+    summary = Column(Text, nullable=False, default="")
+    status = Column(String(24), nullable=False, default="draft", index=True)
+    item_count = Column(Integer, nullable=False, default=0)
+    environment = Column(JSON, nullable=False, default=dict)
+    environment_fingerprint = Column(String(64), nullable=False, default="")
+    baseline_benchmark_id = Column(Integer, nullable=True)
+    export_format = Column(String(16), nullable=False, default="jsonl")
+    export_hash = Column(String(64), nullable=False, default="")
+    export_path = Column(Text, nullable=False, default="")
+    pr_urls = Column(JSON, nullable=False, default=list)
+    verification_evaluation_ids = Column(JSON, nullable=False, default=list)
+    accepted_count = Column(Integer, nullable=False, default=0)
+    rejected_count = Column(Integer, nullable=False, default=0)
+    created_by = Column(String(120), nullable=False, default="")
+    delivered_by = Column(String(120), nullable=False, default="")
+    accepted_by = Column(String(120), nullable=False, default="")
+    review_comment = Column(Text, nullable=False, default="")
+    version = Column(Integer, nullable=False, default=1)
+    created_at = Column(
+        DateTime(timezone=True), nullable=False, default=utcnow, index=True
+    )
+    updated_at = Column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+    delivered_at = Column(DateTime(timezone=True), nullable=True)
+    accepted_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index(
+            "ix_rag_opencode_batches_status_created",
+            "status",
+            "created_at",
+        ),
+    )
+
+
+class RagOpencodeBatchItem(Base):
+    __tablename__ = "rag_opencode_batch_items"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    batch_id = Column(
+        Integer,
+        ForeignKey("rag_opencode_batches.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    feedback_id = Column(
+        Integer,
+        ForeignKey("rag_feedback.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    state = Column(String(24), nullable=False, default="queued", index=True)
+    question_snapshot = Column(Text, nullable=False, default="")
+    expected_behavior_snapshot = Column(Text, nullable=False, default="")
+    correction_snapshot = Column(JSON, nullable=False, default=dict)
+    baseline = Column(JSON, nullable=False, default=dict)
+    handoff_payload = Column(JSON, nullable=False, default=dict)
+    system_version = Column(JSON, nullable=False, default=dict)
+    opencode_root_cause = Column(Text, nullable=False, default="")
+    changed_files = Column(JSON, nullable=False, default=list)
+    verification_runs = Column(JSON, nullable=False, default=list)
+    verification_checks = Column(JSON, nullable=False, default=dict)
+    acceptance_status = Column(
+        String(16), nullable=False, default="pending", index=True
+    )
+    accepted_by = Column(String(120), nullable=False, default="")
+    review_comment = Column(Text, nullable=False, default="")
+    created_at = Column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    updated_at = Column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+    accepted_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "batch_id",
+            "feedback_id",
+            name="uq_rag_opencode_batch_feedback",
+        ),
+        Index(
+            "ix_rag_opencode_batch_items_batch_state",
+            "batch_id",
+            "state",
+        ),
     )
 
 

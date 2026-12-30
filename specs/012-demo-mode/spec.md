@@ -2,9 +2,9 @@
 
 **Status**: Implemented and deployed 2026-11-20；runtime 開關與到期狀態存在 `demo_settings`，本文件不記錄目前是開啟或關閉。
 
-**Version**: 1.7
+**Version**: 1.8
 
-**Last Updated**: 2026-11-24
+**Last Updated**: 2026-12-12
 
 **Applies To**: `judgment.ragdemo.win` 首頁、`#/rag`、`#/data`、`#/quality`、`#/performance`、`#/processing`、`#/status`、右上角帳號選單、`#/admin`、Google 登入、`/api/*` 訪客邊界。
 
@@ -197,13 +197,13 @@ MVP 直接以既有唯讀端點加上 `DEMO_*` policy，不另建重複的 `/api
 ### FR-012 管理頁
 
 - 右上角帳號選單只有 admin 顯示「管理設定」，連到 `#/admin`。
-- 管理頁 sidebar 顯示「展示模式」；右側面板包含：
+- 管理頁採單一「展示模式」卡片，不再另設 sidebar；卡片包含：
   - 目前狀態、實際生效狀態、原因、剩餘時間、今日用量
   - 總開關
   - 六個 feature toggle（關閉時 disabled，但保留值）
-  - 2h／24h／7d
-  - 「套用並開啟」與「立即關閉展示」
-  - 最近 audit
+  - 卡片標頭集中顯示 2h／24h／7d 與「開啟展示」、「立即關閉展示」
+  - 功能旗標、總開關與期限變更時自動儲存；總開關立即生效，展示開啟時功能變更於下一個請求生效
+  - 最近 audit 與安全稽核
 - 開啟時至少一個 feature 為 true。
 - 390px 無水平溢出；toggle 可用鍵盤操作。
 
@@ -227,6 +227,16 @@ MVP 直接以既有唯讀端點加上 `DEMO_*` policy，不另建重複的 `/api
 - Cloudflare：停止 `com.cloudflare.cloudflared`。
 - runbook MUST 記錄於 `restart-checklist.md`。
 - 面試後 MUST 兩層都關。
+
+### FR-016 專案與展示站版本
+
+- 側邊欄 MUST 顯示專案版本（`__version__` 與 Git commit）；管理者另 MUST 看到展示站版本與更新狀態。
+- `#/admin` MUST 顯示「專案與網站版本」卡片，以單一表格呈現「部署項目／版本／時間／更新選項」四欄；列為後端、本機前端、Cloudflare 前端。後端列 MUST 顯示版本與後端啟動時間；前端列 MUST 顯示 asset version 與建置／檢查時間。
+- 後端啟動時 MUST 在背景讀取 `JUDGMENT_SITE_URL` 的 `config.js` 版本；MUST NOT 阻塞啟動。
+- 本機 `src/judgment/web/static` 來源 hash 與展示站不同時 MUST 顯示「有新版本」；可更新且部署啟用時，Cloudflare 前端列的「發布更新」按鈕 MUST 使用主題主要動作樣式（`btn-primary`）且可用，其餘狀態 MUST 停用。
+- `JUDGMENT_SITE_DEPLOY_ENABLED=1` 時，管理者 MUST 能按「發布更新」背景執行 `scripts/deploy_frontend_pages.sh`；同一時間只允許一個部署。
+- `GET /api/admin/site`、`POST /api/admin/site/check`、`POST /api/admin/site/deploy` MUST 為 `ADMIN_ONLY`；部署輸出 MUST NOT 包含權杖。
+- 發布更新 MUST 重建同一份 `src/judgment/web/static` 來源；展示站與管理者主控台 MUST 使用相同頁面與元件，只差功能權限。
 
 ## 4. 資料模型
 
@@ -314,6 +324,9 @@ updated_at  TIMESTAMPTZ NOT NULL
 - [ ] `JUDGMENT_DEMO_HARD_DISABLE=1` 時全部 demo API 403，管理頁顯示原因。
 - [ ] `/api/status`、`/api/processing` 訪客版不含 host／IP／DSN／model path／error stack。
 - [ ] RAG 限流、每日 token 預算、資料／效能 timeout 與每日上限 code 已存在；端到端 429／串流併發／Cloudflare edge 規則待驗。
+- [ ] 後端啟動後背景檢查 `JUDGMENT_SITE_URL`；本機來源較新時側邊欄與管理頁顯示「有新版本」。
+- [ ] 管理者按「發布更新」後背景重建／部署，成功後展示站版本變為 current。
+- [ ] 非管理者無法呼叫 `/api/admin/site*`，也看不到發布按鈕。
 - [x] 390px 無水平溢出；console error 0（Playwright 已驗證）。
 - [x] 全站 697 tests、ruff、frontend build 通過。
 - [x] 不影響 v7 索引；v7 已完成並由 `judgments_v005` 提供，production 已重啟多次。

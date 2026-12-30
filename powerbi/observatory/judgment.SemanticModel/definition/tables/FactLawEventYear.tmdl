@@ -1,0 +1,172 @@
+table FactLawEventYear
+	lineageTag: 9de3ce0c-89de-5ebe-bb65-ba24c5f90dcf
+	sourceLineageTag: 9de3ce0c-89de-5ebe-bb65-ba24c5f90dcf
+
+	/// 年度（Year）
+	column '年度'
+		dataType: string
+		lineageTag: 49c9be1e-2976-5422-a55e-e3ff5bc4ed32
+		summarizeBy: none
+		sourceColumn: Year
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 事件類型（Kind）
+	column '事件類型'
+		dataType: string
+		lineageTag: 06261720-a97e-5076-9c1f-d5f13b7eb338
+		summarizeBy: none
+		sourceColumn: Kind
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 事件數（Count）
+	column '事件數'
+		dataType: int64
+		lineageTag: 7bbd3734-49c8-5d9a-93cd-e92e57c278bd
+		summarizeBy: none
+		formatString: #,##0
+		sourceColumn: Count
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 量值：法規沿革事件數
+	measure '法規沿革事件數' = SUM('FactLawEventYear'[事件數])
+		formatString: #,##0
+		lineageTag: 9989a157-c195-5094-a6e7-50363e080157
+
+	partition FactLawEventYear = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRecords({
+				        [Year = "1996", Kind = "制定", Count = 15],
+				        [Year = "1996", Kind = "修正", Count = 36],
+				        [Year = "1996", Kind = "廢止", Count = 1],
+				        [Year = "1996", Kind = "其他", Count = 4],
+				        [Year = "1997", Kind = "制定", Count = 19],
+				        [Year = "1997", Kind = "修正", Count = 97],
+				        [Year = "1997", Kind = "廢止", Count = 6],
+				        [Year = "1997", Kind = "其他", Count = 1],
+				        [Year = "1998", Kind = "制定", Count = 27],
+				        [Year = "1998", Kind = "修正", Count = 53],
+				        [Year = "1998", Kind = "廢止", Count = 3],
+				        [Year = "1998", Kind = "其他", Count = 0],
+				        [Year = "1999", Kind = "制定", Count = 18],
+				        [Year = "1999", Kind = "修正", Count = 93],
+				        [Year = "1999", Kind = "廢止", Count = 17],
+				        [Year = "1999", Kind = "其他", Count = 9],
+				        [Year = "2000", Kind = "制定", Count = 41],
+				        [Year = "2000", Kind = "修正", Count = 159],
+				        [Year = "2000", Kind = "廢止", Count = 13],
+				        [Year = "2000", Kind = "其他", Count = 0],
+				        [Year = "2001", Kind = "制定", Count = 26],
+				        [Year = "2001", Kind = "修正", Count = 110],
+				        [Year = "2001", Kind = "廢止", Count = 1],
+				        [Year = "2001", Kind = "其他", Count = 13],
+				        [Year = "2002", Kind = "制定", Count = 59],
+				        [Year = "2002", Kind = "修正", Count = 188],
+				        [Year = "2002", Kind = "廢止", Count = 27],
+				        [Year = "2002", Kind = "其他", Count = 33],
+				        [Year = "2003", Kind = "制定", Count = 26],
+				        [Year = "2003", Kind = "修正", Count = 104],
+				        [Year = "2003", Kind = "廢止", Count = 26],
+				        [Year = "2003", Kind = "其他", Count = 15],
+				        [Year = "2004", Kind = "制定", Count = 16],
+				        [Year = "2004", Kind = "修正", Count = 65],
+				        [Year = "2004", Kind = "廢止", Count = 17],
+				        [Year = "2004", Kind = "其他", Count = 19],
+				        [Year = "2005", Kind = "制定", Count = 13],
+				        [Year = "2005", Kind = "修正", Count = 82],
+				        [Year = "2005", Kind = "廢止", Count = 10],
+				        [Year = "2005", Kind = "其他", Count = 17],
+				        [Year = "2006", Kind = "制定", Count = 3],
+				        [Year = "2006", Kind = "修正", Count = 55],
+				        [Year = "2006", Kind = "廢止", Count = 5],
+				        [Year = "2006", Kind = "其他", Count = 45],
+				        [Year = "2007", Kind = "制定", Count = 15],
+				        [Year = "2007", Kind = "修正", Count = 111],
+				        [Year = "2007", Kind = "廢止", Count = 4],
+				        [Year = "2007", Kind = "其他", Count = 38],
+				        [Year = "2008", Kind = "制定", Count = 8],
+				        [Year = "2008", Kind = "修正", Count = 76],
+				        [Year = "2008", Kind = "廢止", Count = 7],
+				        [Year = "2008", Kind = "其他", Count = 32],
+				        [Year = "2009", Kind = "制定", Count = 17],
+				        [Year = "2009", Kind = "修正", Count = 166],
+				        [Year = "2009", Kind = "廢止", Count = 6],
+				        [Year = "2009", Kind = "其他", Count = 19],
+				        [Year = "2010", Kind = "制定", Count = 10],
+				        [Year = "2010", Kind = "修正", Count = 95],
+				        [Year = "2010", Kind = "廢止", Count = 3],
+				        [Year = "2010", Kind = "其他", Count = 49],
+				        [Year = "2011", Kind = "制定", Count = 10],
+				        [Year = "2011", Kind = "修正", Count = 124],
+				        [Year = "2011", Kind = "廢止", Count = 1],
+				        [Year = "2011", Kind = "其他", Count = 67],
+				        [Year = "2012", Kind = "制定", Count = 6],
+				        [Year = "2012", Kind = "修正", Count = 56],
+				        [Year = "2012", Kind = "廢止", Count = 1],
+				        [Year = "2012", Kind = "其他", Count = 32],
+				        [Year = "2013", Kind = "制定", Count = 14],
+				        [Year = "2013", Kind = "修正", Count = 101],
+				        [Year = "2013", Kind = "廢止", Count = 4],
+				        [Year = "2013", Kind = "其他", Count = 12],
+				        [Year = "2014", Kind = "制定", Count = 23],
+				        [Year = "2014", Kind = "修正", Count = 109],
+				        [Year = "2014", Kind = "廢止", Count = 29],
+				        [Year = "2014", Kind = "其他", Count = 20],
+				        [Year = "2015", Kind = "制定", Count = 11],
+				        [Year = "2015", Kind = "修正", Count = 133],
+				        [Year = "2015", Kind = "廢止", Count = 51],
+				        [Year = "2015", Kind = "其他", Count = 59],
+				        [Year = "2016", Kind = "制定", Count = 7],
+				        [Year = "2016", Kind = "修正", Count = 115],
+				        [Year = "2016", Kind = "廢止", Count = 10],
+				        [Year = "2016", Kind = "其他", Count = 12],
+				        [Year = "2017", Kind = "制定", Count = 10],
+				        [Year = "2017", Kind = "修正", Count = 88],
+				        [Year = "2017", Kind = "廢止", Count = 8],
+				        [Year = "2017", Kind = "其他", Count = 8],
+				        [Year = "2018", Kind = "制定", Count = 12],
+				        [Year = "2018", Kind = "修正", Count = 144],
+				        [Year = "2018", Kind = "廢止", Count = 3],
+				        [Year = "2018", Kind = "其他", Count = 11],
+				        [Year = "2019", Kind = "制定", Count = 10],
+				        [Year = "2019", Kind = "修正", Count = 130],
+				        [Year = "2019", Kind = "廢止", Count = 7],
+				        [Year = "2019", Kind = "其他", Count = 24],
+				        [Year = "2020", Kind = "制定", Count = 7],
+				        [Year = "2020", Kind = "修正", Count = 71],
+				        [Year = "2020", Kind = "廢止", Count = 1],
+				        [Year = "2020", Kind = "其他", Count = 10],
+				        [Year = "2021", Kind = "制定", Count = 6],
+				        [Year = "2021", Kind = "修正", Count = 107],
+				        [Year = "2021", Kind = "廢止", Count = 9],
+				        [Year = "2021", Kind = "其他", Count = 42],
+				        [Year = "2022", Kind = "制定", Count = 9],
+				        [Year = "2022", Kind = "修正", Count = 99],
+				        [Year = "2022", Kind = "廢止", Count = 5],
+				        [Year = "2022", Kind = "其他", Count = 10],
+				        [Year = "2023", Kind = "制定", Count = 35],
+				        [Year = "2023", Kind = "修正", Count = 144],
+				        [Year = "2023", Kind = "廢止", Count = 20],
+				        [Year = "2023", Kind = "其他", Count = 29],
+				        [Year = "2024", Kind = "制定", Count = 6],
+				        [Year = "2024", Kind = "修正", Count = 39],
+				        [Year = "2024", Kind = "廢止", Count = 0],
+				        [Year = "2024", Kind = "其他", Count = 11],
+				        [Year = "2025", Kind = "制定", Count = 12],
+				        [Year = "2025", Kind = "修正", Count = 74],
+				        [Year = "2025", Kind = "廢止", Count = 1],
+				        [Year = "2025", Kind = "其他", Count = 8],
+				        [Year = "2026", Kind = "制定", Count = 10],
+				        [Year = "2026", Kind = "修正", Count = 65],
+				        [Year = "2026", Kind = "廢止", Count = 0],
+				        [Year = "2026", Kind = "其他", Count = 12]
+				    }, type table [Year = Text.Type, Kind = Text.Type, Count = Int64.Type])
+				in
+				    Source
+
+	annotation PBI_ResultType = Table
+

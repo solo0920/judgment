@@ -14,6 +14,9 @@ PID_FILE="${RUN_DIR}/web.pid"
 AGENT_PID_FILE="${RUN_DIR}/agent.pid"
 RERANK_PID_FILE="${RUN_DIR}/rerank_server.pid"
 TMUX_SESSION="${JUDGMENT_WEB_TMUX_SESSION:-judgment-web}"
+SERVICE_LABEL="${JUDGMENT_WEB_AGENT_LABEL:-com.judgment.web}"
+SERVICE_PLIST="${HOME}/Library/LaunchAgents/${SERVICE_LABEL}.plist"
+DEPS_ONLY="${JUDGMENT_DEPS_ONLY:-0}"
 
 mkdir -p "${RUN_DIR}"
 chmod 700 "${RUN_DIR}" 2>/dev/null || true
@@ -126,6 +129,36 @@ write_web_pid() {
   if [[ -n "${pid}" ]]; then
     echo "${pid}" >"${PID_FILE}"
   fi
+}
+
+web_service_installed() {
+  [[ -f "${SERVICE_PLIST}" ]] && command -v launchctl >/dev/null 2>&1
+}
+
+web_service_loaded() {
+  web_service_installed \
+    && launchctl print "gui/$(id -u)/${SERVICE_LABEL}" >/dev/null 2>&1
+}
+
+ensure_web_service() {
+  if ! web_service_installed; then
+    return 1
+  fi
+  if ! web_service_loaded; then
+    # down.sh boots this job out so an intentional shutdown stays down.  A
+    # manual ./up.sh (or restart.sh) re-enables it here.  launchd may still
+    # be tearing down the old job for a few seconds, so retry bootstrap.
+    echo "啟用 web service LaunchAgent（${SERVICE_LABEL}）…"
+    local attempt
+    for attempt in $(seq 1 10); do
+      if launchctl bootstrap "gui/$(id -u)" "${SERVICE_PLIST}" 2>/dev/null; then
+        break
+      fi
+      sleep 1
+    done
+    sleep 1
+  fi
+  web_service_loaded
 }
 
 start_backend_detached() {
@@ -300,7 +333,25 @@ else
     compose_services+=(qdrant)
   fi
   echo "啟動 Docker 服務（${compose_services[*]}）…"
-  docker compose up -d "${compose_services[@]}"
+  compose_started=0
+  if command -v timeout >/dev/null 2>&1; then
+    if timeout 60 docker compose up -d "${compose_services[@]}"; then
+      compose_started=1
+    else
+      echo "警告：docker compose 啟動逾時或失敗，改為直接啟動既有容器。"
+    fi
+  else
+    docker compose up -d "${compose_services[@]}"
+    compose_started=1
+  fi
+  if [[ "${compose_started}" != "1" ]]; then
+    for service in "${compose_services[@]}"; do
+      if ! docker start "judgment-${service}" >/dev/null 2>&1; then
+        echo "錯誤：無法啟動容器 judgment-${service}，請檢查 Docker／OrbStack。"
+        exit 1
+      fi
+    done
+  fi
 
   echo -n "等待 PostgreSQL 健康檢查"
   status=""
@@ -357,6 +408,11 @@ else
   echo "略過本機 reranker 啟動（RAG_RERANK_ENABLED=${RAG_RERANK_ENABLED:-false}，RERANK_START_LOCAL=${RERANK_START_LOCAL}）。"
 fi
 
+if [[ "${DEPS_ONLY}" == "1" ]]; then
+  echo "依賴服務已就緒（JUDGMENT_DEPS_ONLY=1）。"
+  exit 0
+fi
+
 probe_openai_model() {
   local url="$1"
   local model="$2"
@@ -396,70 +452,46 @@ if probe_openai_model "${MBP_EMBEDDING_URL}" "${EMBEDDING_MODEL}"; then
   mbp_embedding_ok=1
 fi
 
+# Keep host roles stable for the lifetime of the web process: x570 is always
+# primary and MBP is always fallback.  A one-shot startup probe must not swap
+# the roles, because a transient timeout would pin the process to MBP until
+# the next restart.  Runtime health checks and circuit breakers handle a
+# stopped or slow x570.
+export LLM_URL="${X570_LLM_URL}"
+export LLM_API="openai"
+export LLM_MODEL
+export LLM_FALLBACK_URL="${MBP_LLM_URL}"
+export LLM_FALLBACK_MODEL="${LLM_MODEL}"
+export LLM_FALLBACK_API="openai"
+
 if [[ "${x570_llm_ok}" == "1" ]]; then
-  export LLM_URL="${X570_LLM_URL}"
-  export LLM_API="openai"
-  export LLM_MODEL
   if [[ "${mbp_llm_ok}" == "1" ]]; then
-    export LLM_FALLBACK_URL="${MBP_LLM_URL}"
-    export LLM_FALLBACK_MODEL="${LLM_MODEL}"
-    export LLM_FALLBACK_API="openai"
     echo "LLM：x570 llama-server（${X570_LLM_URL}）· fallback：MBP llama-server（${MBP_LLM_URL}）"
   else
-    # Keep the configured fallback visible even while the MBP endpoint is
-    # temporarily offline.  The model table should show it as offline rather
-    # than "not configured", and it can recover without restarting the web
-    # process once the endpoint returns.
-    export LLM_FALLBACK_URL="${MBP_LLM_URL}"
-    export LLM_FALLBACK_MODEL="${LLM_MODEL}"
-    export LLM_FALLBACK_API="openai"
     echo "LLM：x570 llama-server（${X570_LLM_URL}）· fallback：MBP llama-server（${MBP_LLM_URL}，目前離線）"
   fi
-elif [[ "${mbp_llm_ok}" == "1" ]]; then
-  export LLM_URL="${MBP_LLM_URL}"
-  export LLM_API="openai"
-  export LLM_MODEL
-  export LLM_FALLBACK_URL=""
-  echo "x570 llama-server 不可用，LLM 改用 MBP llama-server（${MBP_LLM_URL}）"
 else
-  export LLM_URL="${X570_LLM_URL}"
-  export LLM_API="openai"
-  export LLM_MODEL
-  export LLM_FALLBACK_URL=""
-  echo "警告：x570 與 MBP llama-server 都無法使用，RAG 會降級為檢索結果。"
+  echo "警告：x570 llama-server（${X570_LLM_URL}）目前 probe 失敗；仍保留為 primary，執行時會自動 fallback 到 MBP（${MBP_LLM_URL}）。"
 fi
 
+export EMBEDDING_URL="${X570_EMBEDDING_URL}"
+export EMBEDDING_API="openai"
+export EMBEDDING_MODEL
+export EMBEDDING_FALLBACK_URL="${MBP_EMBEDDING_URL}"
+export EMBEDDING_FALLBACK_API="openai"
+
 if [[ "${x570_embedding_ok}" == "1" ]]; then
-  export EMBEDDING_URL="${X570_EMBEDDING_URL}"
-  export EMBEDDING_API="openai"
-  export EMBEDDING_MODEL
   if [[ "${mbp_embedding_ok}" == "1" ]]; then
-    export EMBEDDING_FALLBACK_URL="${MBP_EMBEDDING_URL}"
-    export EMBEDDING_FALLBACK_API="openai"
     echo "Embedding：x570 llama-server（${X570_EMBEDDING_URL}）· fallback：MBP llama-server（${MBP_EMBEDDING_URL}）"
   else
-    # Same as LLM: retain the configured fallback for status visibility and
-    # automatic recovery when the MBP endpoint comes back.
-    export EMBEDDING_FALLBACK_URL="${MBP_EMBEDDING_URL}"
-    export EMBEDDING_FALLBACK_API="openai"
     echo "Embedding：x570 llama-server（${X570_EMBEDDING_URL}）· fallback：MBP llama-server（${MBP_EMBEDDING_URL}，目前離線）"
   fi
-elif [[ "${mbp_embedding_ok}" == "1" ]]; then
-  export EMBEDDING_URL="${MBP_EMBEDDING_URL}"
-  export EMBEDDING_API="openai"
-  export EMBEDDING_MODEL
-  export EMBEDDING_FALLBACK_URL=""
-  echo "x570 llama-server embedding 不可用，改用 MBP llama-server（${MBP_EMBEDDING_URL}）"
 else
-  export EMBEDDING_URL="${X570_EMBEDDING_URL}"
-  export EMBEDDING_API="openai"
-  export EMBEDDING_MODEL
-  export EMBEDDING_FALLBACK_URL=""
-  echo "警告：x570 與 MBP llama-server 都無法使用，Embedding 會降級。"
+  echo "警告：x570 llama-server embedding（${X570_EMBEDDING_URL}）目前 probe 失敗；仍保留為 primary，執行時會自動 fallback 到 MBP（${MBP_EMBEDDING_URL}）。"
 fi
 
 # up.sh owns the embedding failover chain; clear stale comma-separated values
-# from .env so the detected primary/fallback pair is exactly what is used.
+# from .env so the configured primary/fallback pair is exactly what is used.
 export EMBEDDING_FAILOVER_URLS=""
 export EMBEDDING_FAILOVER_APIS=""
 
@@ -468,17 +500,29 @@ if [[ "${health}" == *'"status":"ok"'* ]]; then
   echo "後端已在執行：http://${HOST}:${PORT}/"
   write_web_pid
 else
-  # A tmux session may be left over after a crash or port conflict. Stop only
-  # the session this script owns, then verify the port is actually free.
+  # A tmux session may be left over from the fallback mode.  Stop only the
+  # session this script owns before choosing the real startup path.
   stop_web_tmux_session
-  if port_is_listening "${PORT}"; then
-    echo "錯誤：連接埠 ${PORT} 已被其他程式占用。"
-    lsof -nP -iTCP:"${PORT}" -sTCP:LISTEN || true
-    exit 1
-  fi
+  rm -f "${PID_FILE}"
 
-  echo "啟動後端（http://${HOST}:${PORT}）…"
-  start_backend_detached
+  if web_service_installed; then
+    if web_service_loaded; then
+      echo "重啟 web service（${SERVICE_LABEL}）…"
+      launchctl kickstart -k "gui/$(id -u)/${SERVICE_LABEL}"
+    else
+      echo "啟動 web service（${SERVICE_LABEL}）…"
+      ensure_web_service
+    fi
+  else
+    if port_is_listening "${PORT}"; then
+      echo "錯誤：連接埠 ${PORT} 已被其他程式占用。"
+      lsof -nP -iTCP:"${PORT}" -sTCP:LISTEN || true
+      exit 1
+    fi
+
+    echo "啟動後端（http://${HOST}:${PORT}）…"
+    start_backend_detached
+  fi
 
   # Cold start can spend time on Qdrant, reranker and model probes.  Allow
   # three minutes before declaring the backend failed.
@@ -496,7 +540,9 @@ else
   if [[ "${health}" != *'"status":"ok"'* ]]; then
     echo "錯誤：後端啟動失敗，最近日誌："
     tail -n 30 "${WEB_LOG}" || true
-    stop_web_tmux_session
+    if ! web_service_installed; then
+      stop_web_tmux_session
+    fi
     exit 1
   fi
   write_web_pid

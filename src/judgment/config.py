@@ -68,6 +68,12 @@ class Settings:
     admin_token: str = ""
     allow_local_admin_bypass: bool = False
     public_rag_enabled: bool = False
+    site_url: str = ""
+    site_deploy_enabled: bool = False
+    site_check_on_startup: bool = True
+    site_check_timeout_seconds: float = 6.0
+    site_deploy_timeout_seconds: float = 600.0
+    site_deploy_script: str = ""
     demo_hard_disable: bool = False
     demo_rag_daily_token_budget: int = 1_000_000
     demo_rag_daily_request_limit: int = 400
@@ -141,6 +147,11 @@ class Settings:
     llm_fallback_api: str = "ollama"
     llm_model: str = ""
     llm_timeout_seconds: float = 180.0
+    llm_connect_timeout_seconds: float = 5.0
+    llm_health_check_enabled: bool = True
+    llm_health_interval_seconds: float = 10.0
+    llm_health_timeout_seconds: float = 1.0
+    llm_health_ttl_seconds: float = 15.0
     llm_num_ctx: int = 8192
     llm_max_concurrent: int = 4
     llm_admission_max_queue: int = 8
@@ -182,7 +193,7 @@ class Settings:
     rerank_fallback_url: str = ""
     rerank_model: str = "bge-reranker-v2-m3"
     rerank_timeout_seconds: float = 3.0
-    rerank_connect_timeout_seconds: float = 0.75
+    rerank_connect_timeout_seconds: float = 2.0
     rerank_total_timeout_seconds: float = 4.0
     rerank_heartbeat_enabled: bool = True
     rerank_heartbeat_seconds: float = 60.0
@@ -276,6 +287,22 @@ class Settings:
                 "JUDGMENT_ALLOW_LOCAL_ADMIN_BYPASS", False
             ),
             public_rag_enabled=_env_bool("PUBLIC_RAG_ENABLED", False),
+            site_url=os.getenv("JUDGMENT_SITE_URL", "").strip().rstrip("/"),
+            site_deploy_enabled=_env_bool(
+                "JUDGMENT_SITE_DEPLOY_ENABLED", False
+            ),
+            site_check_on_startup=_env_bool(
+                "JUDGMENT_SITE_CHECK_ON_STARTUP", True
+            ),
+            site_check_timeout_seconds=_env_float(
+                "JUDGMENT_SITE_CHECK_TIMEOUT_SECONDS", 6.0
+            ),
+            site_deploy_timeout_seconds=_env_float(
+                "JUDGMENT_SITE_DEPLOY_TIMEOUT_SECONDS", 600.0
+            ),
+            site_deploy_script=os.getenv(
+                "JUDGMENT_SITE_DEPLOY_SCRIPT", ""
+            ).strip(),
             demo_hard_disable=_env_bool(
                 "JUDGMENT_DEMO_HARD_DISABLE", False
             ),
@@ -514,6 +541,21 @@ class Settings:
             ),
             llm_model=os.getenv("LLM_MODEL", "").strip(),
             llm_timeout_seconds=_env_float("LLM_TIMEOUT_SECONDS", 180.0),
+            llm_connect_timeout_seconds=_env_float(
+                "LLM_CONNECT_TIMEOUT_SECONDS", 5.0
+            ),
+            llm_health_check_enabled=_env_bool(
+                "LLM_HEALTH_CHECK_ENABLED", True
+            ),
+            llm_health_interval_seconds=_env_float(
+                "LLM_HEALTH_INTERVAL_SECONDS", 10.0
+            ),
+            llm_health_timeout_seconds=_env_float(
+                "LLM_HEALTH_TIMEOUT_SECONDS", 1.0
+            ),
+            llm_health_ttl_seconds=_env_float(
+                "LLM_HEALTH_TTL_SECONDS", 15.0
+            ),
             llm_num_ctx=_env_int("LLM_NUM_CTX", 8192),
             llm_max_concurrent=_env_int("LLM_MAX_CONCURRENT", 4),
             llm_admission_max_queue=_env_int(
@@ -611,7 +653,7 @@ class Settings:
             or "bge-reranker-v2-m3",
             rerank_timeout_seconds=_env_float("RERANK_TIMEOUT_SECONDS", 3.0),
             rerank_connect_timeout_seconds=_env_float(
-                "RERANK_CONNECT_TIMEOUT_SECONDS", 0.75
+                "RERANK_CONNECT_TIMEOUT_SECONDS", 2.0
             ),
             rerank_total_timeout_seconds=_env_float(
                 "RERANK_TOTAL_TIMEOUT_SECONDS", 4.0

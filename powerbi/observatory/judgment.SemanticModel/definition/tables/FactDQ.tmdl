@@ -1,0 +1,70 @@
+table FactDQ
+	lineageTag: 8c8359b6-d786-5a9f-a2e7-d21eb3651262
+	sourceLineageTag: 8c8359b6-d786-5a9f-a2e7-d21eb3651262
+
+	/// 檢查項目（Check）
+	column '檢查項目'
+		dataType: string
+		lineageTag: 13f15aa8-0faa-54e3-b4a5-d20ca9d5f037
+		summarizeBy: none
+		sourceColumn: Check
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 類別（Category）
+	column '類別'
+		dataType: string
+		lineageTag: 7f917426-eda0-51d6-ad13-353a9776e39e
+		summarizeBy: none
+		sourceColumn: Category
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 數值（Value）
+	column '數值'
+		dataType: string
+		lineageTag: 93cf2c06-72cf-592a-9fd8-0b77b05c50f6
+		summarizeBy: none
+		sourceColumn: Value
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 狀態（Status）
+	column '狀態'
+		dataType: string
+		lineageTag: b691b01e-e872-56ae-88e6-454c354a5bff
+		summarizeBy: none
+		sourceColumn: Status
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 方法／備註（Method）
+	column '方法／備註'
+		dataType: string
+		lineageTag: 64630772-c24a-5f7d-97ce-5f7af9ae3ea8
+		summarizeBy: none
+		sourceColumn: Method
+
+		annotation SummarizationSetBy = Automatic
+
+	partition FactDQ = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRecords({
+				        [Check = "主母體文件數", Category = "母體", Value = "22,734,700", Status = "ok", Method = "judgment_documents 051 current count"],
+				        [Check = "JTITLE 完整率", Category = "欄位完整度", Value = "99.77%", Status = "warn", Method = "缺漏 51,693 / 22,734,700"],
+				        [Check = "JYEAR × JDATE 不一致率", Category = "欄位完整度", Value = "12.35%", Status = "warn", Method = "2,807,351 筆"],
+				        [Check = "JPDF 有值率", Category = "欄位完整度", Value = "26.59%", Status = "warn", Method = "6,045,155 / 22,734,700"],
+				        [Check = "content_hash 重複對帳", Category = "重複率", Value = "excess 165,741 (0.7290%)", Status = "warn", Method = "groups=104229; rows_in_dup_groups=269970; max_group=1101"],
+				        [Check = "full_text 空白", Category = "全文", Value = "6 筆", Status = "warn", Method = "null=0; full_text_length_nonzero=6"],
+				        [Check = "JSON 格式異常率", Category = "格式", Value = "0.000000% (0 / 22,881,015)", Status = "ok", Method = "full_scan_duckdb_json_valid"],
+				        [Check = "PDF 實際下載成功率", Category = "下載", Value = "100.00% (n=148)", Status = "ok", Method = "success=148; failure=0; range-1024 sample"],
+				        [Check = "快照 raw_row_count 差額", Category = "對帳", Value = "+1 筆 (months=1)", Status = "warn", Method = "Per-issue_month actual counts from judgment_documents (source_category='051' AND is_current) grouped by left(jdate,6), compared with curren…"],
+				        [Check = "法院庭別解析", Category = "層級", Value = "recognized 17,377,115 (76.43%)", Status = "ok", Method = "courts_with_division=41; raw court suffix parse"]
+				    }, type table [Check = Text.Type, Category = Text.Type, Value = Text.Type, Status = Text.Type, Method = Text.Type])
+				in
+				    Source
+
+	annotation PBI_ResultType = Table
+

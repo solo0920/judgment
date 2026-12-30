@@ -19,6 +19,7 @@ from .judgment_download import (
     _manifest_path,
     _month_key,
     _reconcile_local_months,
+    special_pending_summary,
 )
 from .law_download.repository import LawRepository
 from .update_records import latest_update_records, record_update
@@ -247,13 +248,18 @@ def check_judgment_source(
             for item in months
             if item.get("status") != "green" and item.get("latest_fileset_id")
         ]
-        update_available = bool(pending)
+        special = special_pending_summary(settings, client)
+        special_pending = int(special.get("missing_count") or 0)
+        update_available = bool(pending or special_pending)
         first = pending[0] if pending else None
-        message = (
-            f"判決待補齊 {len(pending)} 個月"
-            if pending
-            else "判決所有可下載月份皆已是最新"
-        )
+        message_parts = []
+        if pending:
+            message_parts.append(f"判決待補齊 {len(pending)} 個月")
+        if special_pending:
+            message_parts.append(
+                f"大法官解釋／憲法法庭裁判待下載 {special_pending} 檔"
+            )
+        message = "、".join(message_parts) or "判決與解釋資料皆已是最新"
         record_update(
             session_factory,
             source_type="judgment",
@@ -270,6 +276,8 @@ def check_judgment_source(
             message=message,
             details={
                 "pending_count": len(pending),
+                "special_pending_count": special_pending,
+                "special_total": int(special.get("total") or 0),
                 "resume_from_month": str((first or {}).get("month") or ""),
                 "resume_from_fileset_id": (first or {}).get("latest_fileset_id"),
                 "remote_latest_id": max(
@@ -281,7 +289,9 @@ def check_judgment_source(
             "source_type": "judgment",
             "update_available": update_available,
             "message": message,
-            "pending_count": len(pending),
+            "pending_count": len(pending) + special_pending,
+            "month_pending_count": len(pending),
+            "special_pending_count": special_pending,
             "resume_from_month": str((first or {}).get("month") or ""),
         }
     except Exception as exc:

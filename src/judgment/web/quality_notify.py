@@ -45,7 +45,7 @@ def report_message(
     subject = f"[RAG 品質週報] 最近 {days} 天"
     header = (
         f"回饋 {int(totals.get('feedback') or 0)} · "
-        f"不滿意 {int(totals.get('unsatisfied') or 0)}（{rate_text}） · "
+        f"意見 {int(totals.get('unsatisfied') or 0)}（{rate_text}） · "
         f"可行動待處理 {int(totals.get('untriaged_actionable') or 0)} · "
         f"未結案 Issue {int(totals.get('open_issues') or 0)} · "
         f"待審抽樣 {int(totals.get('unreviewed_reviews') or 0)}"

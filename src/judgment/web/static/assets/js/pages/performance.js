@@ -3,6 +3,7 @@ import { demoLockMarkup, isDemoVisitor } from "../demo.js";
 import { createBenchmarkPanel } from "./benchmark_page.js";
 import {
   SITE_TITLE,
+  TOOLTIP_DELAY_MS,
   copyText,
   downloadText,
   emptyState,
@@ -13,7 +14,9 @@ import {
   icon,
   notice,
   readLocalCache,
+  routeSubTab,
   setBusy,
+  setRouteSubTab,
   statusBadge,
   toast,
   writeLocalCache,
@@ -24,6 +27,13 @@ import {
   reportError,
   reportLoading,
 } from "./data.js";
+
+const PERFORMANCE_TABS = [
+  "overview",
+  "pipeline",
+  "index-pipeline",
+  "benchmark",
+];
 
 const PAGE_SIZES = [10, 25, 50, 100];
 const SORT_OPTIONS = [
@@ -1315,9 +1325,12 @@ export function renderRagPipelineWaterfall(
 }
 
 let ragWaterfallTooltip = null;
+let ragWaterfallTooltipTimer = 0;
+let ragWaterfallTooltipTarget = null;
+let ragWaterfallTooltipPoint = null;
 
 function ensureRagWaterfallTooltip() {
-  if (ragWaterfallTooltip) return ragWaterfallTooltip;
+  if (ragWaterfallTooltip?.isConnected) return ragWaterfallTooltip;
   ragWaterfallTooltip = document.createElement("div");
   ragWaterfallTooltip.className = "rag-wf-tooltip";
   ragWaterfallTooltip.hidden = true;
@@ -1326,21 +1339,26 @@ function ensureRagWaterfallTooltip() {
 }
 
 function hideRagWaterfallTooltip() {
+  if (ragWaterfallTooltipTimer) {
+    window.clearTimeout(ragWaterfallTooltipTimer);
+    ragWaterfallTooltipTimer = 0;
+  }
+  ragWaterfallTooltipTarget = null;
   if (ragWaterfallTooltip) ragWaterfallTooltip.hidden = true;
 }
 
-function positionRagWaterfallTooltip(event) {
-  if (!ragWaterfallTooltip || ragWaterfallTooltip.hidden) return;
+function positionRagWaterfallTooltip(point) {
+  if (!ragWaterfallTooltip || ragWaterfallTooltip.hidden || !point) return;
   const gap = 14;
   const padding = 10;
   const rect = ragWaterfallTooltip.getBoundingClientRect();
-  let left = event.clientX + gap;
-  let top = event.clientY + gap;
+  let left = point.x + gap;
+  let top = point.y + gap;
   if (left + rect.width > window.innerWidth - padding) {
-    left = event.clientX - rect.width - gap;
+    left = point.x - rect.width - gap;
   }
   if (top + rect.height > window.innerHeight - padding) {
-    top = event.clientY - rect.height - gap;
+    top = point.y - rect.height - gap;
   }
   ragWaterfallTooltip.style.left = `${Math.max(padding, left)}px`;
   ragWaterfallTooltip.style.top = `${Math.max(padding, top)}px`;
@@ -1349,21 +1367,31 @@ function positionRagWaterfallTooltip(event) {
 document.addEventListener("pointerover", (event) => {
   const bar = event.target.closest?.(".rag-wf-bar[data-rag-wf-tip]");
   if (!bar) return;
-  const tooltip = ensureRagWaterfallTooltip();
   const text = bar.dataset.ragWfTip || "";
-  if (!text) return;
-  tooltip.textContent = text;
-  tooltip.hidden = false;
-  positionRagWaterfallTooltip(event);
+  if (!text || ragWaterfallTooltipTarget === bar) return;
+  hideRagWaterfallTooltip();
+  ragWaterfallTooltipTarget = bar;
+  ragWaterfallTooltipPoint = { x: event.clientX, y: event.clientY };
+  ragWaterfallTooltipTimer = window.setTimeout(() => {
+    ragWaterfallTooltipTimer = 0;
+    if (ragWaterfallTooltipTarget !== bar || !bar.isConnected) return;
+    const tooltip = ensureRagWaterfallTooltip();
+    tooltip.textContent = text;
+    tooltip.hidden = false;
+    positionRagWaterfallTooltip(ragWaterfallTooltipPoint);
+  }, TOOLTIP_DELAY_MS);
 });
 
 document.addEventListener("pointermove", (event) => {
-  if (!ragWaterfallTooltip || ragWaterfallTooltip.hidden) return;
+  if (!ragWaterfallTooltipTarget) return;
   if (!event.target.closest?.(".rag-wf-bar[data-rag-wf-tip]")) {
     hideRagWaterfallTooltip();
     return;
   }
-  positionRagWaterfallTooltip(event);
+  ragWaterfallTooltipPoint = { x: event.clientX, y: event.clientY };
+  if (ragWaterfallTooltip && !ragWaterfallTooltip.hidden) {
+    positionRagWaterfallTooltip(ragWaterfallTooltipPoint);
+  }
 });
 
 document.addEventListener("pointerout", (event) => {
@@ -1548,7 +1576,7 @@ function renderFlowStats(stats) {
       <div class="perf-flow-stat-panel">
         <div class="report-section-head">
           <span class="report-section-title">模型使用次數</span>
-          <span class="muted" style="font-size:9.5px">flow.summary.models</span>
+          <span class="muted" style="font-size:10.5px">flow.summary.models</span>
         </div>
         ${
           models.length
@@ -1564,13 +1592,13 @@ function renderFlowStats(stats) {
                   </div>`,
                 )
                 .join("")}</div>`
-            : `<p class="muted" style="font-size:11px">尚無模型資料；新的 Flow 會從 params.model 自動彙整。</p>`
+            : `<p class="muted" style="font-size:12.1px">尚無模型資料；新的 Flow 會從 params.model 自動彙整。</p>`
         }
       </div>
       <div class="perf-flow-stat-panel">
         <div class="report-section-head">
           <span class="report-section-title">最慢區段（平均）</span>
-          <span class="muted" style="font-size:9.5px">最近 ${formatNumber(
+          <span class="muted" style="font-size:10.5px">最近 ${formatNumber(
             stats?.sample_size ?? 0,
           )} 筆</span>
         </div>
@@ -1591,7 +1619,7 @@ function renderFlowStats(stats) {
                   </div>`,
                 )
                 .join("")}</div>`
-            : `<p class="muted" style="font-size:11px">尚無區段耗時；需有含 flow 的新紀錄。</p>`
+            : `<p class="muted" style="font-size:12.1px">尚無區段耗時；需有含 flow 的新紀錄。</p>`
         }
       </div>
     </div>
@@ -1627,7 +1655,7 @@ function indexRunName(run) {
 function renderIndexRunBars(runs) {
   const visible = (runs || []).slice(-12);
   if (!visible.length) {
-    return `<p class="muted" style="font-size:11px">尚無索引紀錄。</p>`;
+    return `<p class="muted" style="font-size:12.1px">尚無索引紀錄。</p>`;
   }
   const maxRate = Math.max(
     ...visible.map((run) => Number(run.points_per_second) || 0),
@@ -2703,7 +2731,7 @@ function renderPerformanceReport(result) {
     ${renderFlowStats(flowStats)}
     <div class="report-section-head perf-flow-list-head">
       <span class="report-section-title">Flow 紀錄</span>
-      <span class="muted" style="font-size:9.5px">點擊列展開模組、函數、參數與區段耗時</span>
+      <span class="muted" style="font-size:10.5px">點擊列展開模組、函數、參數與區段耗時</span>
     </div>
     <div class="perf-record-list">
       ${
@@ -2772,37 +2800,7 @@ export async function render(root, ctx) {
         </button>
       </div>
     </div>
-    <div class="status-layout performance-layout">
-      <aside class="status-sidebar performance-sidebar" aria-label="效能報表功能">
-        <div class="status-sidebar-head">
-          <div class="eyebrow">PERFORMANCE</div>
-          <div class="status-sidebar-title">效能與 Benchmark</div>
-        </div>
-        <nav class="status-tab-list" aria-label="效能報表功能">
-          <button class="status-tab is-active" type="button" data-performance-tab="overview" aria-current="page">
-            <span class="status-tab-icon">${icon("activity", 15)}</span>
-            <span class="status-tab-copy"><strong>效能總覽</strong><small>Flow、區段耗時與索引效能</small></span>
-          </button>
-          <button class="status-tab" type="button" data-performance-tab="pipeline">
-            <span class="status-tab-icon">${icon("activity", 15)}</span>
-            <span class="status-tab-copy"><strong>RAG Pipeline</strong><small>Span waterfall、Token 與 TTFT</small></span>
-          </button>
-          <button class="status-tab" type="button" data-performance-tab="index-pipeline">
-            <span class="status-tab-icon">${icon("layers", 15)}</span>
-            <span class="status-tab-copy"><strong>判決向量索引 Pipeline</strong><small>Host／Model、Blue-Green 與階段耗時</small></span>
-          </button>
-          <button class="status-tab${demoReadOnly ? " is-demo-locked" : ""}" type="button" data-performance-tab="benchmark"${demoReadOnly ? ' data-demo-lock-tooltip="展示模式不提供 Benchmark 執行"' : ""}>
-            <span class="status-tab-icon">${icon("brain", 15)}</span>
-            <span class="status-tab-copy"><strong>RAG Benchmark</strong><small>題庫、模型、評分與同題歷史</small></span>
-            ${demoReadOnly ? `<span class="badge badge-neutral badge-mono">LOCK</span>` : ""}
-          </button>
-        </nav>
-        <div class="status-sidebar-foot">
-          <span>Benchmark 索引</span>
-          <span class="mono">judgments_current</span>
-        </div>
-      </aside>
-      <section class="status-panel performance-panel">
+    <section class="status-panel performance-panel">
         <div id="performance-panel-overview">
           <div class="data-layout performance-data-layout">
             <aside class="card query-sidebar" aria-label="效能篩選">
@@ -2831,11 +2829,10 @@ export async function render(root, ctx) {
             </section>
           </div>
         </div>
-        <div id="performance-panel-pipeline" hidden></div>
-        <div id="performance-panel-index-pipeline" hidden></div>
-        <div id="performance-panel-benchmark" hidden></div>
-      </section>
-    </div>
+      <div id="performance-panel-pipeline" hidden></div>
+      <div id="performance-panel-index-pipeline" hidden></div>
+      <div id="performance-panel-benchmark" hidden></div>
+    </section>
   </section>`;
 
   const filterFields = root.querySelector("#performance-filter-fields");
@@ -2848,31 +2845,29 @@ export async function render(root, ctx) {
   );
   const metaBadge = root.querySelector("#performance-meta");
   const refreshButton = root.querySelector("#performance-refresh");
-  const performanceTabs = [...root.querySelectorAll("[data-performance-tab]")];
   const performancePanels = {
     overview: root.querySelector("#performance-panel-overview"),
     pipeline: root.querySelector("#performance-panel-pipeline"),
     "index-pipeline": root.querySelector("#performance-panel-index-pipeline"),
     benchmark: root.querySelector("#performance-panel-benchmark"),
   };
-  let activePerformanceTab = "overview";
+  let activePerformanceTab = routeSubTab(
+    "performance",
+    PERFORMANCE_TABS,
+    "overview",
+  );
 
   const syncPerformanceTab = (tab) => {
-    activePerformanceTab = tab;
-    for (const button of performanceTabs) {
-      const active = button.dataset.performanceTab === tab;
-      button.classList.toggle("is-active", active);
-      if (active) button.setAttribute("aria-current", "page");
-      else button.removeAttribute("aria-current");
-    }
+    activePerformanceTab = PERFORMANCE_TABS.includes(tab) ? tab : "overview";
+    setRouteSubTab("performance", activePerformanceTab);
     for (const [name, panel] of Object.entries(performancePanels)) {
-      if (panel) panel.hidden = name !== tab;
+      if (panel) panel.hidden = name !== activePerformanceTab;
     }
-    if (tab === "benchmark") {
+    if (activePerformanceTab === "benchmark") {
       metaBadge.textContent = "BENCHMARK · RAG";
-    } else if (tab === "pipeline") {
+    } else if (activePerformanceTab === "pipeline") {
       metaBadge.textContent = "PERFORMANCE · RAG WATERFALL";
-    } else if (tab === "index-pipeline") {
+    } else if (activePerformanceTab === "index-pipeline") {
       metaBadge.textContent = "PERFORMANCE · INDEX PIPELINE";
     } else if (result) {
       metaBadge.textContent = `PERFORMANCE · ${formatNumber(result.total)} 筆`;
@@ -3006,11 +3001,27 @@ export async function render(root, ctx) {
     if (tab === "index-pipeline") loadIndexPipeline();
   };
 
-  root.addEventListener("click", (event) => {
-    const tabButton = event.target.closest("[data-performance-tab]");
-    if (!tabButton) return;
-    activatePerformanceTab(tabButton.dataset.performanceTab || "overview");
-  });
+  const onSubnav = (event) => {
+    if (event.detail?.route !== "performance") return;
+    activatePerformanceTab(event.detail.tab || "overview");
+  };
+  window.addEventListener("judgment:subnav", onSubnav);
+
+  const benchmarkTab = document.querySelector(
+    '[data-nav-group="performance"] [data-nav-tab="benchmark"]',
+  );
+  const benchmarkLock = benchmarkTab?.querySelector(
+    "[data-performance-lock]",
+  );
+  if (benchmarkTab) {
+    benchmarkTab.classList.toggle("is-demo-locked", demoReadOnly);
+    if (demoReadOnly) {
+      benchmarkTab.dataset.demoLockTooltip = "展示模式不提供 Benchmark 執行";
+    } else {
+      delete benchmarkTab.dataset.demoLockTooltip;
+    }
+    if (benchmarkLock) benchmarkLock.hidden = !demoReadOnly;
+  }
 
   pipelineBox?.addEventListener("change", (event) => {
     if (!event.target.matches("[data-rag-trace-select]")) return;
@@ -3345,6 +3356,10 @@ export async function render(root, ctx) {
     runQuery(1, { quiet: true });
   });
 
+  if (activePerformanceTab !== "overview") {
+    activatePerformanceTab(activePerformanceTab);
+  }
+
   if (demoReadOnly) {
     await loadOptions();
     if (!disposed) await runQuery(1);
@@ -3363,6 +3378,7 @@ export async function render(root, ctx) {
 
   return () => {
     disposed = true;
+    window.removeEventListener("judgment:subnav", onSubnav);
     if (testFlowStream) testFlowStream();
     benchmarkController.destroy();
   };

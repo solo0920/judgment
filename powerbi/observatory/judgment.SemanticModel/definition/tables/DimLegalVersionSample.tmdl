@@ -1,0 +1,103 @@
+table DimLegalVersionSample
+	lineageTag: c8ad6ee5-6b6f-5d90-b7a6-e55d10d563e2
+	sourceLineageTag: c8ad6ee5-6b6f-5d90-b7a6-e55d10d563e2
+
+	/// 法規名稱（LawName）
+	column '法規名稱'
+		dataType: string
+		lineageTag: c841594a-7705-50d1-b565-3af967bef322
+		summarizeBy: none
+		sourceColumn: LawName
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 法規類型（LawType）
+	column '法規類型'
+		dataType: string
+		lineageTag: 935622c8-3d93-5c92-9fb5-7755fd0035e1
+		summarizeBy: none
+		sourceColumn: LawType
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 條號（ArticleNo）
+	column '條號'
+		dataType: string
+		lineageTag: a365d10c-81c3-5a62-ace9-00bf1e54f345
+		summarizeBy: none
+		sourceColumn: ArticleNo
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 條文鍵（ArticleKey）
+	column '條文鍵'
+		dataType: string
+		lineageTag: 8319b5a6-3a44-57ad-a25c-ed9bc4f82113
+		summarizeBy: none
+		sourceColumn: ArticleKey
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 生效起日（ValidFrom）
+	column '生效起日'
+		dataType: string
+		lineageTag: df6a6975-3ecc-511b-bdea-9d2c97e810e5
+		summarizeBy: none
+		sourceColumn: ValidFrom
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 生效迄日（ValidTo）
+	column '生效迄日'
+		dataType: string
+		lineageTag: 8830c22a-034f-5193-a856-785cfbafec8a
+		summarizeBy: none
+		sourceColumn: ValidTo
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 現行（IsCurrent）
+	column '現行'
+		dataType: boolean
+		lineageTag: 550c6f86-f82e-5e2d-bd47-7a230c6428ef
+		summarizeBy: none
+		sourceColumn: IsCurrent
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 項數（ParagraphCount）
+	column '項數'
+		dataType: int64
+		lineageTag: 718a17fd-b1a1-51f3-b336-36ff05e1adae
+		summarizeBy: none
+		formatString: #,##0
+		sourceColumn: ParagraphCount
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 款目數（ItemCount）
+	column '款目數'
+		dataType: int64
+		lineageTag: 80094fa3-631a-5812-aac9-68285e701e56
+		summarizeBy: none
+		formatString: #,##0
+		sourceColumn: ItemCount
+
+		annotation SummarizationSetBy = Automatic
+
+	partition DimLegalVersionSample = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRecords({
+				        [LawName = "立法院立法委員選舉罷免法", LawType = "法律", ArticleNo = "", ArticleKey = "C:#17", ValidFrom = "2026-10-30", ValidTo = "2026-11-06", IsCurrent = false, ParagraphCount = 1, ItemCount = 0],
+				        [LawName = "中華民國刑法", LawType = "法律", ArticleNo = "第 185-3 條", ArticleKey = "A:第185-3條", ValidFrom = "2026-10-30", ValidTo = "2026-12-04", IsCurrent = false, ParagraphCount = 3, ItemCount = 4],
+				        [LawName = "中華民國刑法", LawType = "法律", ArticleNo = "第 185-3 條", ArticleKey = "A:第185-3條", ValidFrom = "2026-12-04", ValidTo = "", IsCurrent = true, ParagraphCount = 6, ItemCount = 4],
+				        [LawName = "中華民國憲法", LawType = "憲法", ArticleNo = "第 1 條", ArticleKey = "A:第1條", ValidFrom = "2026-10-30", ValidTo = "", IsCurrent = true, ParagraphCount = 1, ItemCount = 0],
+				        [LawName = "動員戡亂完成憲政實施綱要", LawType = "命令", ArticleNo = "1", ArticleKey = "A:1", ValidFrom = "2026-10-30", ValidTo = "", IsCurrent = true, ParagraphCount = 1, ItemCount = 1]
+				    }, type table [LawName = Text.Type, LawType = Text.Type, ArticleNo = Text.Type, ArticleKey = Text.Type, ValidFrom = Text.Type, ValidTo = Text.Type, IsCurrent = Logical.Type, ParagraphCount = Int64.Type, ItemCount = Int64.Type])
+				in
+				    Source
+
+	annotation PBI_ResultType = Table
+
