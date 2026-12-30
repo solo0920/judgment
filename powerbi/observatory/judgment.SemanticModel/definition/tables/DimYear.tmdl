@@ -1,0 +1,120 @@
+table DimYear
+	lineageTag: 03d73755-fa5d-521b-b973-ceed7dded153
+	sourceLineageTag: 03d73755-fa5d-521b-b973-ceed7dded153
+
+	/// 年度（Year）
+	column '年度'
+		dataType: string
+		lineageTag: dbfd6c86-5316-5a1c-a93b-1e4d73c6b2a6
+		summarizeBy: none
+		sourceColumn: Year
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 判決數（Docs）
+	column '判決數'
+		dataType: int64
+		lineageTag: 1d03cf8b-2fee-5731-b58f-6a50973ce56d
+		summarizeBy: none
+		formatString: #,##0
+		sourceColumn: Docs
+
+		annotation SummarizationSetBy = Automatic
+
+	/// PDF有值數（PdfDocs）
+	column 'PDF有值數'
+		dataType: int64
+		lineageTag: 926abc66-006e-58b9-a4a7-d7ab7ba80cec
+		summarizeBy: none
+		formatString: #,##0
+		sourceColumn: PdfDocs
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 案由缺漏數（TitleBlank）
+	column '案由缺漏數'
+		dataType: int64
+		lineageTag: 169ba0e9-8355-5281-bd00-40ffd11c4707
+		summarizeBy: none
+		formatString: #,##0
+		sourceColumn: TitleBlank
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 法條有值數（CitDocs）
+	column '法條有值數'
+		dataType: int64
+		lineageTag: c9b2630b-d28b-5a58-977f-6033986db785
+		summarizeBy: none
+		formatString: #,##0
+		sourceColumn: CitDocs
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 年別不一致數（JyMismatch）
+	column '年別不一致數'
+		dataType: int64
+		lineageTag: 89de1616-96e1-54f3-b70e-1311c37688ed
+		summarizeBy: none
+		formatString: #,##0
+		sourceColumn: JyMismatch
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 平均全文長度（AvgLen）
+	column '平均全文長度'
+		dataType: double
+		lineageTag: cc981f03-8644-5bea-8fc1-2296f21b36b7
+		summarizeBy: none
+		formatString: 0.00
+		sourceColumn: AvgLen
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 量值：判決總數
+	measure '判決總數' = SUM('DimYear'[判決數])
+		formatString: #,##0
+		lineageTag: aa971ee0-f722-52bb-85a3-779a0cc33797
+
+	partition DimYear = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRecords({
+				        [Year = "1996", Docs = 12416, PdfDocs = 3, TitleBlank = 29, CitDocs = 1691, JyMismatch = 18, AvgLen = 2153.6],
+				        [Year = "1997", Docs = 14685, PdfDocs = 4, TitleBlank = 9, CitDocs = 2019, JyMismatch = 2, AvgLen = 2210.0],
+				        [Year = "1998", Docs = 19469, PdfDocs = 4, TitleBlank = 10, CitDocs = 2301, JyMismatch = 3, AvgLen = 3258.3],
+				        [Year = "1999", Docs = 19627, PdfDocs = 2, TitleBlank = 4, CitDocs = 2039, JyMismatch = 5, AvgLen = 3375.9],
+				        [Year = "2000", Docs = 235871, PdfDocs = 56, TitleBlank = 1042, CitDocs = 32075, JyMismatch = 45566, AvgLen = 2641.7],
+				        [Year = "2001", Docs = 362409, PdfDocs = 144, TitleBlank = 3823, CitDocs = 42743, JyMismatch = 71772, AvgLen = 2172.6],
+				        [Year = "2002", Docs = 385273, PdfDocs = 91, TitleBlank = 16146, CitDocs = 50043, JyMismatch = 73206, AvgLen = 2278.6],
+				        [Year = "2003", Docs = 384485, PdfDocs = 117, TitleBlank = 12949, CitDocs = 54211, JyMismatch = 71145, AvgLen = 2524.2],
+				        [Year = "2004", Docs = 381023, PdfDocs = 85, TitleBlank = 5886, CitDocs = 53950, JyMismatch = 64793, AvgLen = 2495.4],
+				        [Year = "2005", Docs = 410735, PdfDocs = 268, TitleBlank = 6461, CitDocs = 61375, JyMismatch = 65680, AvgLen = 2498.1],
+				        [Year = "2006", Docs = 685046, PdfDocs = 130, TitleBlank = 1944, CitDocs = 165483, JyMismatch = 81450, AvgLen = 2175.6],
+				        [Year = "2007", Docs = 1065652, PdfDocs = 175, TitleBlank = 1523, CitDocs = 273372, JyMismatch = 90763, AvgLen = 1840.1],
+				        [Year = "2008", Docs = 937073, PdfDocs = 184, TitleBlank = 338, CitDocs = 197491, JyMismatch = 90464, AvgLen = 2053.1],
+				        [Year = "2009", Docs = 890460, PdfDocs = 151, TitleBlank = 68, CitDocs = 163304, JyMismatch = 89667, AvgLen = 2250.1],
+				        [Year = "2010", Docs = 805710, PdfDocs = 183, TitleBlank = 695, CitDocs = 131911, JyMismatch = 78977, AvgLen = 2496.3],
+				        [Year = "2011", Docs = 806078, PdfDocs = 194, TitleBlank = 646, CitDocs = 131226, JyMismatch = 77324, AvgLen = 2907.4],
+				        [Year = "2012", Docs = 847891, PdfDocs = 187, TitleBlank = 8, CitDocs = 148669, JyMismatch = 84481, AvgLen = 2709.1],
+				        [Year = "2013", Docs = 848433, PdfDocs = 282, TitleBlank = 14, CitDocs = 149411, JyMismatch = 89239, AvgLen = 2518.7],
+				        [Year = "2014", Docs = 908920, PdfDocs = 267, TitleBlank = 2, CitDocs = 156291, JyMismatch = 91836, AvgLen = 2466.6],
+				        [Year = "2015", Docs = 975450, PdfDocs = 422, TitleBlank = 4, CitDocs = 176487, JyMismatch = 98582, AvgLen = 2378.7],
+				        [Year = "2016", Docs = 996813, PdfDocs = 483, TitleBlank = 3, CitDocs = 188855, JyMismatch = 104866, AvgLen = 2393.3],
+				        [Year = "2017", Docs = 1004814, PdfDocs = 483, TitleBlank = 2, CitDocs = 201728, JyMismatch = 115096, AvgLen = 2444.8],
+				        [Year = "2018", Docs = 1052041, PdfDocs = 1028, TitleBlank = 12, CitDocs = 205729, JyMismatch = 121073, AvgLen = 2415.0],
+				        [Year = "2019", Docs = 1075825, PdfDocs = 6788, TitleBlank = 1, CitDocs = 211365, JyMismatch = 123271, AvgLen = 2419.8],
+				        [Year = "2020", Docs = 1151145, PdfDocs = 162644, TitleBlank = 10, CitDocs = 229236, JyMismatch = 131371, AvgLen = 2403.6],
+				        [Year = "2021", Docs = 1017953, PdfDocs = 480653, TitleBlank = 25, CitDocs = 208611, JyMismatch = 119185, AvgLen = 2156.9],
+				        [Year = "2022", Docs = 1083394, PdfDocs = 1045381, TitleBlank = 5, CitDocs = 243615, JyMismatch = 132210, AvgLen = 2140.4],
+				        [Year = "2023", Docs = 1054669, PdfDocs = 1049889, TitleBlank = 22, CitDocs = 266028, JyMismatch = 147855, AvgLen = 2258.7],
+				        [Year = "2024", Docs = 1122165, PdfDocs = 1120001, TitleBlank = 5, CitDocs = 316658, JyMismatch = 162962, AvgLen = 2301.1],
+				        [Year = "2025", Docs = 1245606, PdfDocs = 1243253, TitleBlank = 5, CitDocs = 374183, JyMismatch = 195715, AvgLen = 2275.4],
+				        [Year = "2026", Docs = 933569, PdfDocs = 931603, TitleBlank = 2, CitDocs = 272919, JyMismatch = 188774, AvgLen = 2276.7]
+				    }, type table [Year = Text.Type, Docs = Int64.Type, PdfDocs = Int64.Type, TitleBlank = Int64.Type, CitDocs = Int64.Type, JyMismatch = Int64.Type, AvgLen = Number.Type])
+				in
+				    Source
+
+	annotation PBI_ResultType = Table
+

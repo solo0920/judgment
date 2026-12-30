@@ -37,7 +37,7 @@ def _report(alerts=None) -> dict:
             {
                 "level": "danger",
                 "code": "unsatisfied_rate_high",
-                "message": "不滿意率 41.7% 偏高。",
+                "message": "意見率 41.7% 偏高。",
             },
             {
                 "level": "info",
@@ -53,9 +53,9 @@ def test_report_message_contains_only_aggregates() -> None:
         _report(), console_url="https://judgment.ragdemo.win/"
     )
     assert "[RAG 品質週報]" in message["subject"]
-    assert "不滿意 5（41.7%）" in message["text"]
+    assert "意見 5（41.7%）" in message["text"]
     assert "可行動待處理 2" in message["text"]
-    assert "[danger] 不滿意率 41.7% 偏高。" in message["text"]
+    assert "[danger] 意見率 41.7% 偏高。" in message["text"]
     assert "詳細報告：https://judgment.ragdemo.win/" in message["text"]
     assert "原始留言" not in message["text"]
     assert "review_comment" not in message["text"]
@@ -122,7 +122,7 @@ def test_notify_delivers_to_configured_channels(monkeypatch) -> None:
     assert [row["channel"] for row in result["results"]] == ["slack", "email"]
     assert all(row["sent"] is True for row in result["results"])
     assert calls[0][1] == "https://hooks.slack.com/services/x"
-    assert "不滿意" in calls[1][2]
+    assert "意見" in calls[1][2]
     assert "secret-token" not in str(result)
 
 

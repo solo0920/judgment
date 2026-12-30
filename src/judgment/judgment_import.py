@@ -23,10 +23,12 @@ from sqlalchemy import delete, func, select
 from .config import Settings
 from .courts import normalize_court
 from .db import build_engine, build_session_factory, init_db
+from .judgment_citations import article_match_key
 from .judgment_duckdb import candidate_count, iter_candidate_batches
 from .judgment_backup import (
-    find_previous_raw_parquet,
+    previous_raw_from_index,
     prune_raw_parquet,
+    raw_parquet_history_index,
     write_raw_delta,
 )
 from .judgment_raw_parquet import (
@@ -46,9 +48,27 @@ from .processing_state import ProcessingStateStore, parent_run_id
 
 logger = logging.getLogger(__name__)
 
+_ARTICLE_NUMBER_PATTERN = r"[0-9〇零一二三四五六七八九十百千萬億]+"
+_ARTICLE_HYPHEN = r"[-－–—‑‒−]"
 ARTICLE_PATTERN = (
-    r"第[0-9〇零一二三四五六七八九十百千萬億]+條"
-    r"(?:之[0-9〇零一二三四五六七八九十百千萬億]+)?"
+    rf"第{_ARTICLE_NUMBER_PATTERN}(?:條(?:之{_ARTICLE_NUMBER_PATTERN})?"
+    rf"|之{_ARTICLE_NUMBER_PATTERN}條|{_ARTICLE_HYPHEN}{_ARTICLE_NUMBER_PATTERN}條)"
+)
+_ARTICLE_RE = re.compile(ARTICLE_PATTERN)
+_ARTICLE_MODIFIER_RE = re.compile(
+    rf"第{_ARTICLE_NUMBER_PATTERN}(?:項|款|目|點)"
+)
+_ARTICLE_LIST_SEPARATOR_RE = re.compile(r"(?:以及|[、,，及或與])")
+_GENERIC_LAW_ARTICLE_RE = re.compile(
+    rf"(?P<law>[\u4e00-\u9fff]{{1,24}}?(?:法|條例|規則|辦法|準則|通則|細則))"
+    rf"{ARTICLE_PATTERN}"
+)
+_PREPOSITIONED_LAW_RE = re.compile(
+    r"(?:依|按|適用|違反|觸犯|係犯|涉犯|犯)"
+    r"(?P<law>[\u4e00-\u9fff]{2,20}(?:法|條例|規則|辦法|準則|通則|細則))"
+)
+_FALSE_LAW_WORDS = frozenset(
+    {"依法", "守法", "合法", "違法", "方法", "說法", "用法", "適法"}
 )
 
 
@@ -62,7 +82,7 @@ class LawList:
 
 @dataclass(frozen=True)
 class CitationResult:
-    citations: Tuple[Dict[str, str], ...]
+    citations: Tuple[Dict[str, Any], ...]
     matched_laws: Tuple[str, ...]
 
 
@@ -85,6 +105,165 @@ def _archive_order_key(archive: Path) -> tuple[str, str]:
 
 def _normalize_for_match(value: str) -> str:
     return re.sub(r"\s+", "", unicodedata.normalize("NFKC", value))
+
+
+def _normalize_with_offsets(
+    value: str,
+) -> Tuple[str, List[int], List[int]]:
+    """Normalize text and map each normalized char to original offsets.
+
+    The parser matches on NFKC/whitespace-stripped text, while CitationItem
+    source locations must refer to the original full_text.  Mapping each
+    normalized character to its original [start, end) span preserves offsets
+    across whitespace removal and multi-character NFKC expansions.
+    """
+
+    text = str(value or "")
+    chars: List[str] = []
+    starts: List[int] = []
+    ends: List[int] = []
+    index = 0
+    while index < len(text):
+        end_index = index + 1
+        while end_index < len(text) and unicodedata.combining(text[end_index]):
+            end_index += 1
+        normalized = unicodedata.normalize("NFKC", text[index:end_index])
+        for char in normalized:
+            if char.isspace():
+                continue
+            chars.append(char)
+            starts.append(index)
+            ends.append(end_index)
+        index = end_index
+    return "".join(chars), starts, ends
+
+
+@lru_cache(maxsize=16)
+def _law_names_from_pattern_source(source: str) -> Tuple[str, ...]:
+    """Recover whitelist law names from a pattern built by build_citation_pattern."""
+
+    if not source.startswith("("):
+        return ()
+    depth = 0
+    escaped = False
+    group_end: Optional[int] = None
+    for index, char in enumerate(source):
+        if escaped:
+            escaped = False
+            continue
+        if char == "\\":
+            escaped = True
+            continue
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                group_end = index
+                break
+    if group_end is None:
+        return ()
+    content = source[1:group_end]
+    parts: List[str] = []
+    buffer: List[str] = []
+    escaped = False
+    for char in content:
+        if escaped:
+            buffer.append(char)
+            escaped = False
+            continue
+        if char == "\\":
+            escaped = True
+            continue
+        if char == "|":
+            parts.append("".join(buffer))
+            buffer = []
+            continue
+        buffer.append(char)
+    parts.append("".join(buffer))
+    return tuple(part for part in parts if part)
+
+
+def _law_names_from_pattern(pattern: re.Pattern[str]) -> Tuple[str, ...]:
+    source = getattr(pattern, "pattern", str(pattern))
+    return _law_names_from_pattern_source(source)
+
+
+def _valid_alias(alias: str, law: str, whitelist: Sequence[str]) -> bool:
+    if not alias or len(alias) < 2 or len(alias) > 20:
+        return False
+    if alias in whitelist:
+        return False
+    if any(alias in name or name in alias for name in whitelist):
+        return False
+    if not re.search(r"(?:法|條例|規則|辦法|準則|通則|細則)$", alias):
+        return False
+    return alias != law
+
+
+def _parse_article_entries(
+    normalized: str,
+    start_index: int,
+) -> Tuple[List[Dict[str, Any]], int]:
+    """Parse an article token plus adjacent/cross-modifier parallel articles."""
+
+    match = _ARTICLE_RE.match(normalized, start_index)
+    if not match:
+        return [], start_index
+    entries: List[Dict[str, Any]] = []
+    current_start = start_index
+    current_match = match
+    while True:
+        modifier_end = current_match.end()
+        while True:
+            modifier = _ARTICLE_MODIFIER_RE.match(normalized, modifier_end)
+            if not modifier:
+                break
+            modifier_end = modifier.end()
+        entries.append(
+            {
+                "article": current_match.group(0),
+                "article_start": current_start,
+                "article_end": modifier_end,
+            }
+        )
+        separator = _ARTICLE_LIST_SEPARATOR_RE.match(normalized, modifier_end)
+        if not separator:
+            return entries, modifier_end
+        next_start = separator.end()
+        next_match = _ARTICLE_RE.match(normalized, next_start)
+        if not next_match:
+            return entries, modifier_end
+        current_start = next_start
+        current_match = next_match
+
+
+def _same_law_context_ok(
+    normalized: str,
+    last_context_end: int,
+    same_start: int,
+    whitelist: Sequence[str],
+) -> bool:
+    if last_context_end > same_start:
+        return False
+    if same_start - last_context_end > 1200:
+        return False
+    window = normalized[last_context_end:same_start]
+    if not window:
+        return True
+    for match in _GENERIC_LAW_ARTICLE_RE.finditer(window):
+        law = match.group("law")
+        if law in _FALSE_LAW_WORDS:
+            continue
+        if not any(law.endswith(name) for name in whitelist):
+            return False
+    for match in _PREPOSITIONED_LAW_RE.finditer(window):
+        law = match.group("law")
+        if law in _FALSE_LAW_WORDS:
+            continue
+        if not any(law.endswith(name) for name in whitelist):
+            return False
+    return True
 
 
 def _clean_law_name(value: str) -> Tuple[str, str]:
@@ -182,22 +361,205 @@ def build_candidate_regex(law_list: LawList) -> str:
     return "|".join(alternatives)
 
 
-def extract_citations(full_text: str, pattern: re.Pattern[str]) -> CitationResult:
-    normalized = _normalize_for_match(full_text)
-    found: Dict[Tuple[str, str], Dict[str, str]] = {}
-    for match in pattern.finditer(normalized):
-        law_name = match.group(1)
-        article_no = match.group(0)[len(law_name) :]
-        key = (law_name, article_no)
-        if key in found:
+def extract_citations(
+    full_text: str,
+    pattern: re.Pattern[str],
+    law_names: Optional[Sequence[str]] = None,
+) -> CitationResult:
+    """Extract law/article citations with original-text source metadata.
+
+    Supports standard article forms, `X之N條`/`X-N條`, adjacent and
+    cross-paragraph parallel article lists, in-judgment aliases defined by
+    `下稱`/`以下簡稱`/`簡稱`, and resolvable `同法` references.  The input
+    pattern still determines the whitelist law names when `law_names` is not
+    explicitly supplied, preserving compatibility with existing callers.
+    """
+
+    source_full_text = str(full_text or "")
+    if not source_full_text.strip():
+        return CitationResult(citations=(), matched_laws=())
+
+    normalized, norm_starts, norm_ends = _normalize_with_offsets(source_full_text)
+    if not normalized:
+        return CitationResult(citations=(), matched_laws=())
+
+    if law_names is None:
+        names = _law_names_from_pattern(pattern)
+    else:
+        names = tuple(str(name) for name in law_names if str(name))
+    names = tuple(sorted(set(names), key=len, reverse=True))
+    if not names:
+        return CitationResult(citations=(), matched_laws=())
+    whitelist = set(names)
+    law_alt = "|".join(re.escape(name) for name in names)
+
+    # Collect per-judgment aliases first; aliases are only usable after their
+    # definition in this same full_text and cannot shadow a whitelist law.
+    alias_definition_re = re.compile(
+        rf"(?P<law>{law_alt})(?:\(|（)?(?:以下)?(?:簡稱|下稱)"
+        rf"(?P<alias>[^()（）,，。；;、\s]{{1,20}})(?:\)|）)?"
+    )
+    definition_by_start: Dict[int, Tuple[int, str]] = {}
+    alias_definitions: Dict[str, List[Tuple[int, str]]] = {}
+    for definition_match in alias_definition_re.finditer(normalized):
+        law_name = definition_match.group("law")
+        alias = definition_match.group("alias").strip("「」『』\"'“”()（）")
+        if not _valid_alias(alias, law_name, names):
             continue
-        found[key] = {
-            "law_name": law_name,
-            "article_no": article_no,
-            "text": match.group(0),
-        }
+        definition_by_start[definition_match.start()] = (
+            definition_match.end(),
+            law_name,
+        )
+        alias_definitions.setdefault(alias, []).append(
+            (definition_match.end(), law_name)
+        )
+        # The alias itself is tracked in the token scanner; it must not be
+        # accepted as a whitelist law name.
+        whitelist.add(law_name)
+
+    def resolve_alias(alias: str, position: int) -> Optional[str]:
+        definitions = alias_definitions.get(alias) or []
+        if not definitions:
+            return None
+        laws = {law for end, law in definitions if end <= position}
+        if len(laws) == 1:
+            return next(iter(laws))
+        return None
+
+    alias_tokens = sorted(alias_definitions, key=len, reverse=True)
+    token_names = sorted(
+        list(names) + [alias for alias in alias_tokens if alias not in whitelist],
+        key=len,
+        reverse=True,
+    )
+    token_alt = "|".join(re.escape(token) for token in token_names)
+    token_re = re.compile(rf"(?P<token>{token_alt})|(?<![合相不])同法")
+
+    found: Dict[Tuple[str, str], Dict[str, Any]] = {}
+
+    def add_entries(
+        law_name: str,
+        entries: Sequence[Dict[str, Any]],
+        first_source_start: int,
+    ) -> None:
+        for index, entry in enumerate(entries):
+            raw_article = str(entry["article"])
+            canonical_article = article_match_key(raw_article)
+            citation_key = (law_name, canonical_article)
+            if citation_key in found:
+                continue
+            start_norm = (
+                first_source_start
+                if index == 0
+                else int(entry["article_start"])
+            )
+            end_norm = int(entry["article_end"])
+            if (
+                start_norm < 0
+                or end_norm <= start_norm
+                or end_norm > len(normalized)
+            ):
+                continue
+            source_start = norm_starts[start_norm]
+            source_end = norm_ends[end_norm - 1]
+            source_text = source_full_text[source_start:source_end]
+            found[citation_key] = {
+                "law_name": law_name,
+                "article_no": canonical_article,
+                "text": f"{law_name}{canonical_article}",
+                "source_text": source_text,
+                "source_start": source_start,
+                "source_end": source_end,
+            }
+
+    def parse_and_add(
+        law_name: str,
+        article_start: int,
+        first_source_start: int,
+    ) -> Optional[int]:
+        entries, end_index = _parse_article_entries(normalized, article_start)
+        if not entries:
+            return None
+        add_entries(law_name, entries, first_source_start)
+        return end_index
+
+    current_law: Optional[str] = None
+    last_context_end = 0
+    position = 0
+    while position < len(normalized):
+        token_match = token_re.search(normalized, position)
+        if not token_match:
+            break
+        token = token_match.group("token")
+        if token is not None:
+            if token in whitelist:
+                law_name = token
+                definition = definition_by_start.get(token_match.start())
+                if definition is not None and definition[1] == law_name:
+                    definition_end, def_law = definition
+                    current_law = def_law
+                    list_end = parse_and_add(
+                        def_law,
+                        definition_end,
+                        token_match.start(),
+                    )
+                    new_position = (
+                        list_end if list_end is not None else definition_end
+                    )
+                    last_context_end = new_position
+                    position = new_position
+                else:
+                    current_law = law_name
+                    list_end = parse_and_add(
+                        law_name,
+                        token_match.end(),
+                        token_match.start(),
+                    )
+                    new_position = (
+                        list_end if list_end is not None else token_match.end()
+                    )
+                    last_context_end = new_position
+                    position = new_position
+            else:
+                resolved_law = resolve_alias(token, token_match.start())
+                if resolved_law is not None:
+                    current_law = resolved_law
+                    list_end = parse_and_add(
+                        resolved_law,
+                        token_match.end(),
+                        token_match.start(),
+                    )
+                    new_position = (
+                        list_end if list_end is not None else token_match.end()
+                    )
+                    last_context_end = new_position
+                    position = new_position
+                else:
+                    position = token_match.end()
+        else:
+            same_law_start = token_match.start()
+            if current_law is not None and _same_law_context_ok(
+                normalized,
+                last_context_end,
+                same_law_start,
+                names,
+            ):
+                list_end = parse_and_add(
+                    current_law,
+                    token_match.end(),
+                    same_law_start,
+                )
+                new_position = (
+                    list_end if list_end is not None else token_match.end()
+                )
+                last_context_end = new_position
+                position = new_position
+            else:
+                current_law = None
+                position = token_match.end()
+
     citations = tuple(
-        found[key] for key in sorted(found, key=lambda item: (item[0], item[1]))
+        found[key] for key in sorted(found, key=lambda item: item)
     )
     matched_laws = tuple(sorted({item["law_name"] for item in citations}))
     return CitationResult(citations=citations, matched_laws=matched_laws)
@@ -436,8 +798,11 @@ def _row_from_duckdb_candidate(
     content_hash = str(raw.get("content_hash") or "")
     if not content_hash:
         content_hash = hashlib.sha256(full_text.encode("utf-8")).hexdigest()
+    citation_count = int(raw.get("citation_count") or len(citations))
     return {
         "jid": jid[:255],
+        "source_category": str(raw.get("source_category") or "051"),
+        "is_financial": bool(citation_count > 0),
         "jyear": str(raw.get("jyear") or "")[:16],
         "jcase": str(raw.get("jcase") or "")[:64],
         "jno": str(raw.get("jno") or "")[:32],
@@ -452,7 +817,7 @@ def _row_from_duckdb_candidate(
         "matched_laws": matched_laws,
         "matched_laws_text": matched_text,
         "citations": citations,
-        "citation_count": int(raw.get("citation_count") or len(citations)),
+        "citation_count": citation_count,
         "full_text_length": int(raw.get("full_text_length") or len(full_text)),
         "import_run_id": run_id,
     }
@@ -464,6 +829,7 @@ def _flush_batch(
     *,
     snapshot_id: int,
     issue_month: str,
+    record_added_events: bool = True,
 ) -> Tuple[int, Dict[str, int]]:
     if not rows:
         return 0, {}
@@ -472,6 +838,7 @@ def _flush_batch(
         rows=rows,
         snapshot_id=snapshot_id,
         issue_month=issue_month,
+        record_added_events=record_added_events,
     )
     return len(rows), counts
 
@@ -487,6 +854,8 @@ def import_judgments(
     replace: bool = False,
     dry_run: bool = False,
     raw_only: bool = False,
+    include_all: bool = False,
+    record_added_events: bool = True,
     session_factory=None,
     track_state: bool = False,
     state_parent_run_id: str = "",
@@ -496,6 +865,7 @@ def import_judgments(
     law_list = load_law_list(source_list)
     citation_pattern = build_citation_pattern(law_list)
     candidate_regex = build_candidate_regex(law_list)
+    import_scope = "all" if include_all else "financial"
 
     if archives is None:
         if not source_dir.is_dir():
@@ -537,6 +907,7 @@ def import_judgments(
         with session_factory() as session:
             run = JudgmentImportRun(
                 status="running",
+                import_mode=import_scope,
                 data_dir=str(source_dir),
                 law_list_path=str(law_list.path),
                 law_list_sha256=law_list.sha256,
@@ -593,6 +964,9 @@ def import_judgments(
                 "limit": limit,
                 "replace": replace,
                 "raw_only": raw_only,
+                "include_all": bool(include_all),
+                "import_scope": import_scope,
+                "record_added_events": bool(record_added_events),
                 "parent_run_id": parent_run_id() or state_parent_run_id,
             }
             state_run_id = state.start_run(
@@ -645,7 +1019,10 @@ def import_judgments(
                 with session_factory() as session:
                     previous_run = session.scalars(
                         select(JudgmentImportRun)
-                        .where(JudgmentImportRun.id != run_id)
+                        .where(
+                            JudgmentImportRun.id != run_id,
+                            JudgmentImportRun.import_mode != "special",
+                        )
                         .order_by(
                             JudgmentImportRun.started_at.desc(),
                             JudgmentImportRun.id.desc(),
@@ -655,6 +1032,8 @@ def import_judgments(
                     resume_allowed = bool(
                         previous_run is not None
                         and previous_run.law_list_sha256 == law_list.sha256
+                        and str(previous_run.import_mode or "financial")
+                        == import_scope
                     )
                 if resume_allowed:
                     prior_payload = state.read()
@@ -665,6 +1044,17 @@ def import_judgments(
                         if prior_run.get("id") == state_run_id:
                             continue
                         if prior_run.get("kind") != "import":
+                            continue
+                        prior_meta = prior_run.get("meta") or {}
+                        prior_scope = str(
+                            prior_meta.get("import_scope")
+                            or (
+                                "all"
+                                if prior_meta.get("include_all")
+                                else "financial"
+                            )
+                        )
+                        if prior_scope != import_scope:
                             continue
                         for name, archive_state in (
                             prior_run.get("archives") or {}
@@ -724,6 +1114,11 @@ def import_judgments(
                                     int(raw_rows or 0),
                                 )
                         for archive_name, count in existing_archives:
+                            if include_all:
+                                # Existing rows in the database may only be
+                                # the financial subset; never assume an
+                                # archive is fully imported in "all" mode.
+                                break
                             name = str(archive_name or "")
                             if (
                                 not name
@@ -1334,6 +1729,7 @@ def import_judgments(
             )
             state.set_current_stage(state_run_id, "filter")
         snapshots: Dict[Path, Dict[str, Any]] = {}
+        previous_raw_index = raw_parquet_history_index(artifact_dir)
         for snapshot_index, archive in enumerate(archive_paths):
             if archive in resume_archives:
                 continue
@@ -1369,8 +1765,8 @@ def import_judgments(
                 issue_month = archive.stem[:6]
             raw_path = Path(str(raw_results[archive]["path"]))
             previous_raw = (
-                find_previous_raw_parquet(
-                    artifact_dir,
+                previous_raw_from_index(
+                    previous_raw_index,
                     issue_month=issue_month,
                     current_path=raw_path,
                 )
@@ -1469,7 +1865,9 @@ def import_judgments(
                     },
                 )
             raw_path = Path(str(raw_results[archive]["path"]))
-            candidate_totals[archive] = candidate_count(raw_path)
+            candidate_totals[archive] = candidate_count(
+                raw_path, include_all=include_all
+            )
         candidate_total_all = sum(
             candidate_totals[archive]
             for archive in archive_paths
@@ -1672,6 +2070,7 @@ def import_judgments(
                 for batch in iter_candidate_batches(
                     raw_path,
                     batch_size=max(1, int(batch_size)),
+                    include_all=include_all,
                 ):
                     yield from batch
 
@@ -1840,8 +2239,9 @@ def import_judgments(
                     failed += 1
                     publish_filter_progress()
                     continue
-                matched += 1
-                archive_matched += 1
+                if bool(row.get("is_financial")):
+                    matched += 1
+                    archive_matched += 1
                 archive_seen_jids.add(str(row["jid"]))
                 citation_total += row["citation_count"]
                 if dry_run:
@@ -1861,6 +2261,7 @@ def import_judgments(
                         batch,
                         snapshot_id=snapshot_id,
                         issue_month=issue_month,
+                        record_added_events=record_added_events,
                     )
                     stored += flushed
                     archive_stored += flushed
@@ -1892,6 +2293,7 @@ def import_judgments(
                     batch,
                     snapshot_id=snapshot_id,
                     issue_month=issue_month,
+                    record_added_events=record_added_events,
                 )
                 stored += flushed
                 archive_stored += flushed
@@ -2123,7 +2525,8 @@ def import_judgments(
                 if replace:
                     session.execute(
                         delete(JudgmentDocument).where(
-                            JudgmentDocument.import_run_id != run_id
+                            JudgmentDocument.import_run_id != run_id,
+                            JudgmentDocument.source_category == "051",
                         )
                     )
                 duration_ms = int((time.perf_counter() - started_perf) * 1000)
@@ -2350,6 +2753,7 @@ def import_judgments(
     return {
         "status": "dry_run" if dry_run else "success",
         "run_id": run_id,
+        "import_mode": import_scope,
         "data_dir": str(source_dir),
         "law_list": str(law_list.path),
         "law_list_sha256": law_list.sha256,
@@ -2434,6 +2838,21 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         help="只建立原始 Parquet 備份，不進行金融法規篩選或寫入 PostgreSQL",
     )
     parser.add_argument(
+        "--financial-only",
+        action="store_true",
+        help="只匯入命中金融法規白名單的判決（舊預設）。預設匯入全部 051 裁判書。",
+    )
+    parser.add_argument(
+        "--skip-special",
+        action="store_true",
+        help="不匯入 raw_special 中的 052/053/054 大法官解釋與憲法法庭裁判。",
+    )
+    parser.add_argument(
+        "--skip-added-events",
+        action="store_true",
+        help="大量首次匯入時不建立逐筆 judgment_change_events added 紀錄。",
+    )
+    parser.add_argument(
         "--database-url",
         default=None,
         help="SQLAlchemy database URL（預設 DATABASE_URL）",
@@ -2476,9 +2895,25 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             replace=args.replace,
             dry_run=args.dry_run,
             raw_only=args.raw_only,
+            include_all=not args.financial_only,
+            record_added_events=not args.skip_added_events,
             session_factory=session_factory,
             track_state=not args.dry_run,
         )
+        if (
+            not args.raw_only
+            and not args.skip_special
+            and not args.financial_only
+        ):
+            from .judgment_special_import import import_special_documents
+
+            summary["special_import"] = import_special_documents(
+                settings=settings,
+                data_dir=settings.judgment_data_dir,
+                law_list_path=settings.judgment_law_list,
+                dry_run=args.dry_run,
+                session_factory=session_factory,
+            )
     finally:
         if engine is not None:
             engine.dispose()

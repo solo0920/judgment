@@ -23,7 +23,7 @@ from typing import (
     Tuple,
 )
 
-from sqlalchemy import Text, cast, delete, func, or_, select
+from sqlalchemy import Text, case, cast, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -42,6 +42,7 @@ from ..models import (
     RagFeedbackIssue,
     RagFeedbackReason,
     RagInteraction,
+    RagOpencodeBatch,
 )
 from ..question_bank import (
     QuestionBankError,
@@ -55,6 +56,9 @@ from .demo_mode import sanitize_feedback_snapshot
 logger = logging.getLogger(__name__)
 
 FEEDBACK_REASONS: Dict[str, str] = {
+    "off_topic": "答非所問",
+    "supplement": "補充事項",
+    "suggested_answer": "建議新答案",
     "wrong_citation": "引用或條號有誤",
     "incomplete": "答案不完整",
     "wrong_question": "不是我問的",
@@ -136,6 +140,36 @@ ISSUE_STATUSES: Dict[str, str] = {
 }
 
 FEEDBACK_SCOPES = ("turn", "conversation")
+
+OPENCODE_STATES = (
+    "none",
+    "requested",
+    "batched",
+    "delivered",
+    "verifying",
+    "accepted",
+    "rejected",
+)
+OPENCODE_ACTIVE_STATES = ("batched", "delivered", "verifying", "accepted")
+CORRECTION_TYPES: Dict[str, str] = {
+    "unknown": "尚未分類",
+    "answer_wrong": "答案內容錯誤",
+    "missing_citation": "漏引用",
+    "wrong_citation": "引用錯誤",
+    "wrong_refusal": "過度／不當拒答",
+    "retrieval_miss": "檢索未命中",
+    "reranker_order": "Reranker 排序不當",
+    "context_gap": "Context 組裝遺漏",
+    "generation": "生成偏離證據",
+    "data_quality": "資料品質／版本",
+    "other": "其他",
+}
+CORRECTION_SCOPES: Dict[str, str] = {
+    "engine": "引擎通用修正",
+    "case": "個案資料修正",
+    "data": "資料品質修正",
+}
+CORRECTION_SCOPE_VALUES = tuple(CORRECTION_SCOPES)
 CONVERSATION_ID_RE = re.compile(
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-"
     r"[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
@@ -719,6 +753,7 @@ def submit_feedback(
     sentiment: str,
     reasons: Iterable[str],
     comment: str,
+    user_answer: str = "",
     feedback_scope: str = "turn",
     client_ip: str,
     is_demo: bool,
@@ -729,7 +764,7 @@ def submit_feedback(
     request_id = str(request_id or "").strip()
     sentiment = str(sentiment or "").strip().lower()
     if sentiment not in {"satisfied", "unsatisfied"}:
-        raise FeedbackError(422, "invalid_sentiment", "回饋必須是滿意或不滿意。")
+        raise FeedbackError(422, "invalid_sentiment", "回饋類型無效。")
     feedback_scope = str(feedback_scope or "turn").strip().lower()
     if feedback_scope not in FEEDBACK_SCOPES:
         raise FeedbackError(
@@ -754,9 +789,14 @@ def submit_feedback(
     text = str(comment or "").strip()
     if len(text) > COMMENT_MAX_LENGTH:
         raise FeedbackError(422, "comment_too_long", "留言最多 4000 字。")
+    suggested_answer = str(user_answer or "").strip()
+    if len(suggested_answer) > COMMENT_MAX_LENGTH:
+        raise FeedbackError(
+            422, "user_answer_too_long", "建議答案最多 4000 字。"
+        )
     if sentiment == "unsatisfied" and not codes:
         raise FeedbackError(
-            422, "feedback_reason_required", "請至少選一個不滿意的原因。"
+            422, "feedback_reason_required", "請至少選一個意見選項。"
         )
 
     with session_factory() as session:
@@ -792,6 +832,7 @@ def submit_feedback(
                 feedback_scope=feedback_scope,
                 primary_reason=codes[0] if codes else "",
                 comment=text,
+                user_answer=suggested_answer,
                 snapshot=interaction.response_snapshot or {},
                 snapshot_version=int(interaction.snapshot_version or 1),
                 system_version=interaction.system_version or {},
@@ -830,6 +871,7 @@ def submit_feedback(
         row.feedback_scope = feedback_scope
         row.primary_reason = codes[0] if codes else ""
         row.comment = text
+        row.user_answer = suggested_answer
         row.snapshot = interaction.response_snapshot or {}
         row.snapshot_version = int(interaction.snapshot_version or 1)
         row.system_version = interaction.system_version or {}
@@ -866,6 +908,88 @@ def submit_feedback(
         return serialize_feedback(row, codes)
 
 
+OPENCODE_BATCH_STATES = (
+    "batched",
+    "delivered",
+    "verifying",
+    "accepted",
+    "rejected",
+)
+
+
+def feedback_disposition(row: RagFeedback) -> str:
+    """Single source of truth for the simplified feedback list disposition."""
+
+    if (row.opencode_state or "none") == "accepted":
+        return "accepted"
+    if row.status == "dismissed":
+        return "dismiss"
+    if (row.correction_scope or "engine") == "data" or (
+        row.correction_type or ""
+    ) == "data_quality":
+        return "data"
+    if row.opencode_requested or (row.opencode_state or "none") in OPENCODE_BATCH_STATES:
+        return "opencode"
+    if row.status == "new":
+        return "pending"
+    return "record"
+
+
+def feedback_problem_type(row: RagFeedback) -> str:
+    correction_type = row.correction_type or ""
+    stage = row.root_cause_stage or ""
+    if (
+        correction_type == "data_quality"
+        or (row.correction_scope or "engine") == "data"
+        or stage == "data_quality"
+    ):
+        return "data_quality"
+    if (
+        correction_type in ("missing_citation", "wrong_citation")
+        or stage == "citation_audit"
+    ):
+        return "citation"
+    if (
+        correction_type in ("retrieval_miss", "reranker_order")
+        or stage in ("law_retrieval", "judgment_retrieval", "reranker")
+    ):
+        return "retrieval"
+    if correction_type == "wrong_refusal" or stage == "refusal_policy":
+        return "refusal"
+    if stage in ("query_parse", "answer_routing"):
+        return "query"
+    if correction_type in (
+        "answer_wrong",
+        "generation",
+        "context_gap",
+    ) or stage in ("llm_generation", "context_builder"):
+        return "answer"
+    return ""
+
+
+def _disposition_sql():
+    return case(
+        (RagFeedback.opencode_state == "accepted", "accepted"),
+        (RagFeedback.status == "dismissed", "dismiss"),
+        (
+            or_(
+                RagFeedback.correction_scope == "data",
+                RagFeedback.correction_type == "data_quality",
+            ),
+            "data",
+        ),
+        (
+            or_(
+                RagFeedback.opencode_requested.is_(True),
+                RagFeedback.opencode_state.in_(OPENCODE_BATCH_STATES),
+            ),
+            "opencode",
+        ),
+        (RagFeedback.status == "new", "pending"),
+        else_="record",
+    )
+
+
 def serialize_feedback(
     row: RagFeedback,
     reasons: Optional[Sequence[str]] = None,
@@ -882,6 +1006,7 @@ def serialize_feedback(
         "reasons": list(reasons or []),
         "primary_reason": row.primary_reason,
         "comment": row.comment,
+        "user_answer": row.user_answer or "",
         "revision": int(row.revision or 1),
         "editable_until": _iso(row.editable_until),
         "status": row.status,
@@ -906,6 +1031,26 @@ def serialize_feedback(
         "issue_id": row.issue_id,
         "linked_question_id": row.linked_question_id,
         "linked_pr_url": row.linked_pr_url,
+        "opencode_requested": bool(row.opencode_requested),
+        "opencode_state": row.opencode_state or "none",
+        "opencode_batch_id": row.opencode_batch_id,
+        "correction_type": row.correction_type or "",
+        "correction_scope": row.correction_scope or "engine",
+        "scope_confidence": row.scope_confidence,
+        "required_sources": list(row.required_sources or []),
+        "forbidden_sources": list(row.forbidden_sources or []),
+        "acceptance_criteria": list(row.acceptance_criteria or []),
+        "root_cause_hypothesis": row.root_cause_hypothesis or "",
+        "correct_answer": row.correct_answer or "",
+        "opencode_ready": bool(
+            row.opencode_requested
+            and row.actionable
+            and row.expected_behavior
+            and (row.correction_scope or "engine") != "data"
+            and (row.correction_type or "unknown") != "data_quality"
+        ),
+        "disposition": feedback_disposition(row),
+        "problem_type": feedback_problem_type(row),
         "reviewed_by": row.reviewed_by,
         "review_comment": row.review_comment,
         "created_at": _iso(row.created_at),
@@ -916,6 +1061,8 @@ def serialize_feedback(
         "answer_source": str(snapshot.get("answer_source") or ""),
         "answer_status": str(snapshot.get("status") or ""),
         "llm_model": str(snapshot.get("llm_model") or ""),
+        "embedding_model": str(snapshot.get("embedding_model") or ""),
+        "reranker_model": str(snapshot.get("reranker_model") or ""),
         "duration_ms": snapshot.get("duration_ms"),
         "system_version": row.system_version or {},
     }
@@ -959,6 +1106,9 @@ def _feedback_filters(statement, filters: Mapping[str, Any]):
         statement = statement.where(RagFeedback.severity == severity)
     if filters.get("actionable") in {True, "1", "true", "yes"}:
         statement = statement.where(RagFeedback.actionable.is_(True))
+    disposition = str(filters.get("disposition") or "").strip()
+    if disposition:
+        statement = statement.where(_disposition_sql() == disposition)
     issue_id = str(filters.get("issue_id") or "").strip()
     if issue_id:
         try:
@@ -1064,7 +1214,11 @@ def list_feedback(
         ).all()
         reasons = _reasons_for(session, [int(row.id) for row in rows])
         items = [
-            serialize_feedback(row, reasons.get(int(row.id), []))
+            _attach_opencode_batch(
+                session,
+                row,
+                serialize_feedback(row, reasons.get(int(row.id), [])),
+            )
             for row in rows
         ]
     return {
@@ -1247,8 +1401,8 @@ def _report_markdown(report: Mapping[str, Any]) -> str:
         f"- 產生時間：{report.get('generated_at')}",
         f"- 期間：{period.get('start')} ～ {period.get('end')}",
         f"- 回饋總數：{totals.get('feedback', 0)}",
-        f"- 不滿意：{totals.get('unsatisfied', 0)}",
-        f"- 不滿意率：{totals.get('unsatisfied_rate') if totals.get('unsatisfied_rate') is not None else '—'}%",
+        f"- 意見回饋：{totals.get('unsatisfied', 0)}",
+        f"- 意見率：{totals.get('unsatisfied_rate') if totals.get('unsatisfied_rate') is not None else '—'}%",
         f"- 可行動：{totals.get('actionable', 0)}",
         f"- 待處理 Issue：{totals.get('open_issues', 0)}",
         f"- 待審抽樣：{totals.get('unreviewed_reviews', 0)}",
@@ -1282,7 +1436,7 @@ def _report_markdown(report: Mapping[str, Any]) -> str:
     if daily:
         for row in daily:
             lines.append(
-                f"- {row.get('date')}: 回饋 {row.get('total')} / 不滿意 {row.get('unsatisfied')}"
+                f"- {row.get('date')}: 回饋 {row.get('total')} / 意見 {row.get('unsatisfied')}"
             )
     else:
         lines.append("- 無")
@@ -1445,7 +1599,7 @@ def build_quality_report(
             {
                 "level": "warning",
                 "code": "high_unsatisfied_rate",
-                "message": f"不滿意率 {rate:.2f}% 偏高（樣本 {total} 筆）。",
+                "message": f"意見率 {rate:.2f}% 偏高（樣本 {total} 筆）。",
             }
         )
     if (
@@ -1459,7 +1613,7 @@ def build_quality_report(
                 "level": "warning",
                 "code": "unsatisfied_rate_up",
                 "message": (
-                    f"不滿意率較前一期上升 {rate - previous_rate:.2f} 個百分點。"
+                    f"意見率較前一期上升 {rate - previous_rate:.2f} 個百分點。"
                 ),
             }
         )
@@ -2202,6 +2356,21 @@ def batch_update_feedback_issue(
     return payload
 
 
+def _attach_opencode_batch(
+    session: Session,
+    row: RagFeedback,
+    payload: Dict[str, Any],
+) -> Dict[str, Any]:
+    if not row.opencode_batch_id:
+        return payload
+    batch = session.get(RagOpencodeBatch, int(row.opencode_batch_id))
+    if batch is None:
+        return payload
+    payload["opencode_batch_code"] = batch.batch_code
+    payload["opencode_batch_status"] = batch.status
+    return payload
+
+
 def _attach_issue(
     session: Session,
     row: RagFeedback,
@@ -2241,10 +2410,14 @@ def get_feedback(
             .order_by(RagFeedbackEvent.created_at.desc())
             .limit(50)
         ).all()
-        payload = _attach_issue(
+        payload = _attach_opencode_batch(
             session,
             row,
-            serialize_feedback(row, reasons, include_snapshot=True),
+            _attach_issue(
+                session,
+                row,
+                serialize_feedback(row, reasons, include_snapshot=True),
+            ),
         )
         payload["events"] = [
             {
@@ -2922,7 +3095,7 @@ def promote_feedback_to_question_bank(
             raise FeedbackError(
                 422,
                 "feedback_not_unsatisfied",
-                "只有不滿意回饋可以建立改善題目。",
+                "只有意見回饋可以建立改善題目。",
             )
         if not row.actionable:
             raise FeedbackError(
@@ -2931,6 +3104,7 @@ def promote_feedback_to_question_bank(
                 "請先將回饋標記為可行動。",
             )
         expected_behavior = str(row.expected_behavior or "").strip()
+        suggested_answer = str(row.user_answer or "").strip()
         if not expected_behavior:
             raise FeedbackError(
                 422,
@@ -3013,7 +3187,8 @@ def promote_feedback_to_question_bank(
             "status": "pending_review",
             "visibility": "shared",
             "source": "user_feedback",
-            "reference_answer": str(snapshot.get("answer") or "").strip(),
+            "reference_answer": suggested_answer
+            or str(snapshot.get("answer") or "").strip(),
             "expected_laws": law_refs,
             "expected_articles": [],
             "expected_judgments": supported_judgments,
@@ -3039,7 +3214,12 @@ def promote_feedback_to_question_bank(
                 f"預期回答模式：{row.expected_answer_mode or 'unknown'}；"
                 f"預期拒答判定：{row.expected_refusal or 'unspecified'}。"
                 f"人工建議 Agent 修正方向 prompt：{expected_behavior}。"
-                "此題為 pending_review draft，需人工改寫與驗收；"
+                + (
+                    "reference_answer 來自使用者建議答案。"
+                    if suggested_answer
+                    else ""
+                )
+                + "此題為 pending_review draft，需人工改寫與驗收；"
                 "未自動進入 holdout，也不含使用者原始留言。"
             ),
         }
@@ -3105,6 +3285,200 @@ def promote_feedback_to_question_bank(
     }
 
 
+def create_question_candidate_from_interaction(
+    session_factory: sessionmaker[Session],
+    settings: Settings,
+    *,
+    request_id: str,
+    feedback_token: str,
+    actor: str,
+    client_ip: str,
+    is_demo: bool = False,
+    now: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    """Add the user's current RAG question to the manual test question bank.
+
+    The feedback token proves the caller owns the interaction.  The new item is
+    always a shared, pending-review draft; it never becomes holdout or
+    benchmark-ready automatically.  The visitor's suggested answer (if any) is
+    used as the reference answer; otherwise the item is left for a human to
+    fill in.
+    """
+
+    request_id = str(request_id or "").strip()
+    payload = parse_feedback_token(feedback_token, settings)
+    if payload is None:
+        raise FeedbackError(
+            403, "invalid_feedback_token", "回饋連結無效，請重新取得回答。"
+        )
+    if str(payload.get("rid") or "") != request_id:
+        raise FeedbackError(
+            403, "feedback_token_mismatch", "回饋連結與這則回答不符。"
+        )
+    current = _aware(now or _utcnow()) or _utcnow()
+    if int(payload.get("exp") or 0) <= int(current.timestamp()):
+        raise FeedbackError(
+            410, "feedback_expired", "此回答已超過加入題庫期限。"
+        )
+
+    with session_factory() as session:
+        interaction = session.scalars(
+            select(RagInteraction).where(
+                RagInteraction.request_id == request_id
+            )
+        ).first()
+        if interaction is None:
+            raise FeedbackError(
+                404, "interaction_not_found", "找不到這則回答的快照。"
+            )
+        interaction_expires = _aware(interaction.expires_at)
+        if interaction_expires and interaction_expires <= current:
+            raise FeedbackError(
+                410, "feedback_expired", "此回答已超過加入題庫期限。"
+            )
+        client_hash = _client_hash(client_ip, settings)
+        feedback_row = session.scalars(
+            select(RagFeedback).where(
+                RagFeedback.request_id == request_id,
+                RagFeedback.client_key_hash == client_hash,
+            )
+        ).first()
+        question = str(interaction.question or "").strip()
+        if len(question) < 4:
+            raise FeedbackError(
+                422,
+                "question_missing",
+                "這則回答沒有可加入題庫的問題文字。",
+            )
+        duplicate = session.scalars(
+            select(QuestionBankItem).where(
+                QuestionBankItem.fingerprint == question_fingerprint(question),
+                QuestionBankItem.deleted_at.is_(None),
+            )
+        ).first()
+        if duplicate is not None:
+            if duplicate.visibility == "holdout":
+                raise FeedbackError(
+                    409,
+                    "question_holdout_exists",
+                    "相同題目已存在於 holdout，禁止自動連結。",
+                )
+            item = serialize_item(duplicate)
+            reused = True
+            linked_feedback = False
+            if feedback_row is not None:
+                feedback_row.linked_question_id = int(duplicate.id)
+                session.add(
+                    RagFeedbackEvent(
+                        feedback_id=feedback_row.id,
+                        event_type="promoted",
+                        from_status=feedback_row.status,
+                        to_status=feedback_row.status,
+                        actor=str(actor or "")[:120],
+                        comment=f"題庫既有題目 #{duplicate.id}",
+                    )
+                )
+                linked_feedback = True
+                session.commit()
+            return {
+                "item": item,
+                "reused": reused,
+                "feedback_linked": linked_feedback,
+            }
+        snapshot = interaction.response_snapshot or {}
+        suggested_answer = (
+            str(feedback_row.user_answer or "").strip()
+            if feedback_row is not None
+            else ""
+        )
+        law_refs: List[Dict[str, str]] = []
+        seen_laws: set[str] = set()
+        for source in snapshot.get("law_sources") or []:
+            if not isinstance(source, Mapping):
+                continue
+            law_name = str(source.get("law_name") or "").strip()
+            if not law_name or law_name in seen_laws:
+                continue
+            seen_laws.add(law_name)
+            law_refs.append({"law_name": law_name})
+        feedback_id = int(feedback_row.id) if feedback_row is not None else None
+
+    item_payload: Dict[str, Any] = {
+        "question": question,
+        "question_type": "general",
+        "difficulty": "medium",
+        "status": "pending_review",
+        "visibility": "shared",
+        "source": "user_feedback" if feedback_id else "user_request",
+        "reference_answer": suggested_answer,
+        "expected_laws": law_refs,
+        "expected_articles": [],
+        "expected_judgments": [],
+        "rubric": {
+            "source_request_id": request_id,
+            "user_submitted": True,
+            "must_refuse": False,
+        },
+        "tags": [
+            "user_submitted",
+            "manual_test",
+            f"rag-request-{request_id[:8]}",
+        ],
+        "notes": (
+            f"由使用者從 RAG 回答加入人工測試題目；request_id={request_id}。"
+            + (
+                "使用者建議答案已帶入 reference_answer；"
+                if suggested_answer
+                else "尚未提供建議答案，reference_answer 待人工補寫；"
+            )
+            + "原始 RAG 答案與 Pipeline 快照可由回饋明細查看。"
+            + ("此題尚未進入 holdout，需人工驗收。" )
+        ),
+    }
+    try:
+        item = create_item(
+            session_factory,
+            item_payload,
+            actor=str(actor or "")[:120],
+        )
+    except QuestionBankError:
+        item_payload["expected_laws"] = []
+        try:
+            item = create_item(
+                session_factory,
+                item_payload,
+                actor=str(actor or "")[:120],
+            )
+        except QuestionBankError as exc:
+            raise FeedbackError(
+                422,
+                "question_bank_validation_failed",
+                "；".join(exc.errors) or "題庫 draft 驗證失敗。",
+            ) from exc
+
+    with session_factory() as session:
+        if feedback_id:
+            row = session.get(RagFeedback, int(feedback_id))
+            if row is not None:
+                row.linked_question_id = int(item["id"])
+                session.add(
+                    RagFeedbackEvent(
+                        feedback_id=row.id,
+                        event_type="promoted",
+                        from_status=row.status,
+                        to_status=row.status,
+                        actor=str(actor or "")[:120],
+                        comment=f"題庫 draft #{item['id']}",
+                    )
+                )
+                session.commit()
+    return {
+        "item": item,
+        "reused": False,
+        "feedback_linked": bool(feedback_id),
+    }
+
+
 def _parse_optional_date(value: Any, field: str) -> Optional[date]:
     if value is None or value == "":
         return None
@@ -3151,6 +3525,22 @@ def _normalize_citation_verdicts(value: Any) -> Dict[str, Any]:
     return result
 
 
+def _normalize_text_list(value: Any, field: str) -> list[str]:
+    if value is None or value == "":
+        return []
+    if not isinstance(value, (list, tuple)):
+        raise FeedbackError(
+            422, f"invalid_{field}", "欄位格式必須是字串陣列。"
+        )
+    result: list[str] = []
+    for item in list(value)[:20]:
+        text = str(item or "").strip()
+        if not text:
+            continue
+        result.append(text[:500])
+    return result
+
+
 def update_feedback(
     session_factory: sessionmaker[Session],
     feedback_id: int,
@@ -3176,6 +3566,15 @@ def update_feedback(
         "review_comment",
         "linked_pr_url",
         "linked_question_id",
+        "opencode_requested",
+        "correction_type",
+        "correction_scope",
+        "scope_confidence",
+        "required_sources",
+        "forbidden_sources",
+        "acceptance_criteria",
+        "root_cause_hypothesis",
+        "correct_answer",
     }
     unknown = sorted(set(updates) - allowed)
     if unknown:
@@ -3302,6 +3701,137 @@ def update_feedback(
                         "連結的題庫題目不存在。",
                     )
                 row.linked_question_id = question_id
+        correction_fields = {
+            "expected_behavior",
+            "actionable",
+            "correction_type",
+            "correction_scope",
+            "scope_confidence",
+            "required_sources",
+            "forbidden_sources",
+            "acceptance_criteria",
+            "root_cause_hypothesis",
+            "correct_answer",
+        }
+        if (
+            correction_fields.intersection(updates)
+            and (row.opencode_state or "none")
+            in ("batched", "delivered", "verifying", "accepted")
+        ):
+            raise FeedbackError(
+                409,
+                "opencode_batch_locked",
+                "批次已交付，修正規格已凍結；請先退回批次再修改。",
+            )
+        if "opencode_requested" in updates:
+            requested = bool(updates.get("opencode_requested"))
+            if (row.opencode_state or "none") in OPENCODE_ACTIVE_STATES:
+                raise FeedbackError(
+                    409,
+                    "opencode_in_active_batch",
+                    "這筆回饋已在未結案批次中；請先退回批次再修改標記。",
+                )
+            row.opencode_requested = requested
+            if not requested:
+                row.opencode_state = "none"
+            elif (row.opencode_state or "none") == "none":
+                row.opencode_state = "requested"
+        if "correction_type" in updates:
+            correction_type = str(updates.get("correction_type") or "").strip()
+            if correction_type not in CORRECTION_TYPES:
+                raise FeedbackError(
+                    422, "invalid_correction_type", "修正類型不正確。"
+                )
+            row.correction_type = correction_type
+        if "correction_scope" in updates:
+            scope = str(updates.get("correction_scope") or "").strip()
+            if scope not in CORRECTION_SCOPES:
+                raise FeedbackError(
+                    422, "invalid_correction_scope", "修正範圍不正確。"
+                )
+            row.correction_scope = scope
+        if "scope_confidence" in updates:
+            value = updates.get("scope_confidence")
+            if value in {None, ""}:
+                row.scope_confidence = None
+            else:
+                confidence = int(value)
+                if confidence < 0 or confidence > 100:
+                    raise FeedbackError(
+                        422,
+                        "invalid_scope_confidence",
+                        "範圍信心必須介於 0 到 100。",
+                    )
+                row.scope_confidence = confidence
+        if "required_sources" in updates:
+            row.required_sources = _normalize_text_list(
+                updates.get("required_sources"), "required_sources"
+            )
+        if "forbidden_sources" in updates:
+            row.forbidden_sources = _normalize_text_list(
+                updates.get("forbidden_sources"), "forbidden_sources"
+            )
+        if "acceptance_criteria" in updates:
+            row.acceptance_criteria = _normalize_text_list(
+                updates.get("acceptance_criteria"), "acceptance_criteria"
+            )
+        if "root_cause_hypothesis" in updates:
+            text = str(updates.get("root_cause_hypothesis") or "").strip()
+            if len(text) > COMMENT_MAX_LENGTH:
+                raise FeedbackError(
+                    422,
+                    "root_cause_hypothesis_too_long",
+                    "根因假設最多 4000 字。",
+                )
+            row.root_cause_hypothesis = text
+        if "correct_answer" in updates:
+            text = str(updates.get("correct_answer") or "").strip()
+            if len(text) > COMMENT_MAX_LENGTH:
+                raise FeedbackError(
+                    422,
+                    "correct_answer_too_long",
+                    "正確答案最多 4000 字。",
+                )
+            row.correct_answer = text
+        if row.opencode_requested:
+            if (row.correction_scope or "engine") == "data" or (
+                row.correction_type or ""
+            ) == "data_quality":
+                raise FeedbackError(
+                    422,
+                    "opencode_data_issue",
+                    "資料品質問題應走資料修正流程，不可標記交由 OpenCode。",
+                )
+            if not row.actionable:
+                raise FeedbackError(
+                    422,
+                    "opencode_actionable_required",
+                    "交由 OpenCode 前必須標記為可行動。",
+                )
+            if not str(row.expected_behavior or "").strip():
+                raise FeedbackError(
+                    422,
+                    "expected_behavior_required",
+                    "交由 OpenCode 前必須填寫 expected_behavior。",
+                )
+            if not list(row.acceptance_criteria or []):
+                raise FeedbackError(
+                    422,
+                    "acceptance_criteria_required",
+                    "交由 OpenCode 前至少要有一條驗收標準。",
+                )
+        if (
+            (row.opencode_requested or row.status in ("triaged", "planned"))
+            and (row.correction_type or "")
+            in ("missing_citation", "wrong_citation")
+            and not row.citation_verdicts
+            and not list(row.required_sources or [])
+        ):
+            raise FeedbackError(
+                422,
+                "citation_evidence_required",
+                "引用問題請先標註來源判定，或填寫必要來源。",
+            )
         now = _utcnow()
         row.reviewed_by = str(actor or "")[:120]
         row.reviewed_at = now
@@ -3326,10 +3856,14 @@ def update_feedback(
         session.commit()
         session.refresh(row)
         reasons = _reasons_for(session, [int(row.id)]).get(int(row.id), [])
-        payload = _attach_issue(
+        payload = _attach_opencode_batch(
             session,
             row,
-            serialize_feedback(row, reasons, include_snapshot=True),
+            _attach_issue(
+                session,
+                row,
+                serialize_feedback(row, reasons, include_snapshot=True),
+            ),
         )
         payload["events"] = [
             {

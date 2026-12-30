@@ -182,8 +182,8 @@ local_bypass=False public_rag=False routes=123
 展示模式前端必須和後端重啟在同一個維護窗口部署；只重啟後端而保留舊前端，訪客會看到 API 403 錯誤頁。
 
 ```bash
-uv run python scripts/build_frontend.py --api-base https://api-mbp.ragdemo.win
-npx wrangler pages deploy frontend --project-name judgment --branch main
+# 一律先從 src/judgment/web/static 重建再部署，確保與管理者主控台同源。
+scripts/deploy_frontend_pages.sh
 ```
 
 - [ ] 前端 bundle 含 `demo.js`、`demo_pages.js`、`pages/admin.js`

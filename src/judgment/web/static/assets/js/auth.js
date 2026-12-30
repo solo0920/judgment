@@ -51,9 +51,20 @@ function displayName(user) {
 
 function closeMenu() {
   const menu = slot?.querySelector("#auth-menu");
-  const trigger = slot?.querySelector(".auth-user-trigger");
+  const trigger = slot?.querySelector(".auth-user-trigger, .auth-login-trigger");
   if (menu) menu.hidden = true;
   if (trigger) trigger.setAttribute("aria-expanded", "false");
+}
+
+function settingsMenuMarkup() {
+  const template = document.getElementById("settings-trigger-template");
+  return template?.innerHTML?.trim() || "";
+}
+
+function bindSettingsMenuTrigger() {
+  slot?.querySelector("#settings-trigger")?.addEventListener("click", () => {
+    closeMenu();
+  });
 }
 
 function bindLoginFallback(link, enabled) {
@@ -102,6 +113,7 @@ function renderDemoVisitor(state = {}) {
           ${GOOGLE_ICON}
           <span>以 Google 登入</span>
         </a>
+        ${settingsMenuMarkup()}
       </div>
     </div>`;
   const trigger = slot.querySelector("#auth-demo-trigger");
@@ -113,6 +125,7 @@ function renderDemoVisitor(state = {}) {
     trigger.setAttribute("aria-expanded", opening ? "true" : "false");
   });
   bindLoginFallback(slot.querySelector("#auth-demo-login"), enabled);
+  bindSettingsMenuTrigger();
 }
 
 function renderLoggedOut(state = {}) {
@@ -122,16 +135,48 @@ function renderLoggedOut(state = {}) {
     return;
   }
   slot.innerHTML = `
-    <a class="auth-login${enabled ? "" : " is-disabled"}"
-       id="auth-login"
-       href="${escapeHtml(loginHref())}"
-       aria-label="使用 Google 帳號登入（Login）"
-       title="${enabled ? "使用 Google 帳號登入" : "Google 登入尚未設定"}"
-       ${enabled ? "" : 'aria-disabled="true"'}>
-      ${GOOGLE_ICON}
-      <span>Login</span>
-    </a>`;
+    <div class="auth-user auth-guest">
+      <button type="button"
+              class="auth-login auth-login-trigger"
+              id="auth-login-trigger"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              aria-label="開啟帳號選單"
+              title="開啟帳號選單">
+        ${GOOGLE_ICON}
+        <span>Login</span>
+        <svg class="auth-chevron" viewBox="0 0 24 24" fill="none"
+             stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+             stroke-linejoin="round" aria-hidden="true">
+          <path d="m6 9 6 6 6-6"/>
+        </svg>
+      </button>
+      <div class="auth-menu" id="auth-menu" role="menu" hidden>
+        <div class="auth-menu-head">
+          <span class="auth-menu-name">尚未登入</span>
+          <span class="auth-menu-email">使用 Google 管理員帳號登入</span>
+        </div>
+        <a class="auth-menu-item auth-menu-login${enabled ? "" : " is-disabled"}"
+           id="auth-login"
+           href="${escapeHtml(loginHref())}"
+           role="menuitem"
+           ${enabled ? "" : 'aria-disabled="true"'}>
+          ${GOOGLE_ICON}
+          <span>以 Google 登入</span>
+        </a>
+        ${settingsMenuMarkup()}
+      </div>
+    </div>`;
+  const trigger = slot.querySelector("#auth-login-trigger");
+  const menu = slot.querySelector("#auth-menu");
+  trigger?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const opening = Boolean(menu?.hidden);
+    if (menu) menu.hidden = !opening;
+    trigger.setAttribute("aria-expanded", opening ? "true" : "false");
+  });
   bindLoginFallback(slot.querySelector("#auth-login"), enabled);
+  bindSettingsMenuTrigger();
 }
 
 function renderLoggedIn(user) {
@@ -169,6 +214,7 @@ function renderLoggedIn(user) {
             ? `<a class="auth-menu-item" id="auth-admin-settings" href="#/admin" role="menuitem">管理設定</a>`
             : ""
         }
+        ${settingsMenuMarkup()}
         <button type="button" class="auth-menu-item" id="auth-logout" role="menuitem">
           登出
         </button>
@@ -190,6 +236,7 @@ function renderLoggedIn(user) {
   slot.querySelector("#auth-admin-settings")?.addEventListener("click", () => {
     closeMenu();
   });
+  bindSettingsMenuTrigger();
 
   slot.querySelector("#auth-logout-all")?.addEventListener("click", async (event) => {
     if (
@@ -280,7 +327,9 @@ export function setAuthUser(user) {
 }
 
 export function initAuth({ user = null } = {}) {
-  slot = document.getElementById("auth-slot");
+  slot =
+    document.getElementById("auth-slot-account") ||
+    document.getElementById("auth-slot");
   if (!slot) return;
   consumeAuthFlash();
   document.addEventListener("click", (event) => {

@@ -8,7 +8,6 @@ import {
   icon,
   notice,
   safeUrl,
-  scoreCellsMarkup,
   toast,
 } from "../utils.js";
 
@@ -195,40 +194,31 @@ function aiCreateFormMarkup(state) {
   </section>`;
 }
 
-const REVIEW_SCORE_FIELDS = [
-  ["clarity", "題目清晰"],
-  ["labels", "法條標注"],
-  ["answer", "參考答案"],
-  ["difficulty", "難度與標籤"],
-  ["overall", "整體"],
-];
-
-function reviewScoresHistoryMarkup(item) {
+function reviewHistoryMarkup(item) {
   const reviews = Array.isArray(item?.reviews) ? item.reviews : [];
   const head = `<div class="side-card-head">
-    <span class="side-card-title">${icon("shield", 14)}人工驗收批注分數</span>
+    <span class="side-card-title">${icon("shield", 14)}人工驗收紀錄</span>
     <span class="badge badge-neutral badge-mono">${formatNumber(reviews.length)} 筆</span>
   </div>`;
   if (!reviews.length) {
     return `<section class="qb-review-scores-block">
       ${head}
-      <div class="qb-empty qb-score-history-empty">尚無人工驗收評分；完成驗收後會顯示五項分數與批注。</div>
+      <div class="qb-empty qb-score-history-empty">尚無人工驗收紀錄；完成驗收後會顯示結果、退回原因與批注。</div>
     </section>`;
   }
   const rows = reviews
     .map((review) => {
-      const scores = review.rubric_scores || {};
+      const reasons = Array.isArray(review.reasons) ? review.reasons : [];
       return `<tr>
         <td class="cell-date">${escapeHtml(formatDateTime(review.created_at))}</td>
         <td>${escapeHtml(review.reviewer || "匿名")}</td>
-        ${REVIEW_SCORE_FIELDS.map(
-          ([key]) =>
-            `<td class="cell-number"><strong class="qb-score-value ${scoreValueTone(
-              scores[key],
-            )}">${escapeHtml(scores[key] ?? "—")}</strong></td>`,
-        ).join("")}
         <td>${statusBadge(
           review.decision === "approved" ? "accepted" : review.decision,
+        )}</td>
+        <td>${escapeHtml(
+          reasons
+            .map((code) => REVIEW_REASON_LABELS[code] || code)
+            .join("、") || "—",
         )}</td>
         <td class="qb-score-comment">${escapeHtml(review.comment || "—")}</td>
       </tr>`;
@@ -242,10 +232,8 @@ function reviewScoresHistoryMarkup(item) {
           <tr>
             <th scope="col">時間</th>
             <th scope="col">審核者</th>
-            ${REVIEW_SCORE_FIELDS.map(
-              ([, label]) => `<th scope="col" class="cell-number">${label}</th>`,
-            ).join("")}
             <th scope="col">結果</th>
+            <th scope="col">退回原因</th>
             <th scope="col">批注</th>
           </tr>
         </thead>
@@ -261,6 +249,7 @@ function manualFormMarkup(item) {
       <span class="side-card-title">${icon("edit", 14)}編輯題目 #${item.id}</span>
       <button class="btn btn-ghost btn-sm" type="button" data-qb-action="new">取消編輯</button>
     </div>
+    ${reviewReturnNoteMarkup(item)}
     <form class="qb-form" data-qb-form="create" id="qb-create-form">
       <input type="hidden" name="item_id" value="${item.id}" />
       <label class="field qb-wide">
@@ -317,7 +306,7 @@ function manualFormMarkup(item) {
       </div>
       <div class="qb-form-hint">修改已存在的題目會建立新版本；已核准題目修改後會回到待審，需重新驗收。</div>
     </form>
-    ${reviewScoresHistoryMarkup(item)}
+    ${reviewHistoryMarkup(item)}
     ${importMarkup()}
   </section>`;
 }
@@ -326,39 +315,29 @@ function createFormMarkup(item, state) {
   return item ? manualFormMarkup(item) : aiCreateFormMarkup(state);
 }
 
-function scoreValueTone(value) {
-  const score = Number(value);
-  if (!Number.isFinite(score) || score <= 0) return "";
-  if (score >= 4) return "is-green";
-  if (score === 3) return "is-yellow";
-  return "is-red";
-}
-
-const ITEM_SCORE_FIELDS = [
-  ["clarity", "題目清晰"],
-  ["labels", "法條標注"],
-  ["answer", "參考答案"],
-  ["difficulty", "難度與標籤"],
-  ["overall", "整體"],
-];
-
-function latestReviewScoresMarkup(item) {
+function latestReviewSummaryMarkup(item) {
   const review = item?.latest_review || item?.reviews?.[0] || null;
   if (!review) {
-    return `<div class="qb-latest-scores is-empty">尚無人工驗收評分</div>`;
+    return `<div class="qb-latest-review is-empty">尚無人工驗收紀錄</div>`;
   }
-  const scores = review.rubric_scores || {};
-  return `<div class="qb-latest-scores" title="${escapeHtml(
+  const reasons = Array.isArray(review.reasons) ? review.reasons : [];
+  return `<div class="qb-latest-review" title="${escapeHtml(
     `${formatDateTime(review.created_at)} · ${review.reviewer || "匿名"}`,
   )}">
-    <span class="qb-latest-scores-label">最新評分</span>
-    ${ITEM_SCORE_FIELDS.map(
-      ([key, label]) =>
-        `<span>${label} <strong class="qb-score-value ${scoreValueTone(
-          scores[key],
-        )}">${escapeHtml(scores[key] ?? "—")}</strong></span>`,
-    ).join("")}
-    <span class="qb-latest-scores-meta">${escapeHtml(
+    <span class="qb-latest-review-label">最近驗收</span>
+    ${statusBadge(review.decision === "approved" ? "accepted" : review.decision)}
+    ${reasons
+      .map(
+        (code) =>
+          `<span class="chip">${escapeHtml(REVIEW_REASON_LABELS[code] || code)}</span>`,
+      )
+      .join("")}
+    ${
+      review.comment
+        ? `<span class="qb-latest-review-comment">${escapeHtml(review.comment)}</span>`
+        : ""
+    }
+    <span class="qb-latest-review-meta">${escapeHtml(
       review.reviewer || "匿名",
     )} · ${escapeHtml(formatDateTime(review.created_at))}</span>
   </div>`;
@@ -401,7 +380,7 @@ function itemCardMarkup(item) {
                <button class="btn btn-ghost btn-sm" type="button" data-qb-action="delete" data-id="${item.id}">${icon("trash", 13)}<span>刪除</span></button>`
         }
       </div>
-      ${latestReviewScoresMarkup(item)}
+      ${latestReviewSummaryMarkup(item)}
     </div>
   </article>`;
 }
@@ -531,53 +510,87 @@ function manageMarkup(state) {
 }
 
 const REVIEW_FILTERS = [
-  ["queue", "待審／退回"],
+  ["pending", "待審"],
+  ["changes", "退回待修"],
   ["accepted", "已核准"],
-  ["rejected", "已拒絕"],
-  ["draft", "草稿"],
 ];
+
+const REVIEW_MORE_FILTERS = [
+  ["draft", "草稿"],
+  ["rejected", "已拒絕"],
+];
+
+const REVIEW_REASONS = [
+  ["question_unclear", "題目不清楚"],
+  ["labels_wrong", "法條標注有誤"],
+  ["answer_wrong", "參考答案有誤"],
+  ["difficulty_wrong", "難度或標籤不對"],
+  ["other", "其他"],
+];
+
+const REVIEW_REASON_LABELS = Object.fromEntries(
+  REVIEW_REASONS.map(([code, label]) => [code, label]),
+);
+
+function reviewStatuses(filter) {
+  const mapping = {
+    pending: ["pending_review"],
+    changes: ["changes_requested"],
+    accepted: ["accepted"],
+    draft: ["draft"],
+    rejected: ["rejected"],
+  };
+  return mapping[filter] || mapping.pending;
+}
 
 function reviewCounts(state) {
   const stats = state.stats || {};
   return {
-    queue:
-      Number(stats.pending_review || 0) + Number(stats.changes_requested || 0),
+    pending: Number(stats.pending_review || 0),
+    changes: Number(stats.changes_requested || 0),
     accepted: Number(stats.accepted || 0),
-    rejected: Number(stats.rejected || 0),
     draft: Number(stats.draft || 0),
+    rejected: Number(stats.rejected || 0),
   };
 }
 
+function reviewFilterLabel(filter) {
+  const entry = [...REVIEW_FILTERS, ...REVIEW_MORE_FILTERS].find(
+    ([key]) => key === filter,
+  );
+  return entry ? entry[1] : "待審";
+}
+
 function reviewEmptyMarkup(state, counts) {
-  const filter = state.reviewFilter || "queue";
+  const filter = state.reviewFilter || "pending";
   const copy = {
-    queue: {
-      title: "目前沒有待審或退回修改的題目。",
-      text: counts.accepted
-        ? `已有 ${formatNumber(counts.accepted)} 題核准。新題目建立後會自動送審，也可以切換到「已核准」重新驗收既有題目。`
-        : "建立題目後會預設送交人工驗收；若只想先保存，建立時取消勾選「立即送審」即可存成草稿。",
+    pending: {
+      title: "目前沒有待審題目。",
+      text: "新題目或修改後的題目會進入待審；有問題的題目請用「退回」標記原因，讓它移到退回待修。",
+    },
+    changes: {
+      title: "目前沒有退回待修的題目。",
+      text: "被退回的題目會留在這裡；修改並存檔後會自動回到待審，版本號也會增加。",
     },
     accepted: {
       title: "目前沒有已核准題目。",
-      text: "題目通過人工驗收後會列在這裡；也可以在題庫管理按「送審」送出驗收。",
-    },
-    rejected: {
-      title: "目前沒有已拒絕題目。",
-      text: "被拒絕的題目會保留在題庫中，可修改後重新送審。",
+      text: "題目通過人工驗收後會列在這裡；也可以在題庫管理按「送審」重新驗收。",
     },
     draft: {
       title: "目前沒有草稿題目。",
-      text: "建立題目時取消勾選「立即送審」就會存成草稿，之後可在題庫管理按「送審」。",
+      text: "建立題目時取消勾選「立即送審」就會存成草稿。",
     },
-  }[filter] || {
-    title: "目前沒有題目。",
-    text: "建立新題目後會出現在這裡。",
-  };
+    rejected: {
+      title: "目前沒有已拒絕題目。",
+      text: "不再採用的題目可刪除；歷史 benchmark 仍會保留 snapshot。",
+    },
+  }[filter] || { title: "目前沒有題目。", text: "建立新題目後會出現在這裡。" };
   const actions = [
-    filter !== "draft"
-      ? `<button class="btn btn-primary btn-sm" type="button" data-qb-action="new">${icon("plus", 13)}<span>新增題目</span></button>`
+    `<button class="btn btn-primary btn-sm" type="button" data-qb-action="new">${icon("plus", 13)}<span>新增題目</span></button>`,
+    filter === "pending" && counts.changes
+      ? `<button class="btn btn-secondary btn-sm" type="button" data-qb-action="review-filter" data-filter="changes">${icon("history", 13)}<span>查看退回待修 ${formatNumber(counts.changes)}</span></button>`
       : "",
-    filter === "queue" && counts.accepted
+    filter === "pending" && counts.accepted
       ? `<button class="btn btn-secondary btn-sm" type="button" data-qb-action="review-filter" data-filter="accepted">${icon("shield", 13)}<span>查看已核准 ${formatNumber(counts.accepted)}</span></button>`
       : "",
     `<button class="btn btn-secondary btn-sm" type="button" data-qb-action="go-manage">${icon("database", 13)}<span>前往題庫管理</span></button>`,
@@ -594,12 +607,31 @@ function reviewEmptyMarkup(state, counts) {
   </div>`;
 }
 
-function reviewFilterLabel(filter) {
-  const entry = REVIEW_FILTERS.find(([key]) => key === filter);
-  return entry ? entry[1] : "待審／退回";
+function reviewReasonLabels(item) {
+  const reasons = Array.isArray(item?.latest_review?.reasons)
+    ? item.latest_review.reasons
+    : [];
+  return reasons
+    .map((code) => REVIEW_REASON_LABELS[code] || code)
+    .filter(Boolean);
 }
 
 function reviewItemRowMarkup(item, selected) {
+  const reasons = reviewReasonLabels(item);
+  const precheckWarning =
+    item.status === "pending_review" && item.precheck?.passed === false;
+  const flags = [
+    precheckWarning
+      ? `<span class="qb-review-flag is-warn">${icon("alert", 10)}預檢</span>`
+      : "",
+    reasons.length
+      ? `<span class="qb-review-flag">${escapeHtml(
+          reasons.slice(0, 2).join("、"),
+        )}${reasons.length > 2 ? "…" : ""}</span>`
+      : "",
+  ]
+    .filter(Boolean)
+    .join("");
   return `<button class="qb-review-item${selected ? " is-active" : ""}" type="button" data-qb-action="select-review-item" data-id="${item.id}" aria-pressed="${selected ? "true" : "false"}">
     <span class="qb-review-item-top">
       <span class="qb-id">#${item.id}</span>
@@ -613,11 +645,76 @@ function reviewItemRowMarkup(item, selected) {
       ${statusBadge(item.status)}
     </span>
     <strong>${escapeHtml(item.question)}</strong>
+    ${flags ? `<span class="qb-review-item-flags">${flags}</span>` : ""}
   </button>`;
 }
 
+function reviewPrecheckMarkup(item) {
+  const precheck = item.precheck || {};
+  const checks = Array.isArray(precheck.checks) ? precheck.checks : [];
+  if (!checks.length) return "";
+  const missing = Array.isArray(precheck.missing_citations)
+    ? precheck.missing_citations
+    : [];
+  return `<div class="qb-precheck ${precheck.passed ? "is-ok" : "is-warn"}">
+    <div class="qb-precheck-head">
+      ${icon(precheck.passed ? "check" : "alert", 13)}
+      <strong>${precheck.passed ? "系統預檢通過" : "系統預檢有警示"}</strong>
+    </div>
+    <div class="qb-precheck-list">
+      ${checks
+        .map(
+          (check) =>
+            `<span class="qb-precheck-item ${check.passed ? "is-ok" : "is-warn"}">${icon(
+              check.passed ? "check" : "alert",
+              11,
+            )}${escapeHtml(check.label || check.key || "")}</span>`,
+        )
+        .join("")}
+    </div>
+    ${
+      missing.length
+        ? `<div class="qb-precheck-missing">未引用：${escapeHtml(
+            missing.join("、"),
+          )}</div>`
+        : ""
+    }
+  </div>`;
+}
+
+function reviewReturnNoteMarkup(item) {
+  if (item.status !== "changes_requested") return "";
+  const review = item.latest_review;
+  if (!review) return "";
+  const reasons = reviewReasonLabels(item);
+  return `<div class="qb-review-return-note">
+    <div class="qb-review-return-note-head">
+      ${icon("history", 13)}
+      <strong>上次退回</strong>
+      <span>${escapeHtml(formatDateTime(review.created_at))} · ${escapeHtml(
+        review.reviewer || "匿名",
+      )}</span>
+    </div>
+    ${
+      reasons.length
+        ? `<div class="chips">${reasons
+            .map((label) => `<span class="chip">${escapeHtml(label)}</span>`)
+            .join("")}</div>`
+        : ""
+    }
+    ${review.comment ? `<p>${escapeHtml(review.comment)}</p>` : ""}
+  </div>`;
+}
+
+function reviewReasonChipsMarkup() {
+  return REVIEW_REASONS.map(
+    ([code, label]) =>
+      `<label class="qb-reason-chip"><input type="checkbox" name="reasons" value="${code}" /><span>${escapeHtml(label)}</span></label>`,
+  ).join("");
+}
+
 function reviewDetailPaneMarkup(item) {
-  return `<article class="qb-review-pane-card">
+  return `<article class="qb-review-pane-card qb-review-decision">
     <div class="qb-review-pane-head">
       <div class="qb-review-pane-title">
         <span class="qb-review-item-meta">#${item.id} · v${item.version} · ${escapeHtml(TYPE_LABELS[item.question_type] || item.question_type)} · ${escapeHtml(DIFFICULTY_LABELS[item.difficulty] || item.difficulty)}</span>
@@ -625,34 +722,71 @@ function reviewDetailPaneMarkup(item) {
       </div>
       <div class="qb-review-pane-side">
         ${statusBadge(item.status)}
-        <div class="qb-actions">
-          <button class="btn btn-secondary btn-sm" type="button" data-qb-action="edit" data-id="${item.id}">${icon("edit", 13)}<span>編輯</span></button>
-          <button class="btn btn-ghost btn-sm" type="button" data-qb-action="delete" data-id="${item.id}">${icon("trash", 13)}<span>刪除</span></button>
-        </div>
+        <details class="qb-review-actions-more">
+          <summary aria-label="更多操作" title="更多操作">⋯</summary>
+          <div class="qb-review-actions-menu">
+            <button class="btn btn-ghost btn-sm" type="button" data-qb-action="edit" data-id="${item.id}">${icon("edit", 12)}<span>編輯</span></button>
+            <button class="btn btn-ghost btn-sm" type="button" data-qb-action="delete" data-id="${item.id}">${icon("trash", 12)}<span>刪除</span></button>
+          </div>
+        </details>
       </div>
     </div>
-    <div class="qb-fingerprint mono">fingerprint ${escapeHtml(item.fingerprint?.slice(0, 16) || "—")}</div>
-    ${labelsMarkup(item)}
-    ${item.review_comment ? `<div class="qb-review-note"><span class="summary-label">最近批注${item.reviewed_by ? ` · ${escapeHtml(item.reviewed_by)}` : ""}</span><p>${escapeHtml(item.review_comment)}</p></div>` : ""}
-    ${item.reference_answer ? `<div class="qb-reference"><span class="summary-label">參考答案</span><p>${escapeHtml(item.reference_answer)}</p></div>` : ""}
+
+    ${reviewReturnNoteMarkup(item)}
+
+    <div class="qb-review-decision-body">
+      <section class="qb-review-block">
+        <div class="qb-review-block-label">參考答案</div>
+        ${
+          item.reference_answer
+            ? `<p class="qb-review-answer">${escapeHtml(item.reference_answer)}</p>`
+            : `<p class="qb-review-missing">${icon("alert", 12)} 尚未提供參考答案，核准前請先確認。</p>`
+        }
+      </section>
+      <section class="qb-review-block">
+        <div class="qb-review-block-label">標注法規／條文</div>
+        ${labelsMarkup(item)}
+        ${reviewPrecheckMarkup(item)}
+      </section>
+    </div>
+
     <form class="qb-review-form" data-qb-form="review" data-id="${item.id}">
-      <div class="qb-score-grid">
-        ${[
-          ["clarity", "題目清晰"],
-          ["labels", "法條標注"],
-          ["answer", "參考答案"],
-          ["difficulty", "難度與標籤"],
-          ["overall", "整體"],
-        ].map(([key, label]) => scoreCellsMarkup({ name: `score_${key}`, label, value: 4 })).join("")}
+      <div class="qb-review-primary-actions">
+        <button class="btn btn-primary qb-review-approve" type="button" data-qb-action="decide" data-decision="approved" aria-keyshortcuts="A">${icon("check", 14)}<span>核准</span><kbd>A</kbd></button>
+        <button class="btn btn-secondary qb-review-return-toggle" type="button" data-qb-action="toggle-return" aria-keyshortcuts="R">${icon("edit", 14)}<span>退回…</span><kbd>R</kbd></button>
       </div>
-      <label class="field"><span class="field-label">批注</span><textarea class="input" name="comment" rows="3" placeholder="標註理由、需要修改的欄位，或驗收結論。"></textarea></label>
-      <div class="qb-actions qb-review-decisions">
-        <button class="btn btn-primary btn-sm" type="button" data-qb-action="decide" data-decision="approved">${icon("check", 13)}<span>核准</span></button>
-        <button class="btn btn-secondary btn-sm" type="button" data-qb-action="decide" data-decision="changes_requested">${icon("edit", 13)}<span>退回修改</span></button>
-        <button class="btn btn-ghost btn-sm" type="button" data-qb-action="decide" data-decision="rejected">${icon("x", 13)}<span>拒絕</span></button>
+      <div class="qb-review-return" data-qb-return-panel hidden>
+        <div class="qb-review-reason-grid">${reviewReasonChipsMarkup()}</div>
+        <label class="field"><span class="field-label">退回說明（選填）</span><textarea class="input" name="return_comment" rows="2" placeholder="一行說明要修改的地方。"></textarea></label>
+        <div class="qb-actions">
+          <button class="btn btn-primary btn-sm" type="button" data-qb-action="decide" data-decision="changes_requested">${icon("send", 13)}<span>確認退回</span></button>
+          <button class="btn btn-ghost btn-sm" type="button" data-qb-action="cancel-return">取消</button>
+        </div>
       </div>
+      <details class="qb-review-note">
+        <summary>加註（選填）</summary>
+        <textarea class="input" name="note" rows="2" placeholder="核准時的備註。"></textarea>
+      </details>
     </form>
-    ${reviewScoresHistoryMarkup(item)}
+
+    <details class="qb-review-meta">
+      <summary>詳細資訊</summary>
+      <div class="qb-review-meta-grid">
+        <span>Fingerprint</span><code class="mono">${escapeHtml(item.fingerprint || "—")}</code>
+        <span>建立</span><span>${escapeHtml(formatDateTime(item.created_at))}</span>
+        <span>更新</span><span>${escapeHtml(formatDateTime(item.updated_at))}</span>
+        ${
+          item.stale_reason
+            ? `<span>Stale</span><span class="qb-stale">${escapeHtml(item.stale_reason)}</span>`
+            : ""
+        }
+        ${
+          item.latest_review
+            ? `<span>最近驗收</span><span>${escapeHtml(formatDateTime(item.latest_review.created_at))} · ${escapeHtml(item.latest_review.reviewer || "匿名")}</span>`
+            : ""
+        }
+      </div>
+    </details>
   </article>`;
 }
 
@@ -661,7 +795,7 @@ function reviewPlaceholderMarkup() {
     <span class="qb-empty-icon">${icon("info", 18)}</span>
     <div class="qb-empty-copy">
       <strong>從左側選擇題目</strong>
-      <p>點選題目後，這裡會顯示題幹、預期標註、參考答案與核准選項。</p>
+      <p>先看參考答案與標注；沒問題按「核准」會自動跳下一題，有問題按「退回」。J／K 可上下切題。</p>
     </div>
   </div>`;
 }
@@ -669,18 +803,55 @@ function reviewPlaceholderMarkup() {
 function reviewPanelMarkup(state) {
   const selected = state.reviewDetail;
   const counts = reviewCounts(state);
-  const filter = state.reviewFilter || "queue";
-  const filters = REVIEW_FILTERS.map(
+  const filter = state.reviewFilter || "pending";
+  const tabs = REVIEW_FILTERS.map(
     ([key, label]) =>
       `<button class="chip qb-review-tab${filter === key ? " is-active" : ""}" type="button" role="tab" aria-selected="${filter === key ? "true" : "false"}" data-qb-action="review-filter" data-filter="${key}"><span>${label}</span><span class="qb-review-tab-count">${formatNumber(counts[key] || 0)}</span></button>`,
   ).join("");
+  const moreActive = REVIEW_MORE_FILTERS.some(([key]) => key === filter)
+    ? filter
+    : "";
+  const moreMarkup = `<label class="qb-review-more">
+    <select class="select" data-qb-review-more aria-label="更多驗收狀態">
+      <option value="">更多…</option>
+      ${REVIEW_MORE_FILTERS.map(
+        ([key, label]) =>
+          `<option value="${key}" ${moreActive === key ? "selected" : ""}>${escapeHtml(label)} (${formatNumber(counts[key] || 0)})</option>`,
+      ).join("")}
+    </select>
+  </label>`;
+  const eligible = state.reviewItems.filter(
+    (item) => item.status === "pending_review" && item.precheck?.passed === true,
+  );
+  const batchButton =
+    filter === "pending" && eligible.length
+      ? `<button class="btn btn-secondary btn-sm qb-review-batch" type="button" data-qb-action="batch-approve">${icon("check", 13)}<span>批次核准預檢通過 ${formatNumber(eligible.length)}</span></button>`
+      : "";
+  const reasonStats = {};
+  if (filter === "changes") {
+    for (const item of state.reviewItems) {
+      for (const code of item.latest_review?.reasons || []) {
+        reasonStats[code] = (reasonStats[code] || 0) + 1;
+      }
+    }
+  }
+  const topReasons = Object.entries(reasonStats)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 4);
+  const reasonSummary = topReasons.length
+    ? `<div class="qb-review-reason-summary">${icon("alert", 12)}<span>常見退回原因：${topReasons
+        .map(
+          ([code, count]) =>
+            `${escapeHtml(REVIEW_REASON_LABELS[code] || code)} ${formatNumber(count)}`,
+        )
+        .join(" · ")}</span></div>`
+    : filter === "changes" && state.reviewItems.length
+      ? `<div class="qb-review-reason-summary">${icon("info", 12)}<span>這些是舊的退回資料，當時只有自由文字批注；新的退回會記錄結構化原因。</span></div>`
+      : "";
   const listMarkup = state.reviewItems.length
     ? state.reviewItems
         .map((item) =>
-          reviewItemRowMarkup(
-            item,
-            Number(selected?.id) === Number(item.id),
-          ),
+          reviewItemRowMarkup(item, Number(selected?.id) === Number(item.id)),
         )
         .join("")
     : `<div class="qb-empty qb-empty-compact">${icon("info", 16)}<span>目前沒有${escapeHtml(reviewFilterLabel(filter))}題目。</span></div>`;
@@ -691,13 +862,18 @@ function reviewPanelMarkup(state) {
       : reviewEmptyMarkup(state, counts);
   return `<section class="report-card qb-card qb-review-card">
     <div class="side-card-head">
-      <span class="side-card-title">${icon("shield", 14)}題庫人工驗收批注</span>
-      <span class="badge ${counts.queue ? "badge-warn" : "badge-neutral"}">待審 ${formatNumber(counts.queue)}</span>
+      <span class="side-card-title">${icon("shield", 14)}題庫人工驗收</span>
+      <span class="badge ${counts.pending ? "badge-warn" : "badge-neutral"}">待審 ${formatNumber(counts.pending)}</span>
     </div>
-    <p class="qb-review-hint">新題目建立或修改後會進入待審；點選左側題目即可在右側查看內容、核准、退回或刪除。</p>
+    <p class="qb-review-hint">先看參考答案與標注。核准只需一次點擊，會自動跳下一題；有問題再按「退回」選原因。系統預檢只是輔助，不會自動核准。</p>
+    <div class="qb-review-toolbar">
+      <div class="qb-review-tabs" role="tablist" aria-label="驗收狀態">${tabs}</div>
+      ${moreMarkup}
+      ${batchButton}
+    </div>
+    ${reasonSummary}
     <div class="qb-review-split">
       <aside class="qb-review-list-pane" aria-label="驗收題目清單">
-        <div class="qb-review-tabs" role="tablist" aria-label="驗收狀態">${filters}</div>
         <div class="qb-review-list">${listMarkup}</div>
       </aside>
       <section class="qb-review-detail-pane" aria-live="polite">${detailMarkup}</section>
@@ -1176,16 +1352,6 @@ function suiteMarkup(state) {
   </section>`;
 }
 
-function reviewScores(form) {
-  const values = {};
-  for (const key of ["clarity", "labels", "answer", "difficulty", "overall"]) {
-    const input = form.querySelector(`[name="score_${key}"]`);
-    const number = Number(input?.value);
-    if (Number.isFinite(number)) values[key] = Math.max(1, Math.min(5, Math.round(number)));
-  }
-  return values;
-}
-
 function readCreatePayload(form) {
   const data = new FormData(form);
   return {
@@ -1247,7 +1413,7 @@ export function createQuestionBankController(
     suiteManageOpen: false,
     reviewItems: [],
     reviewDetail: null,
-    reviewFilter: "queue",
+    reviewFilter: "pending",
     rotations: [],
     rotationCoverage: {},
   };
@@ -1580,32 +1746,36 @@ export function createQuestionBankController(
     }
   };
 
-  const loadReview = async () => {
+  const loadReview = async ({ advanceFromId = 0 } = {}) => {
     const target = panel("review");
     if (!target) return;
     beginPanelLoad(target, "讀取驗收題目中…");
-    const filter = state.reviewFilter || "queue";
-    const statuses =
-      filter === "queue"
-        ? ["pending_review", "changes_requested"]
-        : filter === "accepted"
-          ? ["accepted"]
-          : filter === "rejected"
-            ? ["rejected"]
-            : ["draft"];
+    const filter = state.reviewFilter || "pending";
+    const statuses = reviewStatuses(filter);
+    const previousIds = state.reviewItems.map((item) => Number(item.id));
     try {
       const results = await Promise.all(
         statuses.map((status) => api.questionBankItems({ status }, 200, 0)),
       );
       state.reviewItems = results.flatMap((result) => result.items || []);
       state.stats = results[0]?.stats || state.stats;
-      const currentId = Number(state.reviewDetail?.id || 0);
-      const stillListed = state.reviewItems.some(
-        (item) => Number(item.id) === currentId,
-      );
-      const selectedId = stillListed
-        ? currentId
-        : Number(state.reviewItems[0]?.id || 0);
+      let selectedId = 0;
+      if (advanceFromId) {
+        const oldIndex = previousIds.indexOf(Number(advanceFromId));
+        const nextIndex =
+          oldIndex >= 0
+            ? Math.min(oldIndex, Math.max(0, state.reviewItems.length - 1))
+            : 0;
+        selectedId = Number(state.reviewItems[nextIndex]?.id || 0);
+      } else {
+        const currentId = Number(state.reviewDetail?.id || 0);
+        const stillListed = state.reviewItems.some(
+          (item) => Number(item.id) === currentId,
+        );
+        selectedId = stillListed
+          ? currentId
+          : Number(state.reviewItems[0]?.id || 0);
+      }
       state.reviewDetail = selectedId
         ? await api.questionBankItem(selectedId)
         : null;
@@ -1655,8 +1825,10 @@ export function createQuestionBankController(
     const status = item?.status;
     if (["accepted", "rejected", "draft"].includes(status)) {
       state.reviewFilter = status;
+    } else if (status === "changes_requested") {
+      state.reviewFilter = "changes";
     } else if (status) {
-      state.reviewFilter = "queue";
+      state.reviewFilter = "pending";
     }
     navigate("review");
   };
@@ -1741,26 +1913,42 @@ export function createQuestionBankController(
   const handleReviewDecision = async (form, decision) => {
     const itemId = Number(form.dataset.id || 0);
     if (!itemId) return;
+    const isReturn = decision === "changes_requested";
+    const reasons = isReturn
+      ? Array.from(form.querySelectorAll('input[name="reasons"]:checked')).map(
+          (input) => String(input.value || "").trim(),
+        )
+      : [];
+    const comment = isReturn
+      ? String(form.querySelector('[name="return_comment"]')?.value || "").trim()
+      : String(form.querySelector('[name="note"]')?.value || "").trim();
+    if (isReturn && !reasons.length && !comment) {
+      toast("請選擇至少一個退回原因，或填寫一行說明。", "warn", 5200);
+      form.querySelector('input[name="reasons"]')?.focus();
+      return;
+    }
     try {
       await api.reviewQuestionBankItem(itemId, {
         decision,
         reviewer: currentReviewer(),
-        rubric_scores: reviewScores(form),
-        comment: String(form.querySelector('[name="comment"]')?.value || ""),
+        reasons,
+        comment,
       });
       toast(
         decision === "approved"
-          ? "題目已核准。"
-          : decision === "changes_requested"
-            ? "已退回修改。"
-            : "題目已拒絕。",
+          ? "題目已核准，跳到下一題。"
+          : "已退回並記錄原因，跳到下一題。",
         decision === "approved" ? "ok" : "info",
       );
       await loadStats();
-      await loadReview();
+      await loadReview({ advanceFromId: itemId });
     } catch (error) {
       const detail = error.detail || error.payload?.detail;
-      const message = detail?.errors?.join(" · ") || detail?.message || error.message || "驗收失敗。";
+      const message =
+        detail?.errors?.join(" · ") ||
+        detail?.message ||
+        error.message ||
+        "驗收失敗。";
       toast(message, "danger", 8000);
     }
   };
@@ -1880,16 +2068,22 @@ export function createQuestionBankController(
     if (action === "review-ai-item") {
       const item = state.aiResult?.item;
       if (!item) return;
-      state.reviewFilter = "queue";
+      state.reviewFilter = "pending";
       state.reviewDetail = item;
       navigate("review");
       return;
     }
     if (action === "review-filter") {
-      const filter = String(button.dataset.filter || "queue");
-      state.reviewFilter = ["queue", "accepted", "rejected", "draft"].includes(filter)
+      const filter = String(button.dataset.filter || "pending");
+      state.reviewFilter = [
+        "pending",
+        "changes",
+        "accepted",
+        "draft",
+        "rejected",
+      ].includes(filter)
         ? filter
-        : "queue";
+        : "pending";
       state.reviewDetail = null;
       await loadReview();
       return;
@@ -2121,6 +2315,71 @@ export function createQuestionBankController(
       }
       return;
     }
+    if (action === "toggle-return") {
+      const form = button.closest("form[data-qb-form='review']");
+      const returnPanel = form?.querySelector("[data-qb-return-panel]");
+      if (!returnPanel) return;
+      const opening = Boolean(returnPanel.hidden);
+      returnPanel.hidden = !opening;
+      button.setAttribute("aria-expanded", opening ? "true" : "false");
+      if (opening) returnPanel.querySelector('input[name="reasons"]')?.focus();
+      return;
+    }
+    if (action === "cancel-return") {
+      const form = button.closest("form[data-qb-form='review']");
+      const returnPanel = form?.querySelector("[data-qb-return-panel]");
+      if (returnPanel) returnPanel.hidden = true;
+      form
+        ?.querySelectorAll('input[name="reasons"]:checked')
+        .forEach((input) => {
+          input.checked = false;
+        });
+      const comment = form?.querySelector('[name="return_comment"]');
+      if (comment) comment.value = "";
+      return;
+    }
+    if (action === "batch-approve") {
+      const eligible = state.reviewItems.filter(
+        (item) =>
+          item.status === "pending_review" &&
+          item.precheck?.passed === true,
+      );
+      if (!eligible.length) return;
+      if (
+        !window.confirm(
+          `批次核准 ${formatNumber(eligible.length)} 題系統預檢通過的題目？`,
+        )
+      ) {
+        return;
+      }
+      button.disabled = true;
+      let approved = 0;
+      try {
+        for (const item of eligible) {
+          await api.reviewQuestionBankItem(item.id, {
+            decision: "approved",
+            reviewer: currentReviewer(),
+            reasons: [],
+            comment: "系統預檢通過，批次核准。",
+          });
+          approved += 1;
+        }
+        toast(`已批次核准 ${formatNumber(approved)} 題。`, "ok", 4200);
+      } catch (error) {
+        toast(
+          `批次核准中斷，已核准 ${formatNumber(approved)} 題：${
+            error.message || "請稍後再試。"
+          }`,
+          "danger",
+          8000,
+        );
+      } finally {
+        button.disabled = false;
+        await loadStats();
+        await loadReview();
+      }
+      return;
+    }
     if (action === "decide") {
       const form = button.closest("form[data-qb-form='review']");
       if (form) {
@@ -2163,6 +2422,15 @@ export function createQuestionBankController(
     );
     if (filterSelect) {
       filterSelect.form.requestSubmit();
+      return;
+    }
+    const moreSelect = event.target.closest?.("[data-qb-review-more]");
+    if (moreSelect) {
+      const filter = String(moreSelect.value || "");
+      if (!filter) return;
+      state.reviewFilter = filter;
+      state.reviewDetail = null;
+      await loadReview();
       return;
     }
     const select = event.target.closest?.("[data-qb-suite-select]");
@@ -2220,10 +2488,75 @@ export function createQuestionBankController(
     }
   };
 
+  const onReviewKeydown = (event) => {
+    if (state.tab !== "review") return;
+    const reviewPanel = panel("review");
+    if (!reviewPanel || reviewPanel.hidden) return;
+    if (String(event.key || "").toLowerCase() === "escape") {
+      const returnPanel = reviewPanel.querySelector("[data-qb-return-panel]");
+      if (returnPanel && !returnPanel.hidden) {
+        returnPanel.hidden = true;
+        event.preventDefault();
+      }
+      return;
+    }
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (
+      event.target?.closest?.(
+        "input, textarea, select, [contenteditable='true']",
+      )
+    ) {
+      return;
+    }
+    const key = String(event.key || "").toLowerCase();
+    if (key === "a") {
+      const returnPanel = reviewPanel.querySelector("[data-qb-return-panel]");
+      if (returnPanel && !returnPanel.hidden) return;
+      const approve = reviewPanel.querySelector(
+        "[data-qb-action='decide'][data-decision='approved']",
+      );
+      if (approve) {
+        event.preventDefault();
+        approve.click();
+      }
+      return;
+    }
+    if (key === "r") {
+      const toggle = reviewPanel.querySelector(
+        "[data-qb-action='toggle-return']",
+      );
+      if (toggle) {
+        event.preventDefault();
+        toggle.click();
+      }
+      return;
+    }
+    if (key === "j" || key === "k") {
+      if (!state.reviewItems.length) return;
+      const currentIndex = state.reviewItems.findIndex(
+        (item) => Number(item.id) === Number(state.reviewDetail?.id),
+      );
+      const delta = key === "j" ? 1 : -1;
+      const nextIndex =
+        currentIndex < 0
+          ? 0
+          : Math.min(
+              state.reviewItems.length - 1,
+              Math.max(0, currentIndex + delta),
+            );
+      const next = state.reviewItems[nextIndex];
+      if (next && Number(next.id) !== Number(state.reviewDetail?.id)) {
+        event.preventDefault();
+        void selectReviewItem(next.id);
+      }
+    }
+  };
+
   root.addEventListener("click", onClick);
   root.addEventListener("submit", onSubmit);
   root.addEventListener("change", onChange);
   root.addEventListener("toggle", onToggle, true);
+  document.addEventListener("keydown", onReviewKeydown);
   root.addEventListener("mouseover", onTagHover);
   root.addEventListener("mouseout", onTagLeave);
   root.addEventListener("input", onTagInput);
@@ -2253,6 +2586,7 @@ export function createQuestionBankController(
       root.removeEventListener("mouseout", onTagLeave);
       root.removeEventListener("input", onTagInput);
       root.removeEventListener("keydown", onTagKeydown);
+      document.removeEventListener("keydown", onReviewKeydown);
     },
     getStats: () => state.stats,
   };

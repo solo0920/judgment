@@ -2,6 +2,7 @@ import { api, apiUrl, subscribeRefresh } from "../api.js";
 import { demoLockMarkup, isDemoVisitor } from "../demo.js";
 import { judgmentStatsCardsMarkup } from "../judgment-stats.js";
 import {
+  TOOLTIP_DELAY_MS,
   escapeHtml,
   formatBytes,
   formatDateTime,
@@ -10,10 +11,25 @@ import {
   formatRelativeTime,
   icon,
   notice,
+  routeSubTab,
   safeUrl,
   setBusy,
+  setRouteSubTab,
   toast,
 } from "../utils.js";
+
+const PROCESSING_WORKFLOW_IDS = [
+  "overview",
+  "law_download",
+  "order_download",
+  "legal_index_versions",
+  "judgment_download",
+  "judgment_import",
+  "judgment_parquet",
+  "index_versions",
+  "normalize_courts",
+  "backfill_law_articles",
+];
 
 const OLLAMA_PRIORITY_WORKFLOWS = new Set([
   "legal_index_versions",
@@ -2702,69 +2718,43 @@ function workflowItems(snapshot) {
   ];
 }
 
-function workflowNavMarkup(snapshot, activeWorkflowId) {
-  const items = workflowItems(snapshot);
-  const dividerBefore = new Set([
-    "law_download",
-    "judgment_download",
-    "normalize_courts",
-  ]);
-  return `<div class="status-sidebar-head">
-      <div class="eyebrow">DATA WORKFLOWS</div>
-      <div class="status-sidebar-title">資料流程</div>
-    </div>
-    <nav class="status-tab-list" aria-label="資料處理工作流程">
-      ${items
-        .map((item) => {
-          const active = item.id === activeWorkflowId;
-          const iconName = WORKFLOW_ICONS[item.id] || "terminal";
-          const divider = dividerBefore.has(item.id)
-            ? '<div class="status-tab-divider" role="separator" aria-hidden="true"></div>'
-            : "";
-          const pendingCount = Number(item.pending_count) || 0;
-          const itemUpdateAvailable =
-            item.update_available && !isUpdateConsumed(item.id);
-          const updateCount =
-            Number(item.update_count) ||
-            (itemUpdateAvailable ? pendingCount : 0);
-          const showUpdateCount =
-            itemUpdateAvailable && updateCount > 0 && !item.activeRun;
-          const updateTitle = [
-            item.update_message ||
-              `${item.update_origin || "更新偵測"}找到 ${formatNumber(
-                updateCount,
-              )} 項可更新內容`,
-            item.update_origin ? `來源：${item.update_origin}` : "",
-            item.update_mechanism ? `機制：${item.update_mechanism}` : "",
-          ]
-            .filter(Boolean)
-            .join(" · ");
-          return `${divider}<button class="status-tab${active ? " is-active" : ""}" type="button"
-            data-processing-workflow="${escapeHtml(item.id)}"
-            ${active ? 'aria-current="page"' : ""}>
-            <span class="status-tab-icon">${icon(iconName, 15)}</span>
-            <span class="status-tab-copy">
-              <strong>${escapeHtml(item.label)}</strong>
-              <small>${escapeHtml(item.description || "")}</small>
-            </span>
-            ${
-              showUpdateCount
-                ? `<span class="badge badge-warn badge-mono processing-update-count" title="${escapeHtml(
-                    updateTitle,
-                  )}">${icon(
-                    item.id === "judgment_import" ? "download" : "refresh",
-                    10,
-                  )}${formatNumber(updateCount)}</span>`
-                : statusBadge(item.status)
-            }
-          </button>`;
-        })
-        .join("")}
-    </nav>
-    <div class="status-sidebar-foot">
-      <span>執行模式</span>
-      <span class="mono">${escapeHtml(snapshot.mode === "running" ? "執行中" : "待命")}</span>
-    </div>`;
+function workflowNavStatusMarkup(item) {
+  const pendingCount = Number(item.pending_count) || 0;
+  const itemUpdateAvailable =
+    item.update_available && !isUpdateConsumed(item.id);
+  const updateCount =
+    Number(item.update_count) || (itemUpdateAvailable ? pendingCount : 0);
+  const showUpdateCount = itemUpdateAvailable && updateCount > 0 && !item.activeRun;
+  if (!showUpdateCount) return statusBadge(item.status);
+  const updateTitle = [
+    item.update_message ||
+      `${item.update_origin || "更新偵測"}找到 ${formatNumber(
+        updateCount,
+      )} 項可更新內容`,
+    item.update_origin ? `來源：${item.update_origin}` : "",
+    item.update_mechanism ? `機制：${item.update_mechanism}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return `<span class="badge badge-warn badge-mono processing-update-count" title="${escapeHtml(
+    updateTitle,
+  )}">${icon(
+    item.id === "judgment_import" ? "download" : "refresh",
+    10,
+  )}${formatNumber(updateCount)}</span>`;
+}
+
+function syncWorkflowNav(snapshot) {
+  for (const item of workflowItems(snapshot)) {
+    const holder = document.querySelector(
+      `[data-processing-badge="${item.id}"]`,
+    );
+    if (holder) holder.innerHTML = workflowNavStatusMarkup(item);
+    const link = document.querySelector(
+      `[data-nav-group="processing"] [data-nav-tab="${item.id}"]`,
+    );
+    if (link && item.description) link.title = item.description;
+  }
 }
 
 function runMetaMarkup(run) {
@@ -5993,39 +5983,23 @@ export async function render(root) {
         </button>
       </div>
     </div>
-    <div class="status-layout processing-layout">
-      <aside class="status-sidebar processing-sidebar" aria-label="資料處理工作流程">
-        <div id="processing-workflows">
-          <div class="status-sidebar-head">
-            <div class="eyebrow">DATA WORKFLOWS</div>
-            <div class="skeleton skeleton-line" style="width:90px;height:18px"></div>
-          </div>
-          ${Array.from({ length: 7 })
-            .map(
-              () =>
-                `<div class="skeleton skeleton-line" style="width:100%;height:48px;margin-top:8px"></div>`,
-            )
-            .join("")}
-        </div>
-      </aside>
-      <section class="status-panel" id="processing-root">
-        <div class="processing-loading" role="status">
-          <span class="spinner" aria-hidden="true"></span>
-          <span>正在讀取處理狀態…</span>
-        </div>
-      </section>
-    </div>
+    <section class="status-panel processing-panel" id="processing-root">
+      <div class="processing-loading" role="status">
+        <span class="spinner" aria-hidden="true"></span>
+        <span>正在讀取處理狀態…</span>
+      </div>
+    </section>
   </section>`;
 
   const page = root.querySelector(".processing-page");
   const content = root.querySelector("#processing-root");
-  const workflowNav = root.querySelector("#processing-workflows");
   const stopButton = root.querySelector("#processing-stop");
   let stopRequested = false;
   const stageTooltip = document.createElement("div");
   stageTooltip.className = "processing-stage-tooltip";
   stageTooltip.hidden = true;
   page.appendChild(stageTooltip);
+  let stageTooltipTimer = 0;
 
   stageOperations = new Map();
   let disposed = false;
@@ -6033,8 +6007,11 @@ export async function render(root) {
   let actionBusy = false;
   let lastSnapshot = null;
   let lastMarkup = "";
-  let lastNavMarkup = "";
-  let activeWorkflowId = "overview";
+  let activeWorkflowId = routeSubTab(
+    "processing",
+    PROCESSING_WORKFLOW_IDS,
+    "overview",
+  );
   let judgmentStatus = null;
   let judgmentStatusLoading = false;
   let judgmentStatusError = null;
@@ -6489,11 +6466,8 @@ export async function render(root) {
           }
         }
       }
-      if (changed && workflowNav && lastSnapshot) {
-        morphMarkup(
-          workflowNav,
-          workflowNavMarkup(lastSnapshot, activeWorkflowId),
-        );
+      if (changed && lastSnapshot) {
+        syncWorkflowNav(lastSnapshot);
       }
     }
     syncJudgmentProgress();
@@ -7304,6 +7278,10 @@ export async function render(root) {
   };
 
   const clearStageHover = () => {
+    if (stageTooltipTimer) {
+      window.clearTimeout(stageTooltipTimer);
+      stageTooltipTimer = 0;
+    }
     if (!hoveredStageKey) return;
     hoveredStageKey = "";
     stageTooltip.hidden = true;
@@ -7397,6 +7375,19 @@ export async function render(root) {
     stageTooltip.style.top = `${Math.max(12, top)}px`;
   };
 
+  const scheduleStageTooltip = (target) => {
+    if (hoveredStageKey === (target.dataset.stageKey || "")) return;
+    if (stageTooltipTimer) {
+      window.clearTimeout(stageTooltipTimer);
+      stageTooltipTimer = 0;
+    }
+    stageTooltipTimer = window.setTimeout(() => {
+      stageTooltipTimer = 0;
+      if (disposed || !target.isConnected) return;
+      showStageTooltip(target);
+    }, TOOLTIP_DELAY_MS);
+  };
+
   const onStagePointerOver = (event) => {
     if (event.target.closest(".is-failure-tip")) {
       clearStageHover();
@@ -7406,7 +7397,7 @@ export async function render(root) {
     const target = event.target.closest("[data-stage-key]");
     if (!target || !content.contains(target)) return;
     if (target.contains(event.relatedTarget)) return;
-    showStageTooltip(target);
+    scheduleStageTooltip(target);
   };
 
   const onStagePointerOut = (event) => {
@@ -7571,11 +7562,7 @@ export async function render(root) {
           }
         }
       }
-      const navMarkup = workflowNavMarkup(snapshot, activeWorkflowId);
-      if (navMarkup !== lastNavMarkup) {
-        morphMarkup(workflowNav, navMarkup);
-        lastNavMarkup = navMarkup;
-      }
+      syncWorkflowNav(snapshot);
       const markup = panelMarkup(
         snapshot,
         activeWorkflowId,
@@ -7964,11 +7951,7 @@ export async function render(root) {
     }
     if (live.mode) lastSnapshot.mode = live.mode;
     if (live.generated_at) lastSnapshot.generated_at = live.generated_at;
-    const navMarkup = workflowNavMarkup(lastSnapshot, activeWorkflowId);
-    if (navMarkup !== lastNavMarkup) {
-      morphMarkup(workflowNav, navMarkup);
-      lastNavMarkup = navMarkup;
-    }
+    syncWorkflowNav(lastSnapshot);
     const markup = panelMarkup(
       lastSnapshot,
       activeWorkflowId,
@@ -8392,11 +8375,12 @@ export async function render(root) {
   };
 
   const selectWorkflow = (workflowId, { scroll = false } = {}) => {
-    activeWorkflowId = workflowId || "overview";
+    activeWorkflowId = PROCESSING_WORKFLOW_IDS.includes(workflowId)
+      ? workflowId
+      : "overview";
+    setRouteSubTab("processing", activeWorkflowId);
     if (lastSnapshot) {
-      const navMarkup = workflowNavMarkup(lastSnapshot, activeWorkflowId);
-      morphMarkup(workflowNav, navMarkup);
-      lastNavMarkup = navMarkup;
+      syncWorkflowNav(lastSnapshot);
       const markup = panelMarkup(
         lastSnapshot,
         activeWorkflowId,
@@ -8444,18 +8428,18 @@ export async function render(root) {
     }
   };
 
-  const onWorkflowClick = (event) => {
-    const button = event.target.closest("[data-processing-workflow]");
-    if (!button) return;
-    selectWorkflow(button.dataset.processingWorkflow || "overview");
-  };
-
   const onTimelineClick = (event) => {
     const button = event.target.closest("[data-timeline-workflow]");
     if (!button) return;
     event.preventDefault();
     selectWorkflow(button.dataset.timelineWorkflow || "", { scroll: true });
   };
+
+  const onSubnav = (event) => {
+    if (event.detail?.route !== "processing") return;
+    selectWorkflow(event.detail.tab || "overview");
+  };
+  window.addEventListener("judgment:subnav", onSubnav);
 
   const onStageToggle = (event) => {
     const indexDetails = event.target.closest?.(
@@ -8491,7 +8475,6 @@ export async function render(root) {
   };
 
   page.addEventListener("click", onClick);
-  workflowNav.addEventListener("click", onWorkflowClick);
   content.addEventListener("click", onTimelineClick);
   content.addEventListener("pointerover", onStagePointerOver);
   content.addEventListener("pointerout", onStagePointerOut);
@@ -8511,16 +8494,17 @@ export async function render(root) {
   });
   connectRefreshStream();
   await initialPaint;
+  if (activeWorkflowId !== "overview") selectWorkflow(activeWorkflowId);
 
   return () => {
     disposed = true;
+    window.removeEventListener("judgment:subnav", onSubnav);
     disconnectRefreshStream();
     if (demoTimer) {
       window.clearInterval(demoTimer);
       demoTimer = null;
     }
     page.removeEventListener("click", onClick);
-    workflowNav.removeEventListener("click", onWorkflowClick);
     content.removeEventListener("click", onTimelineClick);
     cleanupOllamaPointerDrag();
     content.removeEventListener("pointerover", onStagePointerOver);

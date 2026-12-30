@@ -1,0 +1,172 @@
+table FactAppealYear
+	lineageTag: 731a96ab-58ac-52a2-a652-4a723bbcb427
+	sourceLineageTag: 731a96ab-58ac-52a2-a652-4a723bbcb427
+
+	/// 年度（Year）
+	column '年度'
+		dataType: string
+		lineageTag: 871a1f5c-b97f-55ff-9a34-3674385401cf
+		summarizeBy: none
+		sourceColumn: Year
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 結果（Result）
+	column '結果'
+		dataType: string
+		lineageTag: ef824285-c35b-5d2e-85d4-0fd4647606d9
+		summarizeBy: none
+		sourceColumn: Result
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 筆數（N）
+	column '筆數'
+		dataType: int64
+		lineageTag: 6bb5ede0-8602-5959-9332-bc04e329dd13
+		summarizeBy: none
+		formatString: #,##0
+		sourceColumn: N
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 量值：上訴維持率
+	measure '上訴維持率' = DIVIDE(CALCULATE(SUM('FactAppealYear'[筆數]), 'FactAppealYear'[結果] = "駁回上訴"), SUM('FactAppealYear'[筆數]))
+		formatString: 0.0%
+		lineageTag: 3b5754ab-d3d8-556b-a491-f07d3ba46e77
+
+	partition FactAppealYear = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRecords({
+				        [Year = "1996", Result = "其他", N = 1421],
+				        [Year = "1996", Result = "撤銷改判", N = 453],
+				        [Year = "1996", Result = "發回更審", N = 3595],
+				        [Year = "1996", Result = "駁回上訴", N = 6542],
+				        [Year = "1997", Result = "其他", N = 1427],
+				        [Year = "1997", Result = "撤銷改判", N = 448],
+				        [Year = "1997", Result = "發回更審", N = 4164],
+				        [Year = "1997", Result = "駁回上訴", N = 8220],
+				        [Year = "1998", Result = "其他", N = 1749],
+				        [Year = "1998", Result = "撤銷改判", N = 537],
+				        [Year = "1998", Result = "發回更審", N = 2861],
+				        [Year = "1998", Result = "駁回上訴", N = 5881],
+				        [Year = "1999", Result = "其他", N = 1418],
+				        [Year = "1999", Result = "撤銷改判", N = 547],
+				        [Year = "1999", Result = "發回更審", N = 3529],
+				        [Year = "1999", Result = "駁回上訴", N = 8529],
+				        [Year = "2000", Result = "其他", N = 18800],
+				        [Year = "2000", Result = "撤銷改判", N = 12205],
+				        [Year = "2000", Result = "發回更審", N = 5157],
+				        [Year = "2000", Result = "駁回上訴", N = 33149],
+				        [Year = "2001", Result = "其他", N = 24522],
+				        [Year = "2001", Result = "撤銷改判", N = 11700],
+				        [Year = "2001", Result = "發回更審", N = 4701],
+				        [Year = "2001", Result = "駁回上訴", N = 32515],
+				        [Year = "2002", Result = "其他", N = 21342],
+				        [Year = "2002", Result = "撤銷改判", N = 11824],
+				        [Year = "2002", Result = "發回更審", N = 4839],
+				        [Year = "2002", Result = "駁回上訴", N = 35437],
+				        [Year = "2003", Result = "其他", N = 21088],
+				        [Year = "2003", Result = "撤銷改判", N = 11947],
+				        [Year = "2003", Result = "發回更審", N = 4573],
+				        [Year = "2003", Result = "駁回上訴", N = 37092],
+				        [Year = "2004", Result = "其他", N = 18061],
+				        [Year = "2004", Result = "撤銷改判", N = 10385],
+				        [Year = "2004", Result = "發回更審", N = 4298],
+				        [Year = "2004", Result = "駁回上訴", N = 32147],
+				        [Year = "2005", Result = "其他", N = 20788],
+				        [Year = "2005", Result = "撤銷改判", N = 11418],
+				        [Year = "2005", Result = "發回更審", N = 4313],
+				        [Year = "2005", Result = "駁回上訴", N = 36764],
+				        [Year = "2006", Result = "其他", N = 29058],
+				        [Year = "2006", Result = "撤銷改判", N = 13159],
+				        [Year = "2006", Result = "發回更審", N = 4832],
+				        [Year = "2006", Result = "駁回上訴", N = 42470],
+				        [Year = "2007", Result = "其他", N = 48718],
+				        [Year = "2007", Result = "撤銷改判", N = 15569],
+				        [Year = "2007", Result = "發回更審", N = 5012],
+				        [Year = "2007", Result = "駁回上訴", N = 49595],
+				        [Year = "2008", Result = "其他", N = 43682],
+				        [Year = "2008", Result = "撤銷改判", N = 12187],
+				        [Year = "2008", Result = "發回更審", N = 4168],
+				        [Year = "2008", Result = "駁回上訴", N = 58383],
+				        [Year = "2009", Result = "其他", N = 40133],
+				        [Year = "2009", Result = "撤銷改判", N = 11277],
+				        [Year = "2009", Result = "發回更審", N = 4082],
+				        [Year = "2009", Result = "駁回上訴", N = 58435],
+				        [Year = "2010", Result = "其他", N = 41110],
+				        [Year = "2010", Result = "撤銷改判", N = 11143],
+				        [Year = "2010", Result = "發回更審", N = 3680],
+				        [Year = "2010", Result = "駁回上訴", N = 55876],
+				        [Year = "2011", Result = "其他", N = 44791],
+				        [Year = "2011", Result = "撤銷改判", N = 10545],
+				        [Year = "2011", Result = "發回更審", N = 2699],
+				        [Year = "2011", Result = "駁回上訴", N = 56196],
+				        [Year = "2012", Result = "其他", N = 42409],
+				        [Year = "2012", Result = "撤銷改判", N = 10347],
+				        [Year = "2012", Result = "發回更審", N = 2158],
+				        [Year = "2012", Result = "駁回上訴", N = 54823],
+				        [Year = "2013", Result = "其他", N = 24371],
+				        [Year = "2013", Result = "撤銷改判", N = 9226],
+				        [Year = "2013", Result = "發回更審", N = 1665],
+				        [Year = "2013", Result = "駁回上訴", N = 51005],
+				        [Year = "2014", Result = "其他", N = 25055],
+				        [Year = "2014", Result = "撤銷改判", N = 8534],
+				        [Year = "2014", Result = "發回更審", N = 1588],
+				        [Year = "2014", Result = "駁回上訴", N = 52346],
+				        [Year = "2015", Result = "其他", N = 26669],
+				        [Year = "2015", Result = "撤銷改判", N = 8564],
+				        [Year = "2015", Result = "發回更審", N = 1497],
+				        [Year = "2015", Result = "駁回上訴", N = 55717],
+				        [Year = "2016", Result = "其他", N = 25662],
+				        [Year = "2016", Result = "撤銷改判", N = 9278],
+				        [Year = "2016", Result = "發回更審", N = 1331],
+				        [Year = "2016", Result = "駁回上訴", N = 55233],
+				        [Year = "2017", Result = "其他", N = 25838],
+				        [Year = "2017", Result = "撤銷改判", N = 9550],
+				        [Year = "2017", Result = "發回更審", N = 1451],
+				        [Year = "2017", Result = "駁回上訴", N = 55112],
+				        [Year = "2018", Result = "其他", N = 26035],
+				        [Year = "2018", Result = "撤銷改判", N = 9654],
+				        [Year = "2018", Result = "發回更審", N = 1594],
+				        [Year = "2018", Result = "駁回上訴", N = 57299],
+				        [Year = "2019", Result = "其他", N = 27681],
+				        [Year = "2019", Result = "撤銷改判", N = 10464],
+				        [Year = "2019", Result = "發回更審", N = 1604],
+				        [Year = "2019", Result = "駁回上訴", N = 57100],
+				        [Year = "2020", Result = "其他", N = 32828],
+				        [Year = "2020", Result = "撤銷改判", N = 12306],
+				        [Year = "2020", Result = "發回更審", N = 2219],
+				        [Year = "2020", Result = "駁回上訴", N = 60409],
+				        [Year = "2021", Result = "其他", N = 31729],
+				        [Year = "2021", Result = "撤銷改判", N = 10602],
+				        [Year = "2021", Result = "發回更審", N = 2196],
+				        [Year = "2021", Result = "駁回上訴", N = 55351],
+				        [Year = "2022", Result = "其他", N = 33223],
+				        [Year = "2022", Result = "撤銷改判", N = 11082],
+				        [Year = "2022", Result = "發回更審", N = 1947],
+				        [Year = "2022", Result = "駁回上訴", N = 58881],
+				        [Year = "2023", Result = "其他", N = 31218],
+				        [Year = "2023", Result = "撤銷改判", N = 12844],
+				        [Year = "2023", Result = "發回更審", N = 1790],
+				        [Year = "2023", Result = "駁回上訴", N = 60608],
+				        [Year = "2024", Result = "其他", N = 30499],
+				        [Year = "2024", Result = "撤銷改判", N = 14846],
+				        [Year = "2024", Result = "發回更審", N = 1518],
+				        [Year = "2024", Result = "駁回上訴", N = 64009],
+				        [Year = "2025", Result = "其他", N = 32655],
+				        [Year = "2025", Result = "撤銷改判", N = 15973],
+				        [Year = "2025", Result = "發回更審", N = 1384],
+				        [Year = "2025", Result = "駁回上訴", N = 70512],
+				        [Year = "2026", Result = "其他", N = 25452],
+				        [Year = "2026", Result = "撤銷改判", N = 11503],
+				        [Year = "2026", Result = "發回更審", N = 964],
+				        [Year = "2026", Result = "駁回上訴", N = 53316]
+				    }, type table [Year = Text.Type, Result = Text.Type, N = Int64.Type])
+				in
+				    Source
+
+	annotation PBI_ResultType = Table
+

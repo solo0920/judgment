@@ -1,6 +1,10 @@
 import { api } from "../api.js";
 import { demoLockMarkup, isDemoVisitor } from "../demo.js";
 import { createFeedbackController } from "./feedback.js";
+import {
+  createOpencodeAcceptanceController,
+  createOpencodeQueueController,
+} from "./opencode.js";
 import { createQuestionBankController } from "./question_bank.js";
 import {
   downloadText,
@@ -13,10 +17,23 @@ import {
   formatNumber,
   icon,
   notice,
+  routeSubTab,
   setBusy,
+  setRouteSubTab,
   statusBadge,
   toast,
 } from "../utils.js";
+
+const QUALITY_TABS = new Set([
+  "overview",
+  "create",
+  "manage",
+  "suite",
+  "review",
+  "feedback",
+  "opencode-queue",
+  "opencode-acceptance",
+]);
 
 function percent(value) {
   if (value === null || value === undefined || value === "") return "—";
@@ -271,7 +288,7 @@ function renderQualityReport(data) {
     <div class="report-section quality-section">
       <div class="report-section-head">
         <span class="report-section-title">品質檢查</span>
-        <span class="muted" style="font-size:9.5px">
+        <span class="muted" style="font-size:10.5px">
           ${formatNumber(summary.ok_count)} 項通過 ·
           ${formatNumber(summary.warning_count)} 項注意 ·
           ${formatNumber(summary.danger_count)} 項需處理 ·
@@ -283,14 +300,14 @@ function renderQualityReport(data) {
     <div class="report-section quality-section">
       <div class="report-section-head">
         <span class="report-section-title">收錄覆蓋</span>
-        <span class="muted" style="font-size:9.5px">PostgreSQL 與向量索引為即時查詢，不是從 Parquet 推估</span>
+        <span class="muted" style="font-size:10.5px">PostgreSQL 與向量索引為即時查詢，不是從 Parquet 推估</span>
       </div>
       ${renderCoverage(data)}
     </div>
     <div class="report-section quality-section">
       <div class="report-section-head">
         <span class="report-section-title">檔案明細</span>
-        <span class="muted" style="font-size:9.5px">${formatNumber(
+        <span class="muted" style="font-size:10.5px">${formatNumber(
           source.archive_count,
         )} 個原始 Parquet</span>
       </div>
@@ -299,7 +316,7 @@ function renderQualityReport(data) {
     <div class="report-section quality-section">
       <div class="report-section-head">
         <span class="report-section-title">分布統計</span>
-        <span class="muted" style="font-size:9.5px">DuckDB group by / unnest</span>
+        <span class="muted" style="font-size:10.5px">DuckDB group by / unnest</span>
       </div>
       <div class="quality-dist-grid">
         ${renderDistribution("法院", "判決筆數", distributions.courts)}
@@ -360,79 +377,42 @@ export async function render(root) {
         </button>
       </div>
     </div>
-    <div class="status-layout quality-layout">
-      <aside class="status-sidebar quality-sidebar" aria-label="資料品質功能">
-        <div class="status-sidebar-head">
-          <div class="eyebrow">DATA QUALITY</div>
-          <div class="status-sidebar-title">品質與題庫</div>
-        </div>
-        <nav class="status-tab-list" aria-label="資料品質功能">
-          <button class="status-tab is-active" type="button" data-quality-tab="overview" aria-current="page">
-            <span class="status-tab-icon">${icon("activity", 15)}</span>
-            <span class="status-tab-copy"><strong>品質總覽</strong><small>DuckDB 原始資料與覆蓋檢查</small></span>
-            <span class="badge badge-neutral" id="quality-badge-overview">—</span>
-          </button>
-          <button class="status-tab" type="button" data-quality-tab="create">
-            <span class="status-tab-icon">${icon("plus", 15)}</span>
-            <span class="status-tab-copy"><strong>題庫新增</strong><small>llama-server 自動出題與 JSON 匯入</small></span>
-          </button>
-          <button class="status-tab" type="button" data-quality-tab="manage">
-            <span class="status-tab-icon">${icon("database", 15)}</span>
-            <span class="status-tab-copy"><strong>題庫管理</strong><small>版本、狀態、標籤與刪除</small></span>
-            <span class="badge badge-neutral" id="quality-badge-manage">—</span>
-          </button>
-          <button class="status-tab" type="button" data-quality-tab="suite">
-            <span class="status-tab-icon">${icon("cube", 15)}</span>
-            <span class="status-tab-copy"><strong>Benchmark 題庫</strong><small>凍結 suite 與 benchmark-ready 題目</small></span>
-            <span class="badge badge-neutral" id="quality-badge-suite">—</span>
-          </button>
-          <button class="status-tab" type="button" data-quality-tab="review">
-            <span class="status-tab-icon">${icon("shield", 15)}</span>
-            <span class="status-tab-copy"><strong>題庫人工驗收批注</strong><small>待審、批注、核准與退回</small></span>
-            <span class="badge badge-warn" id="quality-badge-review">—</span>
-          </button>
-          <button class="status-tab" type="button" data-quality-tab="feedback">
-            <span class="status-tab-icon">${icon("message", 15)}</span>
-            <span class="status-tab-copy"><strong>使用者回饋</strong><small>重現回答、檢視不滿意原因與 triage</small></span>
-            <span class="badge badge-warn" id="quality-badge-feedback">—</span>
-          </button>
-        </nav>
-        <div class="status-sidebar-foot">
-          <span>題目驗證</span>
-          <span class="mono">現行法規條文 + 判決 jid</span>
-        </div>
-      </aside>
-      <section class="status-panel quality-panel">
-        <div id="quality-panel-overview">
-          <div id="quality-content">${`<div class="report-card">
-            <div class="report-head">
-              <div class="report-title-group">
-                <div class="report-kicker">DUCKDB DATA QUALITY</div>
-                <div class="report-title">讀取原始 Parquet 統計</div>
-                <div class="report-sub">正在掃描最新 manifest 與查詢欄位…</div>
-              </div>
-              <span class="spinner" aria-hidden="true"></span>
+    <section class="status-panel quality-panel">
+      <div id="quality-panel-overview">
+        <div id="quality-content">${`<div class="report-card">
+          <div class="report-head">
+            <div class="report-title-group">
+              <div class="report-kicker">DUCKDB DATA QUALITY</div>
+              <div class="report-title">讀取原始 Parquet 統計</div>
+              <div class="report-sub">正在掃描最新 manifest 與查詢欄位…</div>
             </div>
-            <div class="report-loading">
-              <div class="skeleton skeleton-line" style="width:92%"></div>
-              <div class="skeleton skeleton-line" style="width:84%"></div>
-              <div class="skeleton skeleton-line" style="width:68%;margin-bottom:0"></div>
-            </div>
-          </div>`}</div>
-        </div>
-        <div id="quality-panel-question-create" hidden></div>
-        <div id="quality-panel-question-manage" hidden></div>
-        <div id="quality-panel-benchmark-bank" hidden></div>
-        <div id="quality-panel-question-review" hidden></div>
-        <div id="quality-panel-feedback" hidden></div>
-      </section>
-    </div>
+            <span class="spinner" aria-hidden="true"></span>
+          </div>
+          <div class="report-loading">
+            <div class="skeleton skeleton-line" style="width:92%"></div>
+            <div class="skeleton skeleton-line" style="width:84%"></div>
+            <div class="skeleton skeleton-line" style="width:68%;margin-bottom:0"></div>
+          </div>
+        </div>`}</div>
+      </div>
+      <div id="quality-panel-question-create" hidden></div>
+      <div id="quality-panel-question-manage" hidden></div>
+      <div id="quality-panel-benchmark-bank" hidden></div>
+      <div id="quality-panel-question-review" hidden></div>
+      <div id="quality-panel-feedback" hidden></div>
+      <div id="quality-panel-opencode-queue" hidden></div>
+      <div id="quality-panel-opencode-acceptance" hidden></div>
+    </section>
   </section>`;
 
   const content = root.querySelector("#quality-content");
   const refresh = root.querySelector("#quality-refresh");
   const meta = root.querySelector("#quality-meta");
-  const tabs = [...root.querySelectorAll("[data-quality-tab]")];
+  const tabs = [
+    ...document.querySelectorAll(
+      '[data-nav-group="quality"] .nav-sublink[data-nav-tab]',
+    ),
+  ];
   const panels = {
     overview: root.querySelector("#quality-panel-overview"),
     create: root.querySelector("#quality-panel-question-create"),
@@ -440,7 +420,12 @@ export async function render(root) {
     suite: root.querySelector("#quality-panel-benchmark-bank"),
     review: root.querySelector("#quality-panel-question-review"),
     feedback: root.querySelector("#quality-panel-feedback"),
+    "opencode-queue": root.querySelector("#quality-panel-opencode-queue"),
+    "opencode-acceptance": root.querySelector(
+      "#quality-panel-opencode-acceptance",
+    ),
   };
+  const badge = (name) => document.getElementById(`quality-badge-${name}`);
   let current = null;
   let activeTab = "overview";
 
@@ -450,23 +435,24 @@ export async function render(root) {
     meta.textContent = `DUCKDB · ${formatNumber(current.totals?.rows)} 筆 · ${formatDuration(
       current.scan_ms || 0,
     )}`;
-    const badge = root.querySelector("#quality-badge-overview");
-    if (badge) badge.textContent = formatNumber(current.totals?.rows || 0);
+    const overviewBadge = badge("overview");
+    if (overviewBadge) {
+      overviewBadge.textContent = formatNumber(current.totals?.rows || 0);
+    }
   };
 
   const syncTab = (tab) => {
-    activeTab = tab === "overview" ? "overview" : tab;
-    for (const button of tabs) {
-      const active = button.dataset.qualityTab === activeTab;
-      button.classList.toggle("is-active", active);
-      if (active) button.setAttribute("aria-current", "page");
-      else button.removeAttribute("aria-current");
-    }
+    activeTab = QUALITY_TABS.has(tab) ? tab : "overview";
+    setRouteSubTab("quality", activeTab);
     for (const [name, panel] of Object.entries(panels)) {
       if (panel) panel.hidden = name !== activeTab;
     }
     if (activeTab === "feedback") {
       meta.textContent = "USER FEEDBACK · 使用者回饋";
+    } else if (activeTab === "opencode-queue") {
+      meta.textContent = "OPENCODE · 批次交付";
+    } else if (activeTab === "opencode-acceptance") {
+      meta.textContent = "OPENCODE · 工作驗收";
     } else if (activeTab !== "overview") {
       meta.textContent = "QUESTION BANK · 題庫工作區";
     } else if (current) {
@@ -478,9 +464,9 @@ export async function render(root) {
     ? null
     : createFeedbackController(panels.feedback, {
         onStats: (stats) => {
-          const badge = root.querySelector("#quality-badge-feedback");
-          if (badge) {
-            badge.textContent = formatNumber(stats?.new || 0);
+          const feedbackBadge = badge("feedback");
+          if (feedbackBadge) {
+            feedbackBadge.textContent = formatNumber(stats?.new || 0);
           }
         },
       });
@@ -489,8 +475,10 @@ export async function render(root) {
     api
       .ragFeedbackStats()
       .then((stats) => {
-        const badge = root.querySelector("#quality-badge-feedback");
-        if (badge) badge.textContent = formatNumber(stats?.new || 0);
+        const feedbackBadge = badge("feedback");
+        if (feedbackBadge) {
+          feedbackBadge.textContent = formatNumber(stats?.new || 0);
+        }
       })
       .catch(() => {
         /* the feedback tab reports its own errors when opened */
@@ -501,20 +489,53 @@ export async function render(root) {
     onNavigate: (tab) => syncTab(tab),
     onStats: (stats) => {
       const values = stats || {};
-      const manageBadge = root.querySelector("#quality-badge-manage");
-      const suiteBadge = root.querySelector("#quality-badge-suite");
-      const reviewBadge = root.querySelector("#quality-badge-review");
+      const manageBadge = badge("manage");
+      const suiteBadge = badge("suite");
+      const reviewBadge = badge("review");
       if (manageBadge) manageBadge.textContent = formatNumber(values.total || 0);
       if (suiteBadge) {
         suiteBadge.textContent = formatNumber(values.benchmark_ready || 0);
       }
       if (reviewBadge) {
-        reviewBadge.textContent = formatNumber(
-          (values.pending_review || 0) + (values.changes_requested || 0),
-        );
+        reviewBadge.textContent = formatNumber(values.pending_review || 0);
       }
     },
   });
+
+  const refreshOpencodeBadges = async () => {
+    if (demoReadOnly) return;
+    try {
+      const stats = await api.ragOpencodeSummary();
+      const requested = badge("opencode");
+      const acceptance = badge("opencode-acceptance");
+      if (requested) {
+        requested.textContent = formatNumber(stats?.requested || 0);
+      }
+      if (acceptance) {
+        acceptance.textContent = formatNumber(stats?.verifying || 0);
+      }
+    } catch (error) {
+      /* badges are best effort */
+    }
+  };
+
+  let openAcceptance = () => {};
+  const opencodeQueueController = demoReadOnly
+    ? null
+    : createOpencodeQueueController(panels["opencode-queue"], {
+        onStats: refreshOpencodeBadges,
+        onOpenAcceptance: (batchId) => openAcceptance(batchId),
+      });
+  const opencodeAcceptanceController = demoReadOnly
+    ? null
+    : createOpencodeAcceptanceController(panels["opencode-acceptance"], {
+        onStats: refreshOpencodeBadges,
+      });
+  openAcceptance = (batchId) => {
+    activate("opencode-acceptance");
+    if (batchId) opencodeAcceptanceController?.openBatch(batchId);
+  };
+  if (!demoReadOnly) void refreshOpencodeBadges();
 
   const activate = (tab) => {
     syncTab(tab);
@@ -537,8 +558,24 @@ export async function render(root) {
       feedbackController?.show();
       return;
     }
+    if (tab === "opencode-queue") {
+      opencodeQueueController?.show();
+      return;
+    }
+    if (tab === "opencode-acceptance") {
+      opencodeAcceptanceController?.show();
+      return;
+    }
     controller.show(tab);
   };
+
+  const onSubnav = (event) => {
+    if (event.detail?.route !== "quality") return;
+    const tab = String(event.detail?.tab || "");
+    if (!QUALITY_TABS.has(tab)) return;
+    activate(tab);
+  };
+  window.addEventListener("judgment:subnav", onSubnav);
 
   const load = async ({ cached = false } = {}) => {
     setBusy(refresh, true, cached ? "整理中…" : "掃描中…");
@@ -577,11 +614,6 @@ export async function render(root) {
   };
 
   refresh.addEventListener("click", onRefresh);
-  root.addEventListener("click", (event) => {
-    const tabButton = event.target.closest("[data-quality-tab]");
-    if (!tabButton) return;
-    activate(tabButton.dataset.qualityTab || "overview");
-  });
   content.addEventListener("click", (event) => {
     const button = event.target.closest("[data-action='export-quality']");
     if (!button || !current) return;
@@ -592,24 +624,39 @@ export async function render(root) {
     );
   });
 
-  syncTab("overview");
+  const initialTab = routeSubTab("quality", QUALITY_TABS);
+  syncTab(initialTab);
   const cachedSnapshot = readCachedSnapshot();
   if (cachedSnapshot) {
     current = cachedSnapshot;
     paint();
   }
-  if (demoReadOnly) {
-    for (const button of tabs) {
-      if (button.dataset.qualityTab === "overview") continue;
-      button.classList.add("is-demo-locked");
-      button.removeAttribute("title");
-      button.dataset.demoLockTooltip =
-        button.dataset.qualityTab === "feedback"
-          ? "展示模式不提供使用者回饋檢視"
-          : "展示模式不提供題庫管理";
-      const badge = button.querySelector(".badge");
-      if (badge) badge.textContent = "LOCK";
+  for (const button of tabs) {
+    if (!demoReadOnly) {
+      button.classList.remove("is-demo-locked");
+      delete button.dataset.demoLockTooltip;
+      continue;
     }
+    if (button.dataset.navTab === "overview") continue;
+    button.classList.add("is-demo-locked");
+    button.removeAttribute("title");
+    button.dataset.demoLockTooltip = button.dataset.navTab.startsWith(
+      "opencode",
+    )
+      ? "展示模式不提供 OpenCode 批次管理"
+      : button.dataset.navTab === "feedback"
+        ? "展示模式不提供使用者回饋檢視"
+        : "展示模式不提供題庫管理";
+    const badge = button.querySelector(".badge");
+    if (badge) badge.textContent = "LOCK";
   }
+  if (initialTab !== "overview") activate(initialTab);
   await load({ cached: true });
+  return () => {
+    window.removeEventListener("judgment:subnav", onSubnav);
+    feedbackController?.dispose();
+    opencodeQueueController?.dispose();
+    opencodeAcceptanceController?.dispose();
+    controller.destroy();
+  };
 }

@@ -29,7 +29,16 @@ VALID_CATEGORIES = frozenset(
 )
 DEMO_POLICIES = frozenset({"DEMO_READ", "DEMO_QUERY", "DEMO_ACTION"})
 VALID_DEMO_FEATURES = frozenset(
-    {"rag", "data", "quality", "performance", "processing", "status", "home"}
+    {
+        "rag",
+        "observatory",
+        "data",
+        "quality",
+        "performance",
+        "processing",
+        "status",
+        "home",
+    }
 )
 
 

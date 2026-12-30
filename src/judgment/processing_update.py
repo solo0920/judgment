@@ -12,6 +12,7 @@ from .config import Settings
 from .db import build_engine, build_session_factory, init_db
 from .index_versions import active_version
 from .judgment_import import import_judgments
+from .judgment_special_import import import_special_documents
 from .judgment_index import build_index_version, index_staleness
 from .legal_index import build_legal_article_index
 from .ollama_hosts import runtime_settings
@@ -120,35 +121,33 @@ def _run_imports(
         session_factory=session_factory,
     )
     pending = [item for item in scan.get("items") or [] if not item.get("processed")]
-    if not pending:
-        store.finish_stage(
-            run_id,
-            "postgres",
-            status="skipped",
-            current=0,
-            total=0,
-            message="沒有未處理的 .rar 壓縮檔。",
-        )
-        return {"pending": 0, "stored_count": 0, "scan": scan}
     archives = [
         Path(str(scan.get("data_dir") or settings.judgment_data_dir)) / item["path"]
         for item in pending
     ]
     started = time.perf_counter()
-    store.start_stage(
-        run_id,
-        "postgres",
-        total=len(archives),
-        message=f"開始匯入 {len(archives)} 個未處理壓縮檔。",
-    )
+    summary: Dict[str, Any] = {}
+    special_summary: Dict[str, Any] = {}
     try:
-        summary = import_judgments(
+        if archives:
+            store.start_stage(
+                run_id,
+                "postgres",
+                total=len(archives),
+                message=f"開始匯入 {len(archives)} 個未處理壓縮檔（全部判決）。",
+            )
+            summary = import_judgments(
+                settings=settings,
+                session_factory=session_factory,
+                archives=archives,
+                replace=False,
+                include_all=True,
+                track_state=True,
+                state_parent_run_id=run_id,
+            )
+        special_summary = import_special_documents(
             settings=settings,
             session_factory=session_factory,
-            archives=archives,
-            replace=False,
-            track_state=True,
-            state_parent_run_id=run_id,
         )
     except KeyboardInterrupt:
         _stage_finish(
@@ -170,23 +169,58 @@ def _run_imports(
             message=f"{exc.__class__.__name__}: {exc}",
         )
         logger.exception("judgment import failed")
-        return {"pending": len(archives), "stored_count": 0, "error": str(exc), "scan": scan}
+        return {
+            "pending": len(archives),
+            "stored_count": 0,
+            "error": str(exc),
+            "scan": scan,
+        }
+    special_count = int(special_summary.get("archive_count") or 0)
+    if not archives and not special_count:
+        store.finish_stage(
+            run_id,
+            "postgres",
+            status="skipped",
+            current=0,
+            total=0,
+            message="沒有未處理的 .rar 或特別資料壓縮檔。",
+        )
+        return {"pending": 0, "stored_count": 0, "scan": scan}
+    if not archives:
+        store.start_stage(
+            run_id,
+            "postgres",
+            total=special_count,
+            message=f"開始匯入 {special_count} 個大法官解釋／憲法法庭裁判壓縮檔。",
+        )
+    total_files = len(archives) + special_count
+    stored_count = int(summary.get("stored_count") or 0) + int(
+        special_summary.get("stored_count") or 0
+    )
+    message = (
+        f"匯入 {len(archives)} 個裁判書壓縮檔（掃描 "
+        f"{summary.get('scanned_count', 0):,} 筆、寫入 "
+        f"{summary.get('stored_count', 0):,} 筆）"
+    )
+    if special_count:
+        message += (
+            f"；特別資料 {special_count} 個檔案（寫入 "
+            f"{special_summary.get('stored_count', 0):,} 筆）"
+        )
     _stage_finish(
         store,
         run_id,
         "postgres",
         started,
-        current=len(archives),
-        total=len(archives),
-        message=(
-            f"匯入 {len(archives)} 個壓縮檔：掃描 {summary.get('scanned_count', 0):,} 筆、"
-            f"命中 {summary.get('matched_count', 0):,} 筆、寫入 {summary.get('stored_count', 0):,} 筆。"
-        ),
+        current=total_files,
+        total=total_files,
+        message=message + "。",
     )
     return {
         "pending": len(archives),
-        "stored_count": int(summary.get("stored_count") or 0),
+        "stored_count": stored_count,
         "summary": summary,
+        "special": special_summary,
         "scan": scan,
     }
 
