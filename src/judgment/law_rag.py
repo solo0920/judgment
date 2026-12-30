@@ -1,16 +1,24 @@
 from __future__ import annotations
 
+import copy
+import logging
 import math
 import re
-from collections import Counter
+import threading
+import time
+from collections import Counter, OrderedDict
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import pyarrow.parquet as pq
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, text
+from sqlalchemy.exc import OperationalError
 
-from .models import JudgmentDocument, LawDocument
+from .models import JudgmentDocument, LawDatasetVersion, LawDocument
 from .observability import traced
+
+logger = logging.getLogger(__name__)
 
 LAW_ALIASES = {
     "證交法": "證券交易法",
@@ -149,6 +157,26 @@ def _normalize(text: str) -> str:
     return re.sub(r"\s+", "", str(text or ""))
 
 
+def _short_law_name(name: str) -> str:
+    normalized = _normalize(name)
+    prefix = "中華民國"
+    if normalized.startswith(prefix) and len(normalized) > len(prefix):
+        return normalized[len(prefix) :]
+    return normalized
+
+
+def _law_name_matches_text(name: str, text: str) -> bool:
+    normalized = _normalize(name)
+    if normalized and normalized in text:
+        return True
+    short = _short_law_name(normalized)
+    return bool(
+        short
+        and short != normalized
+        and (text == short or text.startswith(short))
+    )
+
+
 def _latest_parquet_files(data_dir: Path) -> Dict[str, Path]:
     base = Path(data_dir).expanduser().resolve() / "raw_parquet"
     latest: Dict[str, Tuple[str, float, Path]] = {}
@@ -201,7 +229,7 @@ def find_law_records(
         name = _normalize(row.law_name)
         if not name:
             continue
-        if name in text or name in alias_targets:
+        if _law_name_matches_text(name, text) or name in alias_targets:
             exact.append((0 if row.source_type == "law" else 1, name, int(row.id)))
     selected: List[int] = []
     if exact:
@@ -267,6 +295,69 @@ def find_law_records(
         ).all()
     by_id = {record.id: record for record in records}
     return [by_id[item] for item in selected if item in by_id]
+
+
+_CHAPTER_HEADING_RE = re.compile(
+    r"^第\s*[零〇一二三四五六七八九十百千兩\d之-]+\s*章"
+)
+
+
+def _law_chapter_outline(
+    articles: Sequence[Mapping[str, Any]],
+) -> List[Dict[str, Any]]:
+    """Return chapter headings and their substantive-article ranges."""
+
+    chapters: List[Dict[str, Any]] = []
+    current: Optional[Dict[str, Any]] = None
+    for article in articles:
+        content = str(article.get("article_content") or "").strip()
+        article_no = str(article.get("article_no") or "").strip()
+        article_type = str(article.get("article_type") or "").strip().upper()
+        is_heading = article_type in {"C", "H"} or bool(
+            _CHAPTER_HEADING_RE.match(content)
+        )
+        if is_heading and _CHAPTER_HEADING_RE.match(content):
+            current = {
+                "title": content,
+                "first_article": "",
+                "last_article": "",
+                "article_count": 0,
+            }
+            chapters.append(current)
+            continue
+        if current is None or not article_no:
+            continue
+        current["first_article"] = (
+            current["first_article"] or article_no
+        )
+        current["last_article"] = article_no
+        current["article_count"] = int(current["article_count"]) + 1
+    return chapters
+
+
+def _law_key_articles(
+    articles: Sequence[Mapping[str, Any]],
+    *,
+    limit: int = 6,
+) -> List[Dict[str, str]]:
+    """Small set of substantive articles useful for a law overview."""
+
+    result: List[Dict[str, str]] = []
+    for article in articles:
+        article_no = str(article.get("article_no") or "").strip()
+        content = str(article.get("article_content") or "").strip()
+        article_type = str(article.get("article_type") or "").strip().upper()
+        if not article_no or not content or article_type in {"C", "H"}:
+            continue
+        result.append(
+            {
+                "article_no": article_no,
+                "article_content": re.sub(r"\s+", " ", content)[:220],
+            }
+        )
+        if len(result) >= limit:
+            break
+    return result
 
 
 def _law_parquet_columns() -> List[str]:
@@ -880,6 +971,189 @@ def _format_date(value: Any) -> str:
     return text
 
 
+def _date_ymd(value: Any) -> str:
+    text = str(value or "").strip()
+    match = re.search(r"(\d{4})[/-](\d{1,2})[/-](\d{1,2})", text)
+    if match:
+        return f"{match.group(1)}-{int(match.group(2)):02d}-{int(match.group(3)):02d}"
+    if re.fullmatch(r"\d{8}", text):
+        return f"{text[:4]}-{text[4:6]}-{text[6:]}"
+    return text
+
+
+def _article_sort_key(article_no: Any) -> Tuple[int, int]:
+    key = _article_ref_key(article_no)
+    if not key:
+        return (0, 0)
+    parts = key.split("-")
+    base = int(parts[0]) if parts[0].isdigit() else 0
+    suffix = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 0
+    return (base, suffix)
+
+
+def _law_article_metadata(
+    articles: Sequence[Mapping[str, Any]],
+) -> Dict[str, Any]:
+    """Derive article-slot / effective-article / boundary metadata."""
+
+    rows = [
+        item
+        for item in articles or []
+        if str(item.get("article_type") or "").strip().upper() == "A"
+        and str(item.get("article_no") or "").strip()
+    ]
+    live: List[Mapping[str, Any]] = []
+    deleted = 0
+    for item in rows:
+        content = str(item.get("article_content") or "").strip()
+        if content.startswith("（刪除）"):
+            deleted += 1
+        else:
+            live.append(item)
+    ordered_all = sorted(
+        rows,
+        key=lambda item: _article_sort_key(item.get("article_no")),
+    )
+    ordered = [item for item in ordered_all if item in live]
+    first_slot = ordered_all[0] if ordered_all else None
+    last_slot = ordered_all[-1] if ordered_all else None
+    first = ordered[0] if ordered else (first_slot)
+    last = ordered[-1] if ordered else (last_slot)
+    zhi_rows = [
+        item
+        for item in rows
+        if "-" in str(item.get("article_no") or "")
+        or "之" in str(item.get("article_no") or "")
+    ]
+    bases = [_article_sort_key(item.get("article_no"))[0] for item in rows]
+    return {
+        "article_total": len(rows),
+        "article_deleted": deleted,
+        "article_live": len(live),
+        "zhi_count": len(zhi_rows),
+        "zhi_example": str(
+            zhi_rows[0].get("article_no") if zhi_rows else ""
+        ).strip(),
+        "max_base": max(bases) if bases else 0,
+        "first_article": dict(first) if first else None,
+        "last_article": dict(last) if last else None,
+        "first_slot": dict(first_slot) if first_slot else None,
+        "last_slot": dict(last_slot) if last_slot else None,
+        "first_slot_deleted": bool(
+            first_slot
+            and str(first_slot.get("article_content") or "")
+            .strip()
+            .startswith("（刪除）")
+        ),
+        "last_slot_deleted": bool(
+            last_slot
+            and str(last_slot.get("article_content") or "")
+            .strip()
+            .startswith("（刪除）")
+        ),
+    }
+
+
+_BOUNDARY_FIRST_RE = re.compile(
+    r"(第一條|第\s*1\s*條|首條|最先一條|最早一條|第一個條文)"
+)
+_BOUNDARY_LAST_RE = re.compile(
+    r"(最後一條|末條|最後一個條文|最後的條文|最終條|最後一條條文)"
+)
+
+
+def law_article_boundary_question(question: str) -> str:
+    """Map common phrasings to a first/last article query code."""
+
+    text = _normalize(question)
+    if _BOUNDARY_LAST_RE.search(text):
+        return "last"
+    if _BOUNDARY_FIRST_RE.search(text):
+        return "first"
+    return ""
+
+
+_UNSUPPORTED_STATS_RE = re.compile(
+    r"(有幾|多少|共有|總共|第幾|最早|最近|哪一年|何年|哪天|修正日期|最近一次|幾章|幾款|幾項)"
+)
+
+
+def is_unsupported_statistics_question(question: str) -> bool:
+    """Detect quantity/order questions with no matching structured rule."""
+
+    if (
+        is_article_count_question(question)
+        or law_article_boundary_question(question)
+        or is_history_question(question)
+    ):
+        return False
+    return bool(_UNSUPPORTED_STATS_RE.search(_normalize(question)))
+
+
+def law_boundary_answer(
+    question: str,
+    source: Mapping[str, Any],
+    which: str,
+) -> Optional[str]:
+    article_key = "last_article" if which == "last" else "first_article"
+    article = source.get(article_key) or {}
+    article_no = str(article.get("article_no") or "").strip()
+    content = re.sub(
+        r"\s+", " ", str(article.get("article_content") or "")
+    ).strip()
+    if not article_no or not content:
+        return None
+    slot_key = "last_slot" if which == "last" else "first_slot"
+    slot_deleted = bool(source.get(f"{which}_slot_deleted"))
+    slot = source.get(slot_key) or {}
+    slot_no = str(slot.get("article_no") or "").strip()
+    slot_content = re.sub(
+        r"\s+", " ", str(slot.get("article_content") or "")
+    ).strip()
+    if which == "last":
+        label = "最後一條有效條文" if slot_deleted else "最後一條"
+        slot_label = "最後一個條號"
+    else:
+        label = "第一條有效條文" if slot_deleted else "第一條"
+        slot_label = "第一個條號"
+    index = int(source.get("index") or 1)
+    date = _date_ymd(source.get("dataset_update_date"))
+    provenance = f"依本系統資料版本（{date}）" if date else "依本系統資料版本"
+    deleted_note = ""
+    if slot_deleted and slot_no and slot_no != article_no:
+        deleted_note = f"（{slot_label}{slot_no}已刪除：{slot_content}）"
+    return (
+        f"{source.get('law_name') or '該法規'}的{label}是{article_no}"
+        f"{deleted_note}：{content} [{index}]。"
+        f"{provenance}，條文內容以全國法規資料庫公告為準；這不是法律意見。"
+    )
+
+
+def _dataset_update_date(session_factory: Any, source_type: str) -> str:
+    """Return the current law dataset version date for answer provenance."""
+
+    try:
+        with session_factory() as session:
+            version = session.scalars(
+                select(LawDatasetVersion)
+                .where(
+                    LawDatasetVersion.source_type == source_type,
+                    LawDatasetVersion.is_current.is_(True),
+                )
+                .order_by(LawDatasetVersion.id.desc())
+                .limit(1)
+            ).first()
+        if version is None:
+            return ""
+        return str(
+            getattr(version, "update_date", "")
+            or getattr(version, "downloaded_at", "")
+            or ""
+        )
+    except Exception:
+        return ""
+
+
 def build_law_source(
     record: LawDocument,
     content: Optional[Dict[str, Any]],
@@ -892,6 +1166,7 @@ def build_law_source(
     dense_scores: Optional[Mapping[str, float]] = None,
     dense_weight: float = 0.2,
     rrf_k: int = 60,
+    dataset_update_date: str = "",
 ) -> Dict[str, Any]:
     content = content or {}
     histories = str(
@@ -910,6 +1185,7 @@ def build_law_source(
         rrf_k=rrf_k,
     )
     promulgation = parse_first_promulgation(histories)
+    article_meta = _law_article_metadata(content.get("law_articles") or [])
     return {
         "kind": "law",
         "index": 0,
@@ -921,22 +1197,47 @@ def build_law_source(
         "law_category": content.get("law_category") or record.law_category,
         "law_url": content.get("law_url") or record.law_url,
         "article_count": article_count,
+        "article_total": article_meta["article_total"] or article_count,
+        "article_deleted": article_meta["article_deleted"],
+        "article_live": article_meta["article_live"] or article_count,
+        "first_article": article_meta["first_article"],
+        "last_article": article_meta["last_article"],
+        "first_slot": article_meta["first_slot"],
+        "last_slot": article_meta["last_slot"],
+        "first_slot_deleted": article_meta["first_slot_deleted"],
+        "last_slot_deleted": article_meta["last_slot_deleted"],
+        "zhi_count": article_meta["zhi_count"],
+        "zhi_example": article_meta["zhi_example"],
+        "max_base": article_meta["max_base"],
+        "dataset_update_date": dataset_update_date,
         "law_modified_date": content.get("law_modified_date")
         or record.law_modified_date,
         "law_effective_date": content.get("law_effective_date")
         or record.law_effective_date,
         "first_promulgation": promulgation,
         "law_histories": histories[:1200],
+        "law_foreword": str(content.get("law_foreword") or "").strip()[:1200],
+        "chapters": _law_chapter_outline(articles),
+        "key_articles": _law_key_articles(articles),
         "articles": selected_articles,
         "stats": stats or None,
     }
 
 
 def law_source_text(source: Dict[str, Any]) -> str:
+    article_total = int(
+        source.get("article_total") or source.get("article_count") or 0
+    )
+    article_live = int(source.get("article_live") or article_total)
+    article_deleted = int(source.get("article_deleted") or 0)
+    count_text = f"{article_total} 條（現行有效 {article_live} 條"
+    if article_deleted:
+        count_text += f"，已刪除 {article_deleted} 條"
+    count_text += "）"
     lines = [
         f"{source['source_label']}：{source['law_name']}"
         f"（{source.get('law_level') or '位階未載明'}；"
-        f"{int(source.get('article_count') or 0)} 條；"
+        f"{count_text}；"
         f"最後異動 {_format_date(source.get('law_modified_date')) or '未載明'}）"
     ]
     promulgation = source.get("first_promulgation")
@@ -954,9 +1255,12 @@ def law_source_text(source: Dict[str, Any]) -> str:
             f"{item['article_no']} {item['count']} 次"
             for item in article_counts[:5]
         )
+        sampled = bool(stats.get("sampled"))
+        sample = "取樣 " if sampled else ""
+        cited = "本法規在取樣中被引用" if sampled else "本法規被引用"
         lines.append(
-            f"判決引用統計：{int(stats.get('judgment_count') or 0)} 筆提及"
-            f"「{stats.get('entity') or ''}」的判決中，本法規被引用 "
+            f"判決引用統計：{sample}{int(stats.get('judgment_count') or 0)} 筆提及"
+            f"「{stats.get('entity') or ''}」的判決中，{cited} "
             f"{int(stats.get('law_count') or 0)} 次"
             + (f"；熱門條文：{top}" if top else "")
         )
@@ -986,7 +1290,18 @@ def is_citation_stats_question(question: str) -> bool:
 
 
 def is_article_count_question(question: str) -> bool:
-    return bool(re.search(r"(多少|幾)\s*(條|條文)|條文數|總共.{0,8}條", _normalize(question)))
+    text = _normalize(question)
+    # 章／節／款／項層級的數量不是全法條文數，交給統計防護處理。
+    if re.search(r"(章|節|款|項).{0,8}(有幾|多少|幾)", text) or re.search(
+        r"(有幾|多少|幾).{0,8}(章|節|款|項)", text
+    ):
+        return False
+    return bool(
+        re.search(
+            r"(多少|幾|共有|總共)\s*(條|條文)|條文數|有多少條",
+            text,
+        )
+    )
 
 
 def is_history_question(question: str) -> bool:
@@ -1217,41 +1532,112 @@ def find_related_law_records(
     return records[:limit]
 
 
-@traced(
-    "rag.law_stats",
-    module=__name__,
-    params_fn=lambda session_factory, entity, **_: {
-        "entity_length": len(entity or "")
-    },
-)
-def judgment_law_stats(
-    session_factory,
+_LAW_STATS_LIMIT_ROWS = 100
+_LAW_STATS_CACHE_TTL_SECONDS = 600.0
+_LAW_STATS_CACHE_MAX_ENTRIES = 128
+_LAW_STATS_CACHE: OrderedDict[
+    Tuple[Any, str, int], Tuple[float, Dict[str, Any]]
+] = OrderedDict()
+_LAW_STATS_LOCKS: Dict[Tuple[Any, str, int], threading.Lock] = {}
+_LAW_STATS_CACHE_GUARD = threading.Lock()
+
+
+def _law_stats_cache_key(
+    session_factory: Any,
     entity: str,
-    *,
-    limit_rows: int = 2000,
+    limit_rows: int,
+) -> Tuple[Any, str, int]:
+    return (session_factory, entity, int(limit_rows))
+
+
+def _cached_law_stats(
+    key: Tuple[Any, str, int],
+) -> Optional[Dict[str, Any]]:
+    now = time.monotonic()
+    with _LAW_STATS_CACHE_GUARD:
+        entry = _LAW_STATS_CACHE.get(key)
+        if entry is None:
+            return None
+        if entry[0] <= now:
+            _LAW_STATS_CACHE.pop(key, None)
+            return None
+        _LAW_STATS_CACHE.move_to_end(key)
+        return copy.deepcopy(entry[1])
+
+
+def _store_law_stats(
+    key: Tuple[Any, str, int],
+    stats: Dict[str, Any],
+) -> None:
+    expires_at = time.monotonic() + _LAW_STATS_CACHE_TTL_SECONDS
+    with _LAW_STATS_CACHE_GUARD:
+        _LAW_STATS_CACHE[key] = (expires_at, copy.deepcopy(stats))
+        _LAW_STATS_CACHE.move_to_end(key)
+        while len(_LAW_STATS_CACHE) > _LAW_STATS_CACHE_MAX_ENTRIES:
+            _LAW_STATS_CACHE.popitem(last=False)
+
+
+def _law_stats_lock(key: Tuple[Any, str, int]) -> threading.Lock:
+    with _LAW_STATS_CACHE_GUARD:
+        return _LAW_STATS_LOCKS.setdefault(key, threading.Lock())
+
+
+def _law_stats_timeout_result(
+    entity: str,
+    limit_rows: int,
 ) -> Dict[str, Any]:
-    entity = str(entity or "").strip()
-    if not entity:
-        return {}
+    return {
+        "entity": entity,
+        "judgment_count": 0,
+        "matched_by": "full_text_timeout",
+        "sampled": False,
+        "limit_rows": limit_rows,
+        "timeout": True,
+        "laws": [],
+        "articles": [],
+    }
+
+
+def _compute_judgment_law_stats(
+    session_factory: Any,
+    entity: str,
+    limit_rows: int,
+) -> Dict[str, Any]:
     with session_factory() as session:
         rows = session.execute(
             select(JudgmentDocument.citations, JudgmentDocument.jid)
             .where(
-                JudgmentDocument.matched_laws_text.contains(entity, autoescape=True),
+                JudgmentDocument.matched_laws_text.contains(
+                    entity, autoescape=True
+                ),
                 JudgmentDocument.is_current.is_(True),
             )
             .limit(limit_rows)
         ).all()
         matched_by = "matched_laws"
         if not rows:
-            rows = session.execute(
-                select(JudgmentDocument.citations, JudgmentDocument.jid)
-                .where(
-                    JudgmentDocument.full_text.contains(entity, autoescape=True),
-                    JudgmentDocument.is_current.is_(True),
-                )
-                .limit(limit_rows)
-            ).all()
+            # The fallback scans full_text.  Keep the sample small and give
+            # the statistics query its own budget so it can never hold the
+            # whole answer hostage again.
+            if getattr(getattr(session, "bind", None), "dialect", None):
+                if session.bind.dialect.name == "postgresql":
+                    session.execute(text("SET LOCAL statement_timeout = '5s'"))
+            try:
+                rows = session.execute(
+                    select(JudgmentDocument.citations, JudgmentDocument.jid)
+                    .where(
+                        JudgmentDocument.full_text.contains(
+                            entity, autoescape=True
+                        ),
+                        JudgmentDocument.is_current.is_(True),
+                    )
+                    .limit(limit_rows)
+                ).all()
+            except OperationalError as exc:
+                message = str(exc).lower()
+                if "timeout" in message or "canceling statement" in message:
+                    return _law_stats_timeout_result(entity, limit_rows)
+                raise
             matched_by = "full_text"
     law_counts: Counter[str] = Counter()
     article_counts: Counter[Tuple[str, str]] = Counter()
@@ -1271,6 +1657,8 @@ def judgment_law_stats(
         "judgment_count": len(rows),
         "matched_by": matched_by,
         "sampled": len(rows) >= limit_rows,
+        "limit_rows": limit_rows,
+        "timeout": False,
         "laws": [
             {"law_name": name, "count": count}
             for name, count in law_counts.most_common(10)
@@ -1280,6 +1668,54 @@ def judgment_law_stats(
             for (name, article_no), count in article_counts.most_common(12)
         ],
     }
+
+
+@traced(
+    "rag.law_stats",
+    module=__name__,
+    params_fn=lambda session_factory, entity, **_: {
+        "entity_length": len(entity or "")
+    },
+)
+def judgment_law_stats(
+    session_factory,
+    entity: str,
+    *,
+    limit_rows: int = _LAW_STATS_LIMIT_ROWS,
+) -> Dict[str, Any]:
+    entity = str(entity or "").strip()
+    if not entity:
+        return {}
+    limit_rows = max(1, int(limit_rows))
+    key = _law_stats_cache_key(session_factory, entity, limit_rows)
+    cached = _cached_law_stats(key)
+    if cached is not None:
+        return cached
+    # Single-flight per entity so concurrent identical questions do not each
+    # start the expensive full-text scan.
+    lock = _law_stats_lock(key)
+    with lock:
+        cached = _cached_law_stats(key)
+        if cached is not None:
+            return cached
+        try:
+            stats = _compute_judgment_law_stats(
+                session_factory, entity, limit_rows
+            )
+        except OperationalError as exc:
+            message = str(exc).lower()
+            if "timeout" in message or "canceling statement" in message:
+                return _law_stats_timeout_result(entity, limit_rows)
+            raise
+        except Exception:
+            logger.warning(
+                "judgment law stats failed for entity=%s", entity,
+                exc_info=True,
+            )
+            stats = {}
+        if stats and not stats.get("timeout"):
+            _store_law_stats(key, stats)
+        return copy.deepcopy(stats)
 
 
 def _stats_for_law(stats: Dict[str, Any], law_name: str) -> Optional[Dict[str, Any]]:
@@ -1301,6 +1737,10 @@ def _stats_for_law(stats: Dict[str, Any], law_name: str) -> Optional[Dict[str, A
         "entity": stats.get("entity"),
         "judgment_count": stats.get("judgment_count", 0),
         "law_count": law_count,
+        "sampled": bool(stats.get("sampled")),
+        "matched_by": stats.get("matched_by") or "",
+        "limit_rows": int(stats.get("limit_rows") or 0),
+        "timeout": bool(stats.get("timeout")),
         "articles": articles,
     }
 
@@ -1469,6 +1909,10 @@ def law_sources_for_question(
     if not records:
         return []
     contents = load_law_contents(law_data_dir, records)
+    dataset_date = _dataset_update_date(
+        session_factory,
+        str(records[0].source_type or "") if records else "",
+    )
     sources: List[Dict[str, Any]] = []
     for record in records[:effective_limit]:
         content = contents.get((record.source_type, record.law_name)) or contents.get(
@@ -1493,6 +1937,7 @@ def law_sources_for_question(
                 dense_scores=dense_by_law.get(record.law_name),
                 dense_weight=dense_weight,
                 rrf_k=rrf_k,
+                dataset_update_date=dataset_date,
             )
         )
     return sources
@@ -1516,6 +1961,409 @@ def _primary_law_source(
     )
 
 
+_LAW_OVERVIEW_PREFIXES = (
+    "請",
+    "想",
+    "我要",
+    "幫我",
+    "介紹",
+    "簡介",
+    "說明",
+    "概述",
+    "解釋",
+    "告訴我",
+)
+_LAW_OVERVIEW_SUFFIXES = (
+    "是什麼",
+    "的介紹",
+    "的簡介",
+    "的概述",
+    "介紹",
+    "簡介",
+    "概述",
+    "重點",
+    "架構",
+    "內容",
+    "規範",
+    "條文",
+)
+
+
+def _law_overview_key(question: str) -> str:
+    text = _normalize(question)
+    text = re.sub(r"[？?。.!！、，,\s]", "", text)
+    changed = True
+    while changed and text:
+        changed = False
+        for prefix in _LAW_OVERVIEW_PREFIXES:
+            if text.startswith(prefix) and len(text) > len(prefix):
+                text = text[len(prefix) :]
+                changed = True
+        for suffix in _LAW_OVERVIEW_SUFFIXES:
+            if text.endswith(suffix) and len(text) > len(suffix):
+                text = text[: -len(suffix)]
+                changed = True
+    return text
+
+
+def is_law_overview_question(
+    question: str,
+    law_sources: Sequence[Dict[str, Any]],
+) -> bool:
+    """True for a bare law name / short law introduction question."""
+
+    key = _law_overview_key(question)
+    if not key or len(key) > 40:
+        return False
+    canonical = _normalize(LAW_ALIASES.get(key, key))
+    return any(
+        _normalize(source.get("law_name") or "") == canonical
+        or _short_law_name(source.get("law_name") or "") == canonical
+        for source in law_sources
+    )
+
+
+_FINANCIAL_QUERY_TERMS = (
+    "金融",
+    "銀行",
+    "證券",
+    "期貨",
+    "保險",
+    "票據",
+    "洗錢",
+    "資恐",
+    "信託",
+    "金控",
+    "存款",
+    "授信",
+    "放款",
+    "借款",
+    "借貸",
+    "返還",
+    "債務",
+    "清償",
+    "利息",
+    "保證",
+    "連帶",
+    "欠款",
+    "匯款",
+    "支付",
+    "外匯",
+    "債券",
+    "基金",
+    "上市",
+    "上櫃",
+    "內線交易",
+    "操縱市場",
+    "非常規交易",
+    "公開收購",
+    "公司治理",
+    "財報",
+    "背信",
+    "侵占",
+    "詐欺",
+    "詐騙",
+    "車手",
+    "人頭帳戶",
+    "信用卡",
+    "利率",
+    "匯率",
+    "投資",
+    "理財",
+    "虛擬資產",
+    "電子支付",
+    "融資",
+    "租賃",
+    "擔保",
+    "抵押",
+    "質押",
+    "破產",
+    "重整",
+    "清算",
+    "董監",
+    "股東",
+    "增資",
+    "減資",
+    "私募",
+    "承銷",
+    "自營",
+    "經紀",
+    "證券交易所",
+    "櫃買",
+    "集保",
+    "金融消費者",
+    "金融科技",
+    "監理沙盒",
+    "保險業務員",
+    "業務員",
+    "理賠",
+    "保單",
+    "貸款",
+    "房貸",
+    "信貸",
+    "第三方支付",
+)
+
+
+@lru_cache(maxsize=8)
+def load_financial_law_entries(path: str) -> Tuple[str, ...]:
+    """Load the 99 raw entries from the financial-law whitelist.
+
+    This intentionally does not add aliases; the returned tuple is the exact
+    list users see when they ask what the 99-law scope contains.
+    """
+
+    source = Path(path).expanduser()
+    try:
+        lines = source.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return ()
+    entries: List[str] = []
+    for line in lines:
+        raw = line.strip()
+        if not raw or raw.startswith("#"):
+            continue
+        name = re.split(r"[（(]", raw, 1)[0].strip()
+        if len(name) < 2 or not re.search(r"[\u4e00-\u9fff]", name):
+            continue
+        entries.append(raw)
+    return tuple(entries)
+
+
+@lru_cache(maxsize=8)
+def load_financial_law_names(path: str) -> frozenset[str]:
+    """Load the 99-law whitelist, including aliases and base names."""
+
+    entries = load_financial_law_entries(path)
+    if not entries:
+        return frozenset()
+    names: set[str] = set()
+    for entry in entries:
+        name = re.split(r"[（(]", entry, 1)[0].strip()
+        if not name:
+            continue
+        names.add(name)
+        names.add(_normalize(name))
+    for alias, canonical in LAW_ALIASES.items():
+        if canonical in names or _normalize(canonical) in names:
+            names.add(alias)
+            names.add(_normalize(alias))
+    return frozenset(names)
+
+
+def is_financial_query(
+    question: str,
+    law_sources: Sequence[Dict[str, Any]],
+    law_list_path: Path,
+) -> bool:
+    """Return True when the question is within the financial-law corpus."""
+
+    names = load_financial_law_names(str(law_list_path))
+    if not names:
+        # Do not break RAG if the whitelist is unavailable.
+        return True
+    text = _normalize(question)
+
+    # If the question explicitly names a retrieved non-whitelist law, treat it
+    # as out of scope even when its name contains a financial keyword (e.g.
+    # 公教人員保險法 contains 保險, but it is not one of the 99 laws).  This
+    # check runs before text alias matching because short aliases such as
+    # 「保險」 are substrings of non-whitelist law names.
+    for source in law_sources:
+        name = str(source.get("law_name") or "").strip()
+        if not name:
+            continue
+        normalized = _normalize(name)
+        if normalized in names:
+            continue
+        if _law_name_matches_text(name, text):
+            return False
+
+    # A retrieved whitelist law is enough to keep the question in scope.
+    for source in law_sources:
+        name = _normalize(source.get("law_name") or "")
+        if name and name in names:
+            return True
+
+    # An explicitly named whitelist law/alias is also in scope.
+    if any(name and name in text for name in names):
+        return True
+
+    # Generic financial questions without an explicit law still use the
+    # keyword fallback; explicit non-whitelist law questions do not.
+    return any(term in text for term in _FINANCIAL_QUERY_TERMS)
+
+
+_WHITELIST_QUERY_RE = re.compile(
+    r"(?:99|九十九)\s*(?:項|條|個)?\s*(?:金融|相關)*\s*(?:法規|法律|命令)"
+    r"|(?:金融|相關)*\s*(?:法規|法律|命令)\s*"
+    r"(?:有(?:哪|那)些|清單|白名單|範圍)(?:[？?。！!]|$)"
+)
+_REFUSAL_EXPLANATION_RE = re.compile(
+    r"(?:為什麼|為何|原因|理由|依據).{0,30}"
+    r"(?:拒絕|不能回答|無法回答|未回答|不回答|不行|未對應|不在範圍|沒有回答)"
+    r"|(?:拒絕|未對應|不在範圍|不能回答|無法回答).{0,30}"
+    r"(?:為什麼|為何|原因|理由|依據)"
+)
+_REFUSAL_CONTEXT_TERMS = (
+    "99",
+    "九十九",
+    "金融法規",
+    "本系統",
+    "剛剛",
+    "剛才",
+    "上一個",
+    "這個問題",
+    "拒絕回答",
+)
+
+
+def is_financial_law_list_question(question: str) -> bool:
+    """Return True when the user asks for the 99-law scope or refusal basis."""
+
+    text = _normalize(question)
+    if _WHITELIST_QUERY_RE.search(text):
+        return True
+    if _REFUSAL_EXPLANATION_RE.search(text):
+        return any(term in text for term in _REFUSAL_CONTEXT_TERMS)
+    return False
+
+
+def financial_law_scope_answer(
+    question: str,
+    law_list_path: Path,
+) -> Dict[str, Any]:
+    """Return a deterministic explanation of the financial-law whitelist.
+
+    The answer must never call the LLM: the scope is defined by a static
+    whitelist, and the user is asking for the rule/basis rather than a legal
+    analysis.
+    """
+
+    entries = load_financial_law_entries(str(law_list_path))
+    text = _normalize(question)
+    refusal_mode = bool(_REFUSAL_EXPLANATION_RE.search(text))
+    if not entries:
+        return {
+            "answer": (
+                "目前無法讀取金融法規白名單，因此無法列出 99 項法規／命令。"
+                "請確認 documents/金融法規.md 存在且可讀取。"
+            ),
+            "count": 0,
+            "mode": "unavailable",
+        }
+    count = len(entries)
+    lines = [
+        (
+            "您問的是本系統的金融法規範圍。"
+            if not refusal_mode
+            else "若上一題的訊息是「未對應 99 項金融相關法規」，系統依據的是金融法規白名單與金融關鍵詞判斷，不是任意推測。"
+        ),
+        (
+            f"本系統目前納入判決檢索與 RAG 範圍的是金融法規白名單中的 {count} 項法規／命令；"
+            "這裡的「99」不是某一部法律的第 99 條。"
+        ),
+        "",
+        f"白名單來源：{Path(law_list_path).name}",
+        f"以下為目前 {count} 項法規／命令：",
+    ]
+    lines.extend(f"{index}. {name}" for index, name in enumerate(entries, 1))
+    lines.append("")
+    lines.append(
+        "判斷方式：問題文字或檢索到的法規名稱必須命中上述白名單，"
+        "或命中銀行、證券、保險、洗錢等金融關鍵詞；否則系統會回覆"
+        "「未對應 99 項金融相關法規」並拒絕生成判決 RAG 回答。"
+    )
+    if refusal_mode:
+        lines.append(
+            "若上一題的訊息是「無法確認：本系統目前不支援這類統計或排序查詢」，"
+            "則是因為沒有可用的結構化 handler，與這 99 項白名單無關。"
+        )
+    lines.append("這不是法律意見。")
+    return {
+        "answer": "\n".join(lines),
+        "count": count,
+        "mode": "refusal" if refusal_mode else "list",
+    }
+
+
+def _law_overview_answer(source: Mapping[str, Any]) -> str:
+    name = str(source.get("law_name") or "法規")
+    level = str(source.get("law_level") or "位階未載明")
+    count = int(source.get("article_count") or 0)
+    modified = _format_date(source.get("law_modified_date")) or "未載明"
+    index = int(source.get("index") or 1)
+    lines = [name, ""]
+    meta = (
+        f"{name}是{level}，目前資料庫共 {count} 條，"
+        f"最後異動日為 {modified} [{index}]。"
+    )
+    promulgation = source.get("first_promulgation")
+    if promulgation:
+        meta += (
+            f" 最早於 {promulgation['roc_date']} 制定公布"
+            f"（西元 {promulgation['gregorian_date']}）。"
+        )
+    lines.append(meta)
+
+    lines.extend(["", "一、立法目的與主管機關"])
+    foreword = str(source.get("law_foreword") or "").strip()
+    key_articles = list(source.get("key_articles") or [])
+    if foreword:
+        lines.append(f"立法目的／前言：{foreword[:500]}")
+    elif key_articles:
+        first = key_articles[0]
+        lines.append(
+            f"立法目的（{first['article_no']}）：{first['article_content']}"
+        )
+
+    authority = next(
+        (
+            article
+            for article in key_articles
+            if "主管機關" in str(article.get("article_content") or "")
+        ),
+        None,
+    )
+    if authority:
+        lines.append(
+            f"主管機關（{authority['article_no']}）："
+            f"{authority['article_content'][:260]}"
+        )
+
+    chapters = list(source.get("chapters") or [])
+    if chapters:
+        lines.extend(["", f"二、章節架構（共 {len(chapters)} 章）"])
+        for chapter in chapters:
+            first_no = chapter.get("first_article") or "—"
+            last_no = chapter.get("last_article") or "—"
+            article_range = (
+                first_no
+                if first_no == last_no
+                else f"{first_no}–{last_no}"
+            )
+            lines.append(
+                f"- {chapter.get('title') or '未命名章節'}："
+                f"{article_range}（{int(chapter.get('article_count') or 0)} 條）"
+            )
+
+    if key_articles:
+        lines.extend(["", "三、核心條文"])
+        for article in key_articles[:6]:
+            lines.append(
+                f"- {article['article_no']}：{article['article_content']}"
+            )
+
+    lines.extend(
+        [
+            "",
+            "以上是法規資料庫的章節與條文整理；點擊來源卡可查看本地 Parquet 的完整條文。"
+            "這不是法律意見。",
+        ]
+    )
+    return "\n".join(lines)
+
+
 def structured_law_answer(
     question: str,
     law_sources: Sequence[Dict[str, Any]],
@@ -1524,12 +2372,46 @@ def structured_law_answer(
     if not law_sources:
         return None
     primary = _primary_law_source(question, law_sources)
+    boundary = law_article_boundary_question(question)
+    if boundary:
+        answer = law_boundary_answer(question, primary, boundary)
+        if answer:
+            return answer
+    if is_law_overview_question(question, law_sources):
+        return _law_overview_answer(primary)
     if is_article_count_question(question):
         label = primary["source_label"]
-        date = _format_date(primary.get("law_modified_date")) or "未載明"
+        dataset_date = _date_ymd(primary.get("dataset_update_date"))
+        modified_date = _format_date(primary.get("law_modified_date")) or "未載明"
+        article_total = int(
+            primary.get("article_total") or primary.get("article_count") or 0
+        )
+        article_live = int(primary.get("article_live") or article_total)
+        article_deleted = int(primary.get("article_deleted") or 0)
+        last_no = str(
+            (primary.get("last_article") or {}).get("article_no") or ""
+        ).strip()
+        zhi_count = int(primary.get("zhi_count") or 0)
+        zhi_example = str(primary.get("zhi_example") or "").strip()
+        detail = f"現行有效 {article_live} 條"
+        if article_deleted:
+            detail += (
+                f"（條號共 {article_total}，其中 {article_deleted} 條已刪除）"
+            )
+        else:
+            detail += f"（條號共 {article_total}）"
+        if zhi_count and zhi_example:
+            detail += f"；條號含『之』條（如{zhi_example}）"
+        if primary.get("last_slot_deleted") and last_no:
+            detail += f"，最後一條有效條文是 {last_no}"
+        elif last_no:
+            detail += f"，最後一條是 {last_no}"
+        provenance = (
+            f"資料截至 {dataset_date}" if dataset_date else "資料截至本系統版本日"
+        )
         return (
-            f"{primary['law_name']}目前共有 {int(primary.get('article_count') or 0)} 條條文"
-            f" [{primary['index']}]。這是{label}資料庫的現行條文數，資料最後異動日為 {date}。"
+            f"{primary['law_name']}{detail} [{primary['index']}]。"
+            f"{provenance}，來源：全國法規資料庫；該{label}最後異動日為 {modified_date}。"
         )
     if is_history_question(question):
         promulgation = primary.get("first_promulgation")
@@ -1573,7 +2455,10 @@ def structured_law_answer(
         if parts:
             entity = stats.get("entity") or ""
             count = int(stats.get("judgment_count") or 0)
-            sampled = "（取前 2,000 筆）" if stats.get("sampled") else ""
+            sample_size = int(
+                stats.get("limit_rows") or stats.get("judgment_count") or 0
+            )
+            sampled = f"（取樣 {sample_size} 筆）" if stats.get("sampled") else ""
             if stats.get("matched_by") == "full_text":
                 scope = f"在 {count} 筆全文提及「{entity}」的判決中{sampled}"
             else:
@@ -1600,7 +2485,10 @@ def structured_law_answer(
         if parts:
             entity = stats.get("entity") or ""
             count = int(stats.get("judgment_count") or 0)
-            sampled = "（取前 2,000 筆）" if stats.get("sampled") else ""
+            sample_size = int(
+                stats.get("limit_rows") or stats.get("judgment_count") or 0
+            )
+            sampled = f"（取樣 {sample_size} 筆）" if stats.get("sampled") else ""
             if stats.get("matched_by") == "full_text":
                 scope = f"在 {count} 筆全文提及「{entity}」的判決中{sampled}"
             else:

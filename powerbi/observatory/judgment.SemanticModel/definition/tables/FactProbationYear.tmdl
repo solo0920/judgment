@@ -1,0 +1,80 @@
+table FactProbationYear
+	lineageTag: 6626f4bb-f8ab-5698-ba95-f47c9b0158e5
+	sourceLineageTag: 6626f4bb-f8ab-5698-ba95-f47c9b0158e5
+
+	/// 年度（Year）
+	column '年度'
+		dataType: string
+		lineageTag: 3852edef-7a5b-54f8-896b-a2c33b8495ef
+		summarizeBy: none
+		sourceColumn: Year
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 有罪筆數（GuiltyN）
+	column '有罪筆數'
+		dataType: int64
+		lineageTag: 370cd937-8e48-5b60-9d26-a757c9dfa5e4
+		summarizeBy: none
+		formatString: #,##0
+		sourceColumn: GuiltyN
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 緩刑筆數（ProbationN）
+	column '緩刑筆數'
+		dataType: int64
+		lineageTag: d03cb67c-5767-5ba3-9528-c5d1a65b0636
+		summarizeBy: none
+		formatString: #,##0
+		sourceColumn: ProbationN
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 量值：緩刑比例
+	measure '緩刑比例' = DIVIDE(SUM('FactProbationYear'[緩刑筆數]), SUM('FactProbationYear'[有罪筆數]))
+		formatString: 0.00%
+		lineageTag: 66b92692-d9e4-5efb-9447-a3088a711b53
+
+	partition FactProbationYear = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRecords({
+				        [Year = "1996", GuiltyN = 4, ProbationN = 0],
+				        [Year = "1997", GuiltyN = 0, ProbationN = 0],
+				        [Year = "1998", GuiltyN = 1, ProbationN = 0],
+				        [Year = "1999", GuiltyN = 0, ProbationN = 0],
+				        [Year = "2000", GuiltyN = 44221, ProbationN = 12372],
+				        [Year = "2001", GuiltyN = 74854, ProbationN = 13363],
+				        [Year = "2002", GuiltyN = 77263, ProbationN = 12614],
+				        [Year = "2003", GuiltyN = 72128, ProbationN = 11724],
+				        [Year = "2004", GuiltyN = 69267, ProbationN = 9068],
+				        [Year = "2005", GuiltyN = 78468, ProbationN = 8636],
+				        [Year = "2006", GuiltyN = 97913, ProbationN = 10270],
+				        [Year = "2007", GuiltyN = 114577, ProbationN = 9623],
+				        [Year = "2008", GuiltyN = 118152, ProbationN = 9376],
+				        [Year = "2009", GuiltyN = 111374, ProbationN = 9940],
+				        [Year = "2010", GuiltyN = 110879, ProbationN = 10284],
+				        [Year = "2011", GuiltyN = 107890, ProbationN = 9686],
+				        [Year = "2012", GuiltyN = 106305, ProbationN = 8990],
+				        [Year = "2013", GuiltyN = 110690, ProbationN = 8660],
+				        [Year = "2014", GuiltyN = 127657, ProbationN = 9948],
+				        [Year = "2015", GuiltyN = 128839, ProbationN = 11045],
+				        [Year = "2016", GuiltyN = 130918, ProbationN = 10148],
+				        [Year = "2017", GuiltyN = 137795, ProbationN = 10907],
+				        [Year = "2018", GuiltyN = 134233, ProbationN = 10195],
+				        [Year = "2019", GuiltyN = 126783, ProbationN = 10498],
+				        [Year = "2020", GuiltyN = 117891, ProbationN = 11263],
+				        [Year = "2021", GuiltyN = 87507, ProbationN = 9559],
+				        [Year = "2022", GuiltyN = 107427, ProbationN = 11720],
+				        [Year = "2023", GuiltyN = 117812, ProbationN = 11945],
+				        [Year = "2024", GuiltyN = 128958, ProbationN = 12410],
+				        [Year = "2025", GuiltyN = 147295, ProbationN = 14561],
+				        [Year = "2026", GuiltyN = 124519, ProbationN = 12014]
+				    }, type table [Year = Text.Type, GuiltyN = Int64.Type, ProbationN = Int64.Type])
+				in
+				    Source
+
+	annotation PBI_ResultType = Table
+

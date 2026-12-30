@@ -393,14 +393,14 @@ def _embedding_metrics(
     }
 
 
-def _rerank_health(url: str) -> bool:
+def _rerank_health(url: str, timeout: float = 2.5) -> bool:
     try:
         parsed = httpx.URL(url)
         netloc = parsed.netloc
         if isinstance(netloc, bytes):
             netloc = netloc.decode()
         health_url = f"{parsed.scheme}://{netloc}/health"
-        response = httpx.get(health_url, timeout=1.0)
+        response = httpx.get(health_url, timeout=timeout)
         return response.status_code == 200
     except Exception:
         return False
@@ -725,6 +725,36 @@ def _model_entry(
     }
 
 
+def _fallback_model_status(
+    *,
+    url: str,
+    model: str,
+    api: str,
+    active_role: str,
+    active_url: str,
+) -> str:
+    """Return the real availability of a configured fallback model.
+
+    The active model is already probed by the caller.  The fallback is not,
+    so probe it here; status responses are cached, and this keeps the UI from
+    showing an available fallback as permanently grey.
+    """
+
+    url = str(url or "").strip().rstrip("/")
+    if not url:
+        return "not_configured"
+    if str(active_role or "") == "fallback":
+        return "operational"
+    if url == str(active_url or "").strip().rstrip("/"):
+        return "standby"
+    detail = provider_models_detail(url, api)
+    if detail["status"] == "operational" and provider_model_available(
+        url, model, api
+    ):
+        return "operational"
+    return "degraded"
+
+
 def _model_summary(
     settings: Settings,
     *,
@@ -733,38 +763,68 @@ def _model_summary(
     rerank: Dict[str, Any],
 ) -> List[Dict[str, Any]]:
     chat_role = str(llm.get("active_role") or "primary")
+    chat_default_status = (
+        str(llm.get("status") or "unknown")
+        if chat_role != "fallback"
+        else "degraded"
+    )
+    chat_default = _model_entry(
+        settings.llm_url,
+        settings.llm_model,
+        status=chat_default_status,
+        role="primary",
+    )
     chat_active = _model_entry(
         llm.get("active_url") or settings.llm_url,
         llm.get("active_model") or settings.llm_model,
         status=str(llm.get("status") or "unknown"),
         role=chat_role,
     )
+    chat_fallback_status = _fallback_model_status(
+        url=settings.llm_fallback_url,
+        model=settings.llm_fallback_model or settings.llm_model,
+        api=settings.llm_fallback_api,
+        active_role=chat_role,
+        active_url=str(llm.get("active_url") or settings.llm_url),
+    )
     chat_fallback = _model_entry(
         settings.llm_fallback_url,
         settings.llm_fallback_model or settings.llm_model,
-        status=(
-            str(llm.get("status") or "unknown")
-            if chat_role == "fallback"
-            else "standby"
-        ),
+        status=chat_fallback_status,
         role="fallback",
     )
 
     embedding_role = str(embedding.get("active_role") or "primary")
+    embedding_default_status = (
+        str(embedding.get("status") or "unknown")
+        if embedding_role != "fallback"
+        else "degraded"
+    )
+    embedding_default = _model_entry(
+        settings.embedding_url,
+        settings.embedding_model,
+        status=embedding_default_status,
+        role="primary",
+    )
     embedding_active = _model_entry(
         embedding.get("active_url") or settings.embedding_url,
         embedding.get("active_model") or settings.embedding_model,
         status=str(embedding.get("status") or "unknown"),
         role=embedding_role,
     )
+    embedding_fallback_status = _fallback_model_status(
+        url=settings.embedding_fallback_url,
+        model=settings.embedding_model,
+        api=settings.embedding_fallback_api,
+        active_role=embedding_role,
+        active_url=str(
+            embedding.get("active_url") or settings.embedding_url
+        ),
+    )
     embedding_fallback = _model_entry(
         settings.embedding_fallback_url,
         settings.embedding_model,
-        status=(
-            str(embedding.get("status") or "unknown")
-            if embedding_role == "fallback"
-            else "standby"
-        ),
+        status=embedding_fallback_status,
         role="fallback",
     )
 
@@ -776,6 +836,16 @@ def _model_summary(
     rerank_fallback = next(
         (item for item in rerank_providers if item.get("role") == "fallback"),
         None,
+    )
+    rerank_default = _model_entry(
+        settings.rerank_url,
+        settings.rerank_model,
+        status=str(
+            (rerank_primary or {}).get("status")
+            or rerank.get("status")
+            or "unknown"
+        ),
+        role="primary",
     )
     rerank_active = rerank.get("active") or rerank_primary
     rerank_active_entry = (
@@ -807,18 +877,21 @@ def _model_summary(
         {
             "kind": "chat",
             "label": "Chat",
+            "default": chat_default,
             "active": chat_active,
             "fallback": chat_fallback,
         },
         {
             "kind": "embedding",
             "label": "Embedding",
+            "default": embedding_default,
             "active": embedding_active,
             "fallback": embedding_fallback,
         },
         {
             "kind": "rerank",
             "label": "Rerank",
+            "default": rerank_default,
             "active": rerank_active_entry,
             "fallback": rerank_fallback_entry,
         },
@@ -1157,7 +1230,7 @@ def build_status(
             "kind": "frontend",
             "status": "operational",
             "latency_ms": None,
-            "detail": "Vanilla JS · 10 種科技品牌主題 · IndexedDB",
+            "detail": "Vanilla JS · 11 種科技品牌主題 · IndexedDB",
         },
         {
             "id": "api",

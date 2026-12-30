@@ -54,6 +54,8 @@ def classify(method: str, path: str) -> str:
         return "ADMIN_ONLY"
     if path == "/api/index-alias/reconcile":
         return "ADMIN_ONLY"
+    if path.startswith("/api/speckit/"):
+        return "ADMIN_ONLY" if method == "GET" else "ADMIN_WRITE"
     if path == "/api/query":
         return "AUTH_QUERY"
     if path == "/api/performance/client":

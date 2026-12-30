@@ -13,6 +13,7 @@ dependencies = [
   "uvicorn[standard]>=0.30,<1",
   "duckdb>=1.4.5",
   "psutil>=5.9,<7",
+  "neo4j==5.28.8",
 ]
 
 [project.optional-dependencies]
@@ -24,6 +25,7 @@ dev = [
 
 [project.scripts]
 judgment-import-judgments = "judgment.judgment_import:main"
+judgment-import-special = "judgment.judgment_special_import:main"
 judgment-download = "judgment.judgment_download:main"
 judgment-index-vectors = "judgment.judgment_index:main"
 judgment-index-legal-articles = "judgment.legal_index:main"

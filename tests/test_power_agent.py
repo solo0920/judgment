@@ -1,12 +1,18 @@
 from __future__ import annotations
 
+import subprocess
 import threading
 from http.server import ThreadingHTTPServer
 
 import httpx
 import pytest
 
-from judgment.web.power_agent import ensure_power_agent, make_handler
+from judgment.web import power_agent
+from judgment.web.power_agent import (
+    BackendController,
+    ensure_power_agent,
+    make_handler,
+)
 
 
 class StubController:
@@ -136,3 +142,58 @@ def test_power_unknown_route_returns_404(power_agent_url) -> None:
 def test_power_agent_can_be_disabled(monkeypatch) -> None:
     monkeypatch.setenv("JUDGMENT_POWER_AGENT", "0")
     assert ensure_power_agent(agent_port=1) is False
+
+
+def test_backend_controller_start_delegates_to_judgmentctl(monkeypatch) -> None:
+    controller = BackendController(
+        backend_host="127.0.0.1", backend_port=9200
+    )
+    monkeypatch.setattr(controller, "is_running", lambda: False)
+    monkeypatch.setattr(controller, "_pids", lambda: [])
+    calls = {}
+
+    def fake_run(command, **kwargs):
+        calls["command"] = command
+        return subprocess.CompletedProcess(
+            command, 0, '{"status":"started","healthy":true}', ""
+        )
+
+    monkeypatch.setattr(power_agent.subprocess, "run", fake_run)
+    result = controller.start()
+
+    assert calls["command"][1].endswith("scripts/judgmentctl.py")
+    assert calls["command"][2:] == ["start", "web", "--json", "--wait"]
+    assert result["status"] == "started"
+    assert result["running"] is True
+
+
+def test_backend_controller_stop_delegates_detached(monkeypatch) -> None:
+    controller = BackendController(
+        backend_host="127.0.0.1", backend_port=9200
+    )
+    monkeypatch.setattr(controller, "_pids", lambda: [123])
+    calls = {}
+
+    def fake_popen(command, **kwargs):
+        calls["command"] = command
+        calls["kwargs"] = kwargs
+        return object()
+
+    def forbidden_kill(*args, **kwargs):
+        raise AssertionError("power_agent must not kill the web process directly")
+
+    monkeypatch.setattr(power_agent.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(power_agent.os, "kill", forbidden_kill)
+    result = controller.stop()
+
+    assert calls["command"][1].endswith("scripts/judgmentctl.py")
+    assert calls["command"][2:] == [
+        "stop",
+        "web",
+        "--json",
+        "--no-wait",
+        "--delay",
+        "1.0",
+    ]
+    assert calls["kwargs"]["start_new_session"] is True
+    assert result["status"] == "stopping"

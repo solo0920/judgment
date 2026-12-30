@@ -411,7 +411,10 @@ def extract_scope_terms(
 
 
 def _scope_filters(parsed_query: ParsedJudgmentQuery) -> List[Any]:
-    filters: List[Any] = [JudgmentDocument.is_current.is_(True)]
+    filters: List[Any] = [
+        JudgmentDocument.is_current.is_(True),
+        JudgmentDocument.is_financial.is_(True),
+    ]
     if parsed_query.courts:
         filters.append(
             JudgmentDocument.court_normalized.in_(
