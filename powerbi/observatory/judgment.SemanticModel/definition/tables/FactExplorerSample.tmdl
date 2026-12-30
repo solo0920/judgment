@@ -1,0 +1,189 @@
+table FactExplorerSample
+	lineageTag: acfc194a-a4ea-52e4-918b-192f07204355
+	sourceLineageTag: acfc194a-a4ea-52e4-918b-192f07204355
+
+	/// JID（JID）
+	column 'JID'
+		dataType: string
+		lineageTag: ec57a938-dc29-5a05-8834-7dc5b2f2de5f
+		summarizeBy: none
+		sourceColumn: JID
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 裁判日期（Date）
+	column '裁判日期'
+		dataType: string
+		lineageTag: 0f053e32-94cf-58e7-9233-e3973bf5001b
+		summarizeBy: none
+		sourceColumn: Date
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 法院（Court）
+	column '法院'
+		dataType: string
+		lineageTag: 8524c673-ef73-5078-a6c5-3457165df81d
+		summarizeBy: none
+		sourceColumn: Court
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 案由（Title）
+	column '案由'
+		dataType: string
+		lineageTag: d74bedff-c7c5-54c4-b59d-5b7a85c04a25
+		summarizeBy: none
+		sourceColumn: Title
+
+		annotation SummarizationSetBy = Automatic
+
+	/// L1領域（L1）
+	column 'L1領域'
+		dataType: string
+		lineageTag: 62868604-280e-52b1-aa4c-9739b66ddea0
+		summarizeBy: none
+		sourceColumn: L1
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 字別（JCASE）
+	column '字別'
+		dataType: string
+		lineageTag: 9dba7dee-fd85-5029-a281-29f3c3ab72c5
+		summarizeBy: none
+		sourceColumn: JCASE
+
+		annotation SummarizationSetBy = Automatic
+
+	partition FactExplorerSample = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRecords({
+				        [JID = "CYDV,92,繼,381,20030610,1", Date = "20030610", Court = "臺灣嘉義地方法院", Title = "拋棄繼承", L1 = "民事", JCASE = "繼"],
+				        [JID = "CYDV,92,繼,390,20030629,1", Date = "20030629", Court = "臺灣嘉義地方法院", Title = "拋棄繼承", L1 = "民事", JCASE = "繼"],
+				        [JID = "CYDV,92,繼,395,20030630,1", Date = "20030630", Court = "臺灣嘉義地方法院", Title = "拋棄繼承", L1 = "民事", JCASE = "繼"],
+				        [JID = "CYDV,92,聲,494,20030618,1", Date = "20030618", Court = "臺灣嘉義地方法院", Title = "公示送達", L1 = "民事", JCASE = "聲"],
+				        [JID = "CYDV,92,親,13,20030606,1", Date = "20030606", Court = "臺灣嘉義地方法院", Title = "確認親子關係不存在", L1 = "民事", JCASE = "親"],
+				        [JID = "TPEV,96,北簡,25979,20080102,1", Date = "20080102", Court = "臺灣臺北地方法院", Title = "損害賠償", L1 = "民事", JCASE = "北簡"],
+				        [JID = "CHDV,92,法,5,20030922,1", Date = "20030922", Court = "臺灣彰化地方法院", Title = "變更捐助章程", L1 = "民事", JCASE = "法"],
+				        [JID = "CHDV,92,監,22,20030901,1", Date = "20030901", Court = "臺灣彰化地方法院", Title = "選定監護人", L1 = "民事", JCASE = "監"],
+				        [JID = "CHDV,92,簡,3,20030910,1", Date = "20030910", Court = "臺灣彰化地方法院", Title = "遷讓停車位", L1 = "民事", JCASE = "簡"],
+				        [JID = "CHDV,92,簡上,78,20030910,1", Date = "20030910", Court = "臺灣彰化地方法院", Title = "給付票款", L1 = "民事", JCASE = "簡上"],
+				        [JID = "CHDV,92,簡上,79,20030905,1", Date = "20030905", Court = "臺灣彰化地方法院", Title = "給付票款", L1 = "民事", JCASE = "簡上"],
+				        [JID = "CHDV,92,繼,587,20030910,1", Date = "20030910", Court = "臺灣彰化地方法院", Title = "限定繼承", L1 = "民事", JCASE = "繼"],
+				        [JID = "TPDV,93,票,19073,20040510,1", Date = "20040510", Court = "臺灣臺北地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "TPSV,93,台上,253,20040213", Date = "20040213", Court = "最高法院", Title = "清償債務", L1 = "民事", JCASE = "台上"],
+				        [JID = "TPSV,93,台上,255,20040213", Date = "20040213", Court = "最高法院", Title = "損害賠償", L1 = "民事", JCASE = "台上"],
+				        [JID = "TPSV,93,台上,258,20040213", Date = "20040213", Court = "最高法院", Title = "履行契約", L1 = "民事", JCASE = "台上"],
+				        [JID = "TPSV,93,台上,261,20040213", Date = "20040213", Court = "最高法院", Title = "確認僱傭關係存在等", L1 = "民事", JCASE = "台上"],
+				        [JID = "TPSV,93,台上,280,20040219", Date = "20040219", Court = "最高法院", Title = "協同辦理繼承登記等", L1 = "民事", JCASE = "台上"],
+				        [JID = "TPSV,93,台上,281,20040219", Date = "20040219", Court = "最高法院", Title = "清償債務", L1 = "民事", JCASE = "台上"],
+				        [JID = "TPSV,93,台上,282,20040219", Date = "20040219", Court = "最高法院", Title = "給付運費", L1 = "民事", JCASE = "台上"],
+				        [JID = "TPSV,93,台上,285,20040219", Date = "20040219", Court = "最高法院", Title = "協同辦理合夥清算等", L1 = "民事", JCASE = "台上"],
+				        [JID = "TPSV,93,台上,286,20040219", Date = "20040219", Court = "最高法院", Title = "遷讓房屋", L1 = "民事", JCASE = "台上"],
+				        [JID = "TPSV,93,台上,287,20040219", Date = "20040219", Court = "最高法院", Title = "損害賠償〈第三人異議之訴〉", L1 = "民事", JCASE = "台上"],
+				        [JID = "TPSV,93,台上,289,20040219", Date = "20040219", Court = "最高法院", Title = "損害賠償", L1 = "民事", JCASE = "台上"],
+				        [JID = "TPSV,93,台上,290,20040219", Date = "20040219", Court = "最高法院", Title = "請求損害賠償", L1 = "民事", JCASE = "台上"],
+				        [JID = "TNDV,96,票,5200,20070807,1", Date = "20070807", Court = "臺灣臺南地方法院", Title = "本票裁定強制執行", L1 = "非訟", JCASE = "票"],
+				        [JID = "SLDV,94,票,883,20050225,1", Date = "20050225", Court = "臺灣士林地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "SLDV,94,票,884,20050225,1", Date = "20050225", Court = "臺灣士林地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "SLDV,94,票,925,20050225,1", Date = "20050225", Court = "臺灣士林地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "SLDV,94,票,945,20050225,1", Date = "20050225", Court = "臺灣士林地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "SLDM,95,簡,233,20060605,1", Date = "20060605", Court = "臺灣士林地方法院", Title = "洗錢防制法", L1 = "刑事", JCASE = "簡"],
+				        [JID = "SLDM,95,簡,243,20060607,1", Date = "20060607", Court = "臺灣士林地方法院", Title = "洗錢防制法", L1 = "刑事", JCASE = "簡"],
+				        [JID = "SLDM,95,簡,256,20060616,1", Date = "20060616", Court = "臺灣士林地方法院", Title = "洗錢防制法", L1 = "刑事", JCASE = "簡"],
+				        [JID = "SLDM,95,簡,262,20060614,1", Date = "20060614", Court = "臺灣士林地方法院", Title = "洗錢防制法", L1 = "刑事", JCASE = "簡"],
+				        [JID = "SLDM,95,簡,268,20060630,1", Date = "20060630", Court = "臺灣士林地方法院", Title = "洗錢防制法", L1 = "刑事", JCASE = "簡"],
+				        [JID = "SLDM,95,簡,287,20060630,1", Date = "20060630", Court = "臺灣士林地方法院", Title = "偽造文書", L1 = "刑事", JCASE = "簡"],
+				        [JID = "SLDM,95,簡,291,20060628,1", Date = "20060628", Court = "臺灣士林地方法院", Title = "洗錢防制法", L1 = "刑事", JCASE = "簡"],
+				        [JID = "SLDM,95,簡,320,20060630,1", Date = "20060630", Court = "臺灣士林地方法院", Title = "洗錢防制法", L1 = "刑事", JCASE = "簡"],
+				        [JID = "SLDM,95,簡,332,20060630,1", Date = "20060630", Court = "臺灣士林地方法院", Title = "洗錢防制法", L1 = "刑事", JCASE = "簡"],
+				        [JID = "SLDM,95,簡,334,20060630,1", Date = "20060630", Court = "臺灣士林地方法院", Title = "洗錢防制法", L1 = "刑事", JCASE = "簡"],
+				        [JID = "SLDM,95,簡,337,20060630,1", Date = "20060630", Court = "臺灣士林地方法院", Title = "違反動產擔保交易法", L1 = "刑事", JCASE = "簡"],
+				        [JID = "SLDM,95,簡,349,20060630,1", Date = "20060630", Court = "臺灣士林地方法院", Title = "洗錢防制法", L1 = "刑事", JCASE = "簡"],
+				        [JID = "SLDM,95,簡,350,20060630,1", Date = "20060630", Court = "臺灣士林地方法院", Title = "洗錢防制法", L1 = "刑事", JCASE = "簡"],
+				        [JID = "TYDV,95,家聲,170,20060731,1", Date = "20060731", Court = "臺灣桃園地方法院", Title = "變賣遺產", L1 = "民事", JCASE = "家聲"],
+				        [JID = "TYDV,95,家訴,16,20060711,1", Date = "20060711", Court = "臺灣桃園地方法院", Title = "確認婚姻關係存在", L1 = "民事", JCASE = "家訴"],
+				        [JID = "TYDV,95,小上,16,20060712,1", Date = "20060712", Court = "臺灣桃園地方法院", Title = "損害賠償", L1 = "民事", JCASE = "小上"],
+				        [JID = "TYDV,95,小上,53,20060731,1", Date = "20060731", Court = "臺灣桃園地方法院", Title = "給付修理費用", L1 = "民事", JCASE = "小上"],
+				        [JID = "TYDV,95,抗,100,20060731,1", Date = "20060731", Court = "臺灣桃園地方法院", Title = "拍賣抵押物", L1 = "民事", JCASE = "抗"],
+				        [JID = "TYDV,95,抗,101,20060724,1", Date = "20060724", Court = "臺灣桃園地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "抗"],
+				        [JID = "TYDV,95,抗,103,20060731,1", Date = "20060731", Court = "臺灣桃園地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "抗"],
+				        [JID = "TYDV,95,抗,83,20060717,1", Date = "20060717", Court = "臺灣桃園地方法院", Title = "拍賣抵押物", L1 = "民事", JCASE = "抗"],
+				        [JID = "TYDV,95,抗,87,20060710,1", Date = "20060710", Court = "臺灣桃園地方法院", Title = "拍賣抵押物", L1 = "民事", JCASE = "抗"],
+				        [JID = "TYDV,95,抗,88,20060727,2", Date = "20060727", Court = "臺灣桃園地方法院", Title = "拍賣抵押物", L1 = "民事", JCASE = "抗"],
+				        [JID = "TYDV,95,抗,89,20060712,1", Date = "20060712", Court = "臺灣桃園地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "抗"],
+				        [JID = "TYDV,95,抗,91,20060721,1", Date = "20060721", Court = "臺灣桃園地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "抗"],
+				        [JID = "TYDV,95,抗,93,20060717,1", Date = "20060717", Court = "臺灣桃園地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "抗"],
+				        [JID = "TYDV,95,抗,95,20060714,1", Date = "20060714", Court = "臺灣桃園地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "抗"],
+				        [JID = "TYDV,95,抗,97,20060714,1", Date = "20060714", Court = "臺灣桃園地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "抗"],
+				        [JID = "TYDV,95,抗,99,20060728,1", Date = "20060728", Court = "臺灣桃園地方法院", Title = "拍賣抵押物", L1 = "民事", JCASE = "抗"],
+				        [JID = "SLDV,95,票,22147,20061129,1", Date = "20061129", Court = "臺灣士林地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "SLDV,95,票,22148,20061129,1", Date = "20061129", Court = "臺灣士林地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "SLDV,95,票,22149,20061129,1", Date = "20061129", Court = "臺灣士林地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "SLDV,95,票,22150,20061129,1", Date = "20061129", Court = "臺灣士林地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "SCDV,97,簡上,90,20090331,1", Date = "20090331", Court = "臺灣新竹地方法院", Title = "損害賠償", L1 = "民事", JCASE = "簡上"],
+				        [JID = "TCDV,95,票,38401,20061128,1", Date = "20061128", Court = "臺灣臺中地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "SLDV,95,票,22245,20061130,1", Date = "20061130", Court = "臺灣士林地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "SLDV,95,票,22246,20061130,1", Date = "20061130", Court = "臺灣士林地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "SLDV,95,票,22247,20061130,1", Date = "20061130", Court = "臺灣士林地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "SLDV,95,票,22248,20061130,1", Date = "20061130", Court = "臺灣士林地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "TCDV,97,訴,1672,20081231,1", Date = "20081231", Court = "臺灣臺中地方法院", Title = "損害賠償", L1 = "民事", JCASE = "訴"],
+				        [JID = "TCDV,97,訴,1672,20081231,2", Date = "20081231", Court = "臺灣臺中地方法院", Title = "損害賠償", L1 = "民事", JCASE = "訴"],
+				        [JID = "TPDV,95,票,125664,20061117,1", Date = "20061117", Court = "臺灣臺北地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "TPDV,95,票,125665,20061117,1", Date = "20061117", Court = "臺灣臺北地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "TPDV,95,票,125666,20061117,1", Date = "20061117", Court = "臺灣臺北地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "TPDV,95,票,125667,20061117,1", Date = "20061117", Court = "臺灣臺北地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "TCEV,97,中小,3301,20081008,1", Date = "20081008", Court = "臺灣臺中地方法院", Title = "返還不當得利", L1 = "民事", JCASE = "中小"],
+				        [JID = "TPDV,96,票,3487,20070116,1", Date = "20070116", Court = "臺灣臺北地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "TPDV,96,票,3488,20070116,1", Date = "20070116", Court = "臺灣臺北地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "TPDV,96,票,3489,20070116,1", Date = "20070116", Court = "臺灣臺北地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "TPDV,96,票,349,20070102,1", Date = "20070102", Court = "臺灣臺北地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "PCEV,96,板簡,3160,20070427,1", Date = "20070427", Court = "臺灣新北地方法院", Title = "給付信用卡帳款", L1 = "民事", JCASE = "板簡"],
+				        [JID = "TPDV,96,票,21134,20070328,1", Date = "20070328", Court = "臺灣臺北地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "TPDV,96,票,21135,20070328,1", Date = "20070328", Court = "臺灣臺北地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "TPDV,96,票,21136,20070328,1", Date = "20070328", Court = "臺灣臺北地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "TPDV,96,票,21137,20070328,1", Date = "20070328", Court = "臺灣臺北地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "KSDV,98,司促,42606,20090828,1", Date = "20090828", Court = "臺灣高雄地方法院", Title = "支付命令", L1 = "非訟", JCASE = "司促"],
+				        [JID = "KSDV,96,拍,1603,20070628,1", Date = "20070628", Court = "臺灣高雄地方法院", Title = "拍賣抵押物", L1 = "民事", JCASE = "拍"],
+				        [JID = "KSDV,96,拍,1607,20070629,1", Date = "20070629", Court = "臺灣高雄地方法院", Title = "拍賣抵押物", L1 = "民事", JCASE = "拍"],
+				        [JID = "KSDV,96,拍,1608,20070629,1", Date = "20070629", Court = "臺灣高雄地方法院", Title = "拍賣抵押物", L1 = "民事", JCASE = "拍"],
+				        [JID = "KSDV,96,拍,1609,20070607,1", Date = "20070607", Court = "臺灣高雄地方法院", Title = "拍賣抵押物", L1 = "民事", JCASE = "拍"],
+				        [JID = "KSDV,96,拍,1615,20070622,1", Date = "20070622", Court = "臺灣高雄地方法院", Title = "拍賣抵押物", L1 = "民事", JCASE = "拍"],
+				        [JID = "SLDV,96,婚,248,20080305,2", Date = "20080305", Court = "臺灣士林地方法院", Title = "離婚", L1 = "民事", JCASE = "婚"],
+				        [JID = "SLDV,96,婚,250,20080303,1", Date = "20080303", Court = "臺灣士林地方法院", Title = "離婚", L1 = "民事", JCASE = "婚"],
+				        [JID = "TPDV,96,票,46452,20070704,1", Date = "20070704", Court = "臺灣臺北地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "TPDV,96,票,46453,20070704,1", Date = "20070704", Court = "臺灣臺北地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "TPDV,96,票,46455,20070704,1", Date = "20070704", Court = "臺灣臺北地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "TPDV,96,票,46456,20070704,1", Date = "20070704", Court = "臺灣臺北地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "TPEV,98,北簡,17797,20090811,1", Date = "20090811", Court = "臺灣臺北地方法院", Title = "清償債務", L1 = "民事", JCASE = "北簡"],
+				        [JID = "TPDV,96,法,110,20070831,1", Date = "20070831", Court = "臺灣臺北地方法院", Title = "變更章程", L1 = "民事", JCASE = "法"],
+				        [JID = "TPDV,96,法,111,20070806,1", Date = "20070806", Court = "臺灣臺北地方法院", Title = "變更章程", L1 = "民事", JCASE = "法"],
+				        [JID = "TPDV,96,法,112,20070806,1", Date = "20070806", Court = "臺灣臺北地方法院", Title = "變更章程", L1 = "民事", JCASE = "法"],
+				        [JID = "TPDV,96,法,113,20070806,1", Date = "20070806", Court = "臺灣臺北地方法院", Title = "變更章程", L1 = "民事", JCASE = "法"],
+				        [JID = "TPDV,96,票,82011,20071224,1", Date = "20071224", Court = "臺灣臺北地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "TPDV,96,票,62813,20070912,1", Date = "20070912", Court = "臺灣臺北地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "TPDV,96,票,62815,20070912,1", Date = "20070912", Court = "臺灣臺北地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "TPDV,96,票,62816,20070912,1", Date = "20070912", Court = "臺灣臺北地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "TPDV,96,票,62817,20070912,1", Date = "20070912", Court = "臺灣臺北地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "TPEV,97,北簡,19828,20080630,1", Date = "20080630", Court = "臺灣臺北地方法院", Title = "清償債務", L1 = "民事", JCASE = "北簡"],
+				        [JID = "TPDV,96,票,65167,20070927,1", Date = "20070927", Court = "臺灣臺北地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "TPDV,96,票,65168,20070927,1", Date = "20070927", Court = "臺灣臺北地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "TPDV,96,票,65169,20070927,1", Date = "20070927", Court = "臺灣臺北地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "TPDV,96,票,65170,20070927,1", Date = "20070927", Court = "臺灣臺北地方法院", Title = "本票裁定", L1 = "非訟", JCASE = "票"],
+				        [JID = "SLDV,97,拍,1231,20081127,1", Date = "20081127", Court = "臺灣士林地方法院", Title = "拍賣抵押物", L1 = "民事", JCASE = "拍"],
+				        [JID = "PCDV,96,拍,3631,20071116,1", Date = "20071116", Court = "臺灣新北地方法院", Title = "拍賣抵押物", L1 = "民事", JCASE = "拍"],
+				        [JID = "PCDV,96,拍,3633,20071127,1", Date = "20071127", Court = "臺灣新北地方法院", Title = "拍賣抵押物", L1 = "民事", JCASE = "拍"],
+				        [JID = "PCDV,96,拍,3634,20071116,1", Date = "20071116", Court = "臺灣新北地方法院", Title = "拍賣抵押物", L1 = "民事", JCASE = "拍"],
+				        [JID = "PCDV,96,拍,3635,20071116,1", Date = "20071116", Court = "臺灣新北地方法院", Title = "拍賣抵押物", L1 = "民事", JCASE = "拍"],
+				        [JID = "PCDV,96,訴更,10,20080321,1", Date = "20080321", Court = "臺灣高等法院", Title = "侵權行為損害賠償", L1 = "民事", JCASE = "訴更"],
+				        [JID = "PCDV,96,重智,13,20080311,1", Date = "20080311", Court = "臺灣臺北地方法院", Title = "侵權行為損害賠償等", L1 = "民事", JCASE = "重智"],
+				        [JID = "TPEV,96,北小,5070,20071228,1", Date = "20071228", Court = "臺灣臺北地方法院", Title = "給付管理費", L1 = "民事", JCASE = "北小"]
+				    }, type table [JID = Text.Type, Date = Text.Type, Court = Text.Type, Title = Text.Type, L1 = Text.Type, JCASE = Text.Type])
+				in
+				    Source
+
+	annotation PBI_ResultType = Table
+

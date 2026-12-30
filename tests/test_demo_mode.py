@@ -1223,6 +1223,7 @@ def test_demo_route_feature_mapping_is_explicit() -> None:
     assert mapping["GET /api/processing"] == "processing"
     assert mapping["POST /api/rag/query"] == "rag"
     assert mapping["POST /api/rag/feedback"] == "rag"
+    assert mapping["POST /api/rag/question-bank-candidate"] == "rag"
     assert mapping["POST /api/rag/share"] == "rag"
     assert mapping["GET /api/rag/share/{share_id}"] == "rag"
     assert mapping["POST /api/query"] == "data"
@@ -1253,6 +1254,7 @@ def test_demo_visible_routes_are_explicitly_allowlisted() -> None:
         "GET /api/status",
         "POST /api/query",
         "POST /api/rag/feedback",
+        "POST /api/rag/question-bank-candidate",
         "POST /api/rag/query",
         "POST /api/rag/query/stream",
         "POST /api/rag/share",
@@ -1276,10 +1278,10 @@ def test_demo_ui_assets_are_served(demo_client) -> None:
     assert "管理設定" in admin.text
     assert "展示已開啟，但 RAG 未勾選" in admin.text
     assert "demo-feature-all" in admin.text
-    assert "儲存設定" in admin.text
+    assert "選項變更會自動儲存" in admin.text
+    assert "總開關（立即生效）" in admin.text
     assert "開啟展示" in admin.text
     assert "立即關閉展示" in admin.text
-    assert "不會改變目前開關" in admin.text
 
     pages = client.get("/assets/js/demo_pages.js")
     assert pages.status_code == 200
@@ -1528,7 +1530,7 @@ def test_demo_full_pages_use_admin_layout_with_locked_actions(
     demo_js = client.get("/assets/js/demo.js")
     assert demo_js.status_code == 200
     assert "initDemoLockTooltips" in demo_js.text
-    assert "200" in demo_js.text
+    assert "TOOLTIP_DELAY_MS" in demo_js.text
     assert "data-demo-lock-tooltip" in demo_js.text
     app_js = client.get("/assets/js/app.js")
     assert app_js.status_code == 200

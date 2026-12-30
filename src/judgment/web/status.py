@@ -393,14 +393,14 @@ def _embedding_metrics(
     }
 
 
-def _rerank_health(url: str) -> bool:
+def _rerank_health(url: str, timeout: float = 2.5) -> bool:
     try:
         parsed = httpx.URL(url)
         netloc = parsed.netloc
         if isinstance(netloc, bytes):
             netloc = netloc.decode()
         health_url = f"{parsed.scheme}://{netloc}/health"
-        response = httpx.get(health_url, timeout=1.0)
+        response = httpx.get(health_url, timeout=timeout)
         return response.status_code == 200
     except Exception:
         return False
@@ -1230,7 +1230,7 @@ def build_status(
             "kind": "frontend",
             "status": "operational",
             "latency_ms": None,
-            "detail": "Vanilla JS · 10 種科技品牌主題 · IndexedDB",
+            "detail": "Vanilla JS · 11 種科技品牌主題 · IndexedDB",
         },
         {
             "id": "api",

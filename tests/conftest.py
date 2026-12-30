@@ -4,7 +4,18 @@ import socket
 
 import pytest
 
+from judgment.llm_health import reset_llm_health
+
 _REAL_GETADDRINFO = socket.getaddrinfo
+
+
+@pytest.fixture(autouse=True)
+def _reset_llm_health_cache():
+    """Keep cached host health from leaking between tests."""
+
+    reset_llm_health()
+    yield
+    reset_llm_health()
 
 
 @pytest.fixture(autouse=True)

@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "verified_at": "2026-12-07T01:38:42.032290+00:00",
+  "policy": "只有 99 項金融白名單內的現行法規屬於服務範圍；其他法規只用於 out-of-scope 查驗測試。",
+  "source": {
+    "law_api_url": "https://law.moj.gov.tw/api/ch/law/json",
+    "order_api_url": "https://law.moj.gov.tw/api/ch/order/json",
+    "whitelist_path": "documents/金融法規.md"
+  },
+  "counts": {
+    "all_current_rows": 11809,
+    "repealed_excluded": 3525,
+    "active": 8284,
+    "whitelist": 72,
+    "non_whitelist": 8212,
+    "false_positives": 0,
+    "false_negatives": 0,
+    "by_source_type": {
+      "law": 1029,
+      "order": 7255
+    }
+  },
+  "generic_cases": [
+    {
+      "question": "詐騙集團車手的刑責是什麼？",
+      "expected": true,
+      "actual": true
+    },
+    {
+      "question": "離婚後的扶養費怎麼算？",
+      "expected": false,
+      "actual": false
+    }
+  ],
+  "false_positives": [],
+  "false_negatives": []
+}

@@ -3,6 +3,8 @@
 export const SITE_TITLE =
   "Judgment｜金融法律判決 RAG AI 智慧分析平台";
 
+export const TOOLTIP_DELAY_MS = 100;
+
 const ESCAPE_MAP = {
   "&": "&amp;",
   "<": "&lt;",
@@ -349,9 +351,11 @@ export function notice({ tone = "info", title, text, iconName = "info" }) {
 export function emptyState({ iconName = "search", title, text = "", actions = "", className = "" }) {
   return `<div class="empty-state ${className}">
     <span class="empty-icon">${icon(iconName, 24)}</span>
-    <h3 class="empty-title">${escapeHtml(title)}</h3>
-    ${text ? `<p class="empty-text">${text}</p>` : ""}
-    ${actions ? `<div class="empty-actions">${actions}</div>` : ""}
+    <div class="empty-state-copy">
+      <h3 class="empty-title">${escapeHtml(title)}</h3>
+      ${text ? `<p class="empty-text">${text}</p>` : ""}
+      ${actions ? `<div class="empty-actions">${actions}</div>` : ""}
+    </div>
   </div>`;
 }
 
@@ -487,6 +491,28 @@ export function writeLocalCache(key, value) {
   }
 }
 
+export function routeSubTab(route, allowedTabs = [], fallback = "overview") {
+  const raw = window.location.hash.replace(/^#\/?/, "").trim();
+  const [hashRoute, tab] = raw.split("/");
+  if (hashRoute !== route) return fallback;
+  const allowed =
+    allowedTabs instanceof Set ? allowedTabs : new Set(allowedTabs || []);
+  return allowed.has(tab) ? tab : fallback;
+}
+
+export function setRouteSubTab(route, tab) {
+  const safeTab = String(tab || "").trim() || "overview";
+  const hash = `#/${route}/${safeTab}`;
+  if (window.location.hash !== hash) {
+    window.history.replaceState(null, "", hash);
+  }
+  window.dispatchEvent(
+    new CustomEvent("judgment:subnav-sync", {
+      detail: { route, tab: safeTab },
+    }),
+  );
+}
+
 export function scoreCellsMarkup({ name, label, value = 4 } = {}) {
   const scoreValue = Math.max(1, Math.min(5, Math.round(Number(value) || 4)));
   return `<div class="field qb-score-field" data-score-field>
@@ -523,4 +549,138 @@ export function initScoreCells() {
     const input = field.querySelector("[data-score-input]");
     if (input) input.value = String(score);
   });
+}
+
+const CUSTOM_TOOLTIP_SELECTOR = [
+  "[data-demo-lock-tooltip]",
+  "[data-tooltip]",
+  "[data-rag-wf-tip]",
+  "[data-stage-key]",
+].join(", ");
+
+export function initTooltips() {
+  if (initTooltips.installed) return;
+  initTooltips.installed = true;
+
+  let tooltip = null;
+  let showTimer = 0;
+  let activeTarget = null;
+  let activeText = "";
+  let savedTitle = null;
+
+  const ensureTooltip = () => {
+    if (tooltip?.isConnected) return tooltip;
+    tooltip = document.createElement("div");
+    tooltip.className = "site-tooltip";
+    tooltip.id = "site-tooltip";
+    tooltip.setAttribute("role", "tooltip");
+    tooltip.hidden = true;
+    document.body.appendChild(tooltip);
+    return tooltip;
+  };
+
+  const restoreTitle = () => {
+    if (
+      activeTarget?.isConnected &&
+      savedTitle !== null &&
+      !activeTarget.hasAttribute("title")
+    ) {
+      activeTarget.setAttribute("title", savedTitle);
+    }
+    savedTitle = null;
+  };
+
+  const hide = () => {
+    if (showTimer) {
+      window.clearTimeout(showTimer);
+      showTimer = 0;
+    }
+    restoreTitle();
+    activeTarget = null;
+    activeText = "";
+    if (tooltip) {
+      tooltip.hidden = true;
+      tooltip.textContent = "";
+    }
+  };
+
+  const place = (target) => {
+    if (!tooltip) return;
+    const rect = target.getBoundingClientRect();
+    const tipRect = tooltip.getBoundingClientRect();
+    const gap = 8;
+    const padding = 8;
+    let left = rect.left + rect.width / 2 - tipRect.width / 2;
+    left = Math.max(
+      padding,
+      Math.min(left, window.innerWidth - tipRect.width - padding),
+    );
+    let top = rect.bottom + gap;
+    if (top + tipRect.height > window.innerHeight - padding) {
+      top = rect.top - tipRect.height - gap;
+    }
+    top = Math.max(
+      padding,
+      Math.min(top, window.innerHeight - tipRect.height - padding),
+    );
+    tooltip.style.left = `${Math.round(left)}px`;
+    tooltip.style.top = `${Math.round(top)}px`;
+  };
+
+  const show = () => {
+    showTimer = 0;
+    if (!activeTarget?.isConnected || !activeText) {
+      hide();
+      return;
+    }
+    if (activeTarget.hasAttribute("title")) {
+      savedTitle = activeTarget.getAttribute("title");
+      activeTarget.removeAttribute("title");
+    }
+    const element = ensureTooltip();
+    element.textContent = activeText;
+    element.hidden = false;
+    place(activeTarget);
+  };
+
+  const schedule = (target) => {
+    if (target === activeTarget) return;
+    hide();
+    const text = String(target.getAttribute("title") || "").trim();
+    if (!text) return;
+    activeTarget = target;
+    activeText = text;
+    showTimer = window.setTimeout(show, TOOLTIP_DELAY_MS);
+  };
+
+  document.addEventListener("pointerover", (event) => {
+    const target = event.target.closest?.("[title]");
+    if (!target) {
+      if (activeTarget && !activeTarget.contains(event.target)) hide();
+      return;
+    }
+    if (target === activeTarget) return;
+    if (target.closest?.(CUSTOM_TOOLTIP_SELECTOR)) {
+      hide();
+      return;
+    }
+    schedule(target);
+  });
+
+  document.addEventListener("pointerout", (event) => {
+    if (!activeTarget) return;
+    const next = event.relatedTarget;
+    if (next instanceof Node && activeTarget.contains(next)) return;
+    hide();
+  });
+
+  document.addEventListener("focusin", (event) => {
+    const target = event.target.closest?.("[title]");
+    if (!target || target.closest?.(CUSTOM_TOOLTIP_SELECTOR)) return;
+    if (target !== activeTarget) schedule(target);
+  });
+
+  document.addEventListener("focusout", hide);
+  window.addEventListener("scroll", hide, { capture: true, passive: true });
+  window.addEventListener("resize", hide);
 }

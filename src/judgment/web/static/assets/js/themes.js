@@ -1,7 +1,20 @@
 const STORAGE_KEY = "judgment.theme";
-export const DEFAULT_THEME = "nvidia";
+export const DEFAULT_THEME = "claude";
+export const DEMO_VISITOR_THEME = "nvidia";
+
+export function defaultThemeFor({ demoVisitor = false } = {}) {
+  return demoVisitor ? DEMO_VISITOR_THEME : DEFAULT_THEME;
+}
 
 export const THEMES = [
+  {
+    id: "claude",
+    name: "Claude",
+    description: "暖白紙張 · 陶土橘 · 沉穩對比",
+    swatches: ["#d97757", "#141413", "#faf9f5"],
+    metaColor: "#faf9f5",
+    metaColorDark: "#1f1e1d",
+  },
   {
     id: "vercel",
     name: "Vercel",
@@ -80,24 +93,33 @@ export function isThemeId(value) {
   return THEME_MAP.has(value);
 }
 
-export function getTheme(id) {
-  return THEME_MAP.get(id) || THEME_MAP.get(DEFAULT_THEME);
+export function getTheme(id, { demoVisitor = false } = {}) {
+  return (
+    THEME_MAP.get(id) || THEME_MAP.get(defaultThemeFor({ demoVisitor }))
+  );
 }
 
-export function getStoredTheme() {
+export function getStoredTheme({ demoVisitor = false } = {}) {
+  const fallback = defaultThemeFor({ demoVisitor });
   try {
     const stored = window.localStorage.getItem(STORAGE_KEY);
-    return isThemeId(stored) ? stored : DEFAULT_THEME;
+    return isThemeId(stored) ? stored : fallback;
   } catch (error) {
-    return DEFAULT_THEME;
+    return fallback;
   }
 }
 
-export function applyTheme(id, { persist = true } = {}) {
-  const theme = getTheme(id);
+export function applyTheme(id, { persist = true, demoVisitor = false } = {}) {
+  const theme = getTheme(id, { demoVisitor });
   document.documentElement.dataset.theme = theme.id;
   const meta = document.getElementById("theme-color-meta");
-  if (meta) meta.setAttribute("content", theme.metaColor);
+  if (meta) {
+    const dark = document.documentElement.dataset.appearance === "dark";
+    meta.setAttribute(
+      "content",
+      (dark && theme.metaColorDark) || theme.metaColor,
+    );
+  }
 
   document.querySelectorAll(".theme-option").forEach((option) => {
     const active = option.dataset.themeId === theme.id;

@@ -1418,6 +1418,7 @@ def _database_metrics(session_factory) -> Dict[str, Any]:
         "status": "unavailable",
         "error": "",
         "judgment_count": None,
+        "financial_judgment_count": None,
         "court_pending_count": None,
         "law_count": None,
         "order_count": None,
@@ -1437,6 +1438,18 @@ def _database_metrics(session_factory) -> Dict[str, Any]:
                     select(func.count())
                     .select_from(JudgmentDocument)
                     .where(JudgmentDocument.is_current.is_(True))
+                )
+                or 0
+            )
+            result["financial_judgment_count"] = int(
+                session.scalar(
+                    select(func.count())
+                    .select_from(JudgmentDocument)
+                    .where(
+                        JudgmentDocument.is_current.is_(True),
+                        JudgmentDocument.source_category == "051",
+                        JudgmentDocument.is_financial.is_(True),
+                    )
                 )
                 or 0
             )
@@ -5269,7 +5282,7 @@ def build_processing_snapshot(
         },
         "judgment_stats": judgment_stats_from_counts(
             (raw_backups.get("totals") or {}).get("row_count"),
-            database.get("judgment_count"),
+            database.get("financial_judgment_count"),
         ),
         "index": index,
         "legal_index": legal_index,

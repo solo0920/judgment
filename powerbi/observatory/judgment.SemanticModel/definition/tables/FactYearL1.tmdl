@@ -1,0 +1,203 @@
+table FactYearL1
+	lineageTag: f85cffa5-dc51-53ab-876c-1673399a5089
+	sourceLineageTag: f85cffa5-dc51-53ab-876c-1673399a5089
+
+	/// 年度（Year）
+	column '年度'
+		dataType: string
+		lineageTag: b6107711-20e9-5a5e-ac7a-556a08c4f372
+		summarizeBy: none
+		sourceColumn: Year
+
+		annotation SummarizationSetBy = Automatic
+
+	/// L1領域（L1）
+	column 'L1領域'
+		dataType: string
+		lineageTag: e5948759-1309-56ec-b827-2a835895c708
+		summarizeBy: none
+		sourceColumn: L1
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 判決數（Docs）
+	column '判決數'
+		dataType: int64
+		lineageTag: 73208c7e-4361-5137-b5c5-8d3d7efe6c3e
+		summarizeBy: none
+		formatString: #,##0
+		sourceColumn: Docs
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 量值：L1年度判決數
+	measure 'L1年度判決數' = SUM('FactYearL1'[判決數])
+		formatString: #,##0
+		lineageTag: 8354c9d0-05f0-54dd-91f3-c9d7879408f4
+
+	partition FactYearL1 = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRecords({
+				        [Year = "1996", L1 = "民事", Docs = 6668],
+				        [Year = "1996", L1 = "刑事", Docs = 5625],
+				        [Year = "1996", L1 = "行政", Docs = 82],
+				        [Year = "1996", L1 = "非訟", Docs = 11],
+				        [Year = "1996", L1 = "其他", Docs = 30],
+				        [Year = "1997", L1 = "民事", Docs = 7597],
+				        [Year = "1997", L1 = "刑事", Docs = 6947],
+				        [Year = "1997", L1 = "行政", Docs = 122],
+				        [Year = "1997", L1 = "非訟", Docs = 10],
+				        [Year = "1997", L1 = "其他", Docs = 9],
+				        [Year = "1998", L1 = "民事", Docs = 11388],
+				        [Year = "1998", L1 = "刑事", Docs = 4719],
+				        [Year = "1998", L1 = "行政", Docs = 3333],
+				        [Year = "1998", L1 = "非訟", Docs = 7],
+				        [Year = "1998", L1 = "其他", Docs = 22],
+				        [Year = "1999", L1 = "民事", Docs = 8688],
+				        [Year = "1999", L1 = "刑事", Docs = 7276],
+				        [Year = "1999", L1 = "行政", Docs = 3652],
+				        [Year = "1999", L1 = "非訟", Docs = 4],
+				        [Year = "1999", L1 = "其他", Docs = 7],
+				        [Year = "2000", L1 = "民事", Docs = 96513],
+				        [Year = "2000", L1 = "刑事", Docs = 128746],
+				        [Year = "2000", L1 = "行政", Docs = 7808],
+				        [Year = "2000", L1 = "非訟", Docs = 77],
+				        [Year = "2000", L1 = "其他", Docs = 2727],
+				        [Year = "2001", L1 = "民事", Docs = 185046],
+				        [Year = "2001", L1 = "刑事", Docs = 158165],
+				        [Year = "2001", L1 = "行政", Docs = 10837],
+				        [Year = "2001", L1 = "非訟", Docs = 141],
+				        [Year = "2001", L1 = "其他", Docs = 8220],
+				        [Year = "2002", L1 = "民事", Docs = 192633],
+				        [Year = "2002", L1 = "刑事", Docs = 156461],
+				        [Year = "2002", L1 = "行政", Docs = 14765],
+				        [Year = "2002", L1 = "非訟", Docs = 180],
+				        [Year = "2002", L1 = "其他", Docs = 21234],
+				        [Year = "2003", L1 = "民事", Docs = 201522],
+				        [Year = "2003", L1 = "刑事", Docs = 151969],
+				        [Year = "2003", L1 = "行政", Docs = 13595],
+				        [Year = "2003", L1 = "非訟", Docs = 229],
+				        [Year = "2003", L1 = "其他", Docs = 17170],
+				        [Year = "2004", L1 = "民事", Docs = 218208],
+				        [Year = "2004", L1 = "刑事", Docs = 140981],
+				        [Year = "2004", L1 = "行政", Docs = 11949],
+				        [Year = "2004", L1 = "非訟", Docs = 1145],
+				        [Year = "2004", L1 = "其他", Docs = 8740],
+				        [Year = "2005", L1 = "民事", Docs = 226162],
+				        [Year = "2005", L1 = "刑事", Docs = 158101],
+				        [Year = "2005", L1 = "行政", Docs = 13077],
+				        [Year = "2005", L1 = "非訟", Docs = 4356],
+				        [Year = "2005", L1 = "其他", Docs = 9039],
+				        [Year = "2006", L1 = "民事", Docs = 358589],
+				        [Year = "2006", L1 = "刑事", Docs = 200667],
+				        [Year = "2006", L1 = "行政", Docs = 14153],
+				        [Year = "2006", L1 = "非訟", Docs = 106634],
+				        [Year = "2006", L1 = "其他", Docs = 5003],
+				        [Year = "2007", L1 = "民事", Docs = 410478],
+				        [Year = "2007", L1 = "刑事", Docs = 310859],
+				        [Year = "2007", L1 = "行政", Docs = 16221],
+				        [Year = "2007", L1 = "非訟", Docs = 323149],
+				        [Year = "2007", L1 = "其他", Docs = 4945],
+				        [Year = "2008", L1 = "民事", Docs = 399869],
+				        [Year = "2008", L1 = "刑事", Docs = 276584],
+				        [Year = "2008", L1 = "行政", Docs = 20252],
+				        [Year = "2008", L1 = "非訟", Docs = 236433],
+				        [Year = "2008", L1 = "其他", Docs = 3935],
+				        [Year = "2009", L1 = "民事", Docs = 378987],
+				        [Year = "2009", L1 = "刑事", Docs = 255104],
+				        [Year = "2009", L1 = "行政", Docs = 23641],
+				        [Year = "2009", L1 = "非訟", Docs = 228861],
+				        [Year = "2009", L1 = "其他", Docs = 3867],
+				        [Year = "2010", L1 = "民事", Docs = 312492],
+				        [Year = "2010", L1 = "刑事", Docs = 258913],
+				        [Year = "2010", L1 = "行政", Docs = 19451],
+				        [Year = "2010", L1 = "非訟", Docs = 211200],
+				        [Year = "2010", L1 = "其他", Docs = 3654],
+				        [Year = "2011", L1 = "民事", Docs = 301475],
+				        [Year = "2011", L1 = "刑事", Docs = 258282],
+				        [Year = "2011", L1 = "行政", Docs = 17624],
+				        [Year = "2011", L1 = "非訟", Docs = 225168],
+				        [Year = "2011", L1 = "其他", Docs = 3529],
+				        [Year = "2012", L1 = "民事", Docs = 320007],
+				        [Year = "2012", L1 = "刑事", Docs = 250080],
+				        [Year = "2012", L1 = "行政", Docs = 13830],
+				        [Year = "2012", L1 = "非訟", Docs = 262535],
+				        [Year = "2012", L1 = "其他", Docs = 1439],
+				        [Year = "2013", L1 = "民事", Docs = 319753],
+				        [Year = "2013", L1 = "刑事", Docs = 238790],
+				        [Year = "2013", L1 = "行政", Docs = 8724],
+				        [Year = "2013", L1 = "非訟", Docs = 279906],
+				        [Year = "2013", L1 = "其他", Docs = 1260],
+				        [Year = "2014", L1 = "民事", Docs = 319682],
+				        [Year = "2014", L1 = "刑事", Docs = 254626],
+				        [Year = "2014", L1 = "行政", Docs = 8395],
+				        [Year = "2014", L1 = "非訟", Docs = 324969],
+				        [Year = "2014", L1 = "其他", Docs = 1248],
+				        [Year = "2015", L1 = "民事", Docs = 333455],
+				        [Year = "2015", L1 = "刑事", Docs = 254459],
+				        [Year = "2015", L1 = "行政", Docs = 14666],
+				        [Year = "2015", L1 = "非訟", Docs = 371166],
+				        [Year = "2015", L1 = "其他", Docs = 1704],
+				        [Year = "2016", L1 = "民事", Docs = 346187],
+				        [Year = "2016", L1 = "刑事", Docs = 259870],
+				        [Year = "2016", L1 = "行政", Docs = 17263],
+				        [Year = "2016", L1 = "非訟", Docs = 371293],
+				        [Year = "2016", L1 = "其他", Docs = 2200],
+				        [Year = "2017", L1 = "民事", Docs = 351979],
+				        [Year = "2017", L1 = "刑事", Docs = 275163],
+				        [Year = "2017", L1 = "行政", Docs = 19763],
+				        [Year = "2017", L1 = "非訟", Docs = 354916],
+				        [Year = "2017", L1 = "其他", Docs = 2993],
+				        [Year = "2018", L1 = "民事", Docs = 366694],
+				        [Year = "2018", L1 = "刑事", Docs = 275489],
+				        [Year = "2018", L1 = "行政", Docs = 20397],
+				        [Year = "2018", L1 = "非訟", Docs = 385674],
+				        [Year = "2018", L1 = "其他", Docs = 3787],
+				        [Year = "2019", L1 = "民事", Docs = 386171],
+				        [Year = "2019", L1 = "刑事", Docs = 269000],
+				        [Year = "2019", L1 = "行政", Docs = 22746],
+				        [Year = "2019", L1 = "非訟", Docs = 392013],
+				        [Year = "2019", L1 = "其他", Docs = 5895],
+				        [Year = "2020", L1 = "民事", Docs = 414547],
+				        [Year = "2020", L1 = "刑事", Docs = 265783],
+				        [Year = "2020", L1 = "行政", Docs = 21979],
+				        [Year = "2020", L1 = "非訟", Docs = 442747],
+				        [Year = "2020", L1 = "其他", Docs = 6089],
+				        [Year = "2021", L1 = "民事", Docs = 377252],
+				        [Year = "2021", L1 = "刑事", Docs = 214428],
+				        [Year = "2021", L1 = "行政", Docs = 16980],
+				        [Year = "2021", L1 = "非訟", Docs = 405763],
+				        [Year = "2021", L1 = "其他", Docs = 3530],
+				        [Year = "2022", L1 = "民事", Docs = 404841],
+				        [Year = "2022", L1 = "刑事", Docs = 247008],
+				        [Year = "2022", L1 = "行政", Docs = 18736],
+				        [Year = "2022", L1 = "非訟", Docs = 403882],
+				        [Year = "2022", L1 = "其他", Docs = 8927],
+				        [Year = "2023", L1 = "民事", Docs = 429340],
+				        [Year = "2023", L1 = "刑事", Docs = 268346],
+				        [Year = "2023", L1 = "行政", Docs = 23554],
+				        [Year = "2023", L1 = "非訟", Docs = 326296],
+				        [Year = "2023", L1 = "其他", Docs = 7133],
+				        [Year = "2024", L1 = "民事", Docs = 473801],
+				        [Year = "2024", L1 = "刑事", Docs = 290968],
+				        [Year = "2024", L1 = "行政", Docs = 30389],
+				        [Year = "2024", L1 = "非訟", Docs = 322362],
+				        [Year = "2024", L1 = "其他", Docs = 4645],
+				        [Year = "2025", L1 = "民事", Docs = 522538],
+				        [Year = "2025", L1 = "刑事", Docs = 321236],
+				        [Year = "2025", L1 = "行政", Docs = 36294],
+				        [Year = "2025", L1 = "非訟", Docs = 360733],
+				        [Year = "2025", L1 = "其他", Docs = 4805],
+				        [Year = "2026", L1 = "民事", Docs = 378304],
+				        [Year = "2026", L1 = "刑事", Docs = 262043],
+				        [Year = "2026", L1 = "行政", Docs = 26762],
+				        [Year = "2026", L1 = "非訟", Docs = 262242],
+				        [Year = "2026", L1 = "其他", Docs = 4218]
+				    }, type table [Year = Text.Type, L1 = Text.Type, Docs = Int64.Type])
+				in
+				    Source
+
+	annotation PBI_ResultType = Table
+

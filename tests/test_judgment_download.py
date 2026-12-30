@@ -1255,3 +1255,79 @@ def test_load_manifest_sanitizes_archive_filenames(tmp_path: Path) -> None:
     manifest = judgment_download._load_manifest(manifest_path)
     assert manifest["files"]["72011"]["filename"] == "outside.rar"
     assert manifest["history_files"]["old"]["filename"] == "old.rar"
+
+
+class SpecialFakeClient:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def resources(self, category: str) -> list[dict]:
+        if category == "052":
+            return [
+                {
+                    "datasetId": 1,
+                    "title": "釋字第1號",
+                    "filesets": [
+                        {
+                            "fileSetId": 90001,
+                            "resourceFormat": "ZIP",
+                            "resourceDescription": "釋字第1號",
+                        }
+                    ],
+                }
+            ]
+        if category == "053":
+            return [
+                {
+                    "datasetId": 2,
+                    "title": "111年憲判字第1號",
+                    "filesets": [
+                        {
+                            "fileSetId": 90002,
+                            "resourceFormat": "ZIP",
+                            "resourceDescription": "111年憲判字第1號",
+                        }
+                    ],
+                }
+            ]
+        return []
+
+    def download(self, *, fileset_id, destination, expected_size, progress=None):
+        self.calls += 1
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        payload = f"zip-{fileset_id}".encode()
+        destination.write_bytes(payload)
+        return len(payload), "a" * 64
+
+    def close(self) -> None:
+        pass
+
+
+def test_special_download_writes_manifest_and_skips_existing(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    client = SpecialFakeClient()
+
+    first = judgment_download.run_special_download(
+        settings=settings, client=client
+    )
+
+    assert first["status"] == "success"
+    assert first["downloaded"] == 2
+    assert first["categories"]["052"]["total"] == 1
+    assert first["categories"]["053"]["total"] == 1
+    assert (
+        settings.judgment_data_dir
+        / "raw_special"
+        / "052"
+        / "釋字第1號.zip"
+    ).is_file()
+    status = judgment_download.special_download_status(settings)
+    assert status["categories"]["052"]["files"] == 1
+    assert status["categories"]["053"]["files"] == 1
+
+    second = judgment_download.run_special_download(
+        settings=settings, client=client
+    )
+    assert second["downloaded"] == 0
+    assert second["skipped"] == 2
+    assert client.calls == 2

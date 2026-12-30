@@ -1,0 +1,69 @@
+table FactLawRanking
+	lineageTag: ce455979-ecf8-5340-ad7a-8c05d524cdd2
+	sourceLineageTag: ce455979-ecf8-5340-ad7a-8c05d524cdd2
+
+	/// 法規（Law）
+	column '法規'
+		dataType: string
+		lineageTag: e2f848b9-0813-559a-804d-9a3334683a18
+		summarizeBy: none
+		sourceColumn: Law
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 比對次數（Count）
+	column '比對次數'
+		dataType: int64
+		lineageTag: c6f31dd7-3701-530c-bca6-9c78c871e29f
+		summarizeBy: none
+		formatString: #,##0
+		sourceColumn: Count
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 量值：法規比對次數
+	measure '法規比對次數' = SUM('FactLawRanking'[比對次數])
+		formatString: #,##0
+		lineageTag: 2c8d3b09-d257-5f61-b51f-6f21dacd3833
+
+	partition FactLawRanking = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRecords({
+				        [Law = "民法", Count = 2252552],
+				        [Law = "票據法", Count = 1925540],
+				        [Law = "洗錢防制法", Count = 282403],
+				        [Law = "公司法", Count = 154728],
+				        [Law = "保險法", Count = 100303],
+				        [Law = "銀行法", Count = 84805],
+				        [Law = "金融機構合併法", Count = 51709],
+				        [Law = "強制汽車責任保險法", Count = 34336],
+				        [Law = "商業會計法", Count = 30041],
+				        [Law = "動產擔保交易法", Count = 22893],
+				        [Law = "消費者保護法", Count = 21063],
+				        [Law = "證券交易法", Count = 18807],
+				        [Law = "個人資料保護法", Count = 14236],
+				        [Law = "信託法", Count = 12281],
+				        [Law = "公平交易法", Count = 10225],
+				        [Law = "期貨交易法", Count = 4667],
+				        [Law = "仲裁法", Count = 4530],
+				        [Law = "海商法", Count = 2572],
+				        [Law = "信用卡業務機構管理辦法", Count = 2442],
+				        [Law = "企業併購法", Count = 2290],
+				        [Law = "農會法", Count = 2083],
+				        [Law = "證券投資信託及顧問法", Count = 2023],
+				        [Law = "貿易法", Count = 1268],
+				        [Law = "保險業務員管理規則", Count = 1239],
+				        [Law = "電子支付機構管理條例", Count = 1085],
+				        [Law = "資恐防制法", Count = 1066],
+				        [Law = "金融消費者保護法", Count = 887],
+				        [Law = "中央銀行法", Count = 848],
+				        [Law = "證券投資人及期貨交易人保護法", Count = 762],
+				        [Law = "信用合作社法", Count = 553]
+				    }, type table [Law = Text.Type, Count = Int64.Type])
+				in
+				    Source
+
+	annotation PBI_ResultType = Table
+

@@ -1,0 +1,198 @@
+table FactTitleEvidence
+	lineageTag: 02ebaeab-9d57-55ad-b178-2615de62d99d
+	sourceLineageTag: 02ebaeab-9d57-55ad-b178-2615de62d99d
+
+	/// 案由（Title）
+	column '案由'
+		dataType: string
+		lineageTag: fce2f662-4045-5d8e-bd71-d8d2472d12ca
+		summarizeBy: none
+		sourceColumn: Title
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 證據詞（Term）
+	column '證據詞'
+		dataType: string
+		lineageTag: f4cb2c65-2050-5e7d-a6f9-bc1c23bb1698
+		summarizeBy: none
+		sourceColumn: Term
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 筆數（Docs）
+	column '筆數'
+		dataType: int64
+		lineageTag: 4f8b3bc1-096a-5587-a3f6-22ebdf7ebf18
+		summarizeBy: none
+		formatString: #,##0
+		sourceColumn: Docs
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 量值：證據詞命中筆數
+	measure '證據詞命中筆數' = SUM('FactTitleEvidence'[筆數])
+		formatString: #,##0
+		lineageTag: 6d3b944a-0034-536e-8343-0ed46d0a5c38
+
+	partition FactTitleEvidence = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRecords({
+				        [Title = "竊盜", Term = "證人", Docs = 236215],
+				        [Title = "消債之前置協商認可事件", Term = "證人", Docs = 202614],
+				        [Title = "毒品危害防制條例", Term = "鑑定", Docs = 201476],
+				        [Title = "竊盜", Term = "監視器", Docs = 175332],
+				        [Title = "毒品危害防制條例", Term = "搜索", Docs = 161971],
+				        [Title = "毒品危害防制條例", Term = "扣押", Docs = 147614],
+				        [Title = "竊盜", Term = "扣押", Docs = 139311],
+				        [Title = "詐欺", Term = "證人", Docs = 116393],
+				        [Title = "公共危險", Term = "證人", Docs = 111377],
+				        [Title = "清償借款", Term = "證人", Docs = 94409],
+				        [Title = "支付命令", Term = "證人", Docs = 93931],
+				        [Title = "毒品危害防制條例", Term = "證人", Docs = 91738],
+				        [Title = "詐欺等", Term = "證人", Docs = 78513],
+				        [Title = "過失傷害", Term = "證人", Docs = 66561],
+				        [Title = "損害賠償", Term = "證人", Docs = 64061],
+				        [Title = "違反毒品危害防制條例", Term = "鑑定", Docs = 63260],
+				        [Title = "過失傷害", Term = "鑑定", Docs = 57459],
+				        [Title = "違反毒品危害防制條例", Term = "搜索", Docs = 56804],
+				        [Title = "傷害", Term = "證人", Docs = 52520],
+				        [Title = "偽造文書等", Term = "證人", Docs = 51898],
+				        [Title = "違反毒品危害防制條例", Term = "扣押", Docs = 50245],
+				        [Title = "損害賠償", Term = "鑑定", Docs = 50062],
+				        [Title = "詐欺等", Term = "扣押", Docs = 49468],
+				        [Title = "違反毒品危害防制條例", Term = "證人", Docs = 46594],
+				        [Title = "竊盜", Term = "搜索", Docs = 44691],
+				        [Title = "詐欺等", Term = "監視器", Docs = 43770],
+				        [Title = "過失傷害", Term = "監視器", Docs = 34226],
+				        [Title = "清償債務", Term = "證人", Docs = 34071],
+				        [Title = "竊盜", Term = "鑑定", Docs = 31865],
+				        [Title = "侵權行為損害賠償", Term = "證人", Docs = 25551],
+				        [Title = "公共危險", Term = "監視器", Docs = 24376],
+				        [Title = "侵權行為損害賠償", Term = "鑑定", Docs = 24175],
+				        [Title = "聲明異議", Term = "證人", Docs = 21067],
+				        [Title = "公共危險", Term = "鑑定", Docs = 20323],
+				        [Title = "詐欺等", Term = "搜索", Docs = 19000],
+				        [Title = "傷害", Term = "監視器", Docs = 17553],
+				        [Title = "返還借款", Term = "證人", Docs = 16820],
+				        [Title = "詐欺", Term = "監視器", Docs = 15998],
+				        [Title = "詐欺", Term = "扣押", Docs = 15601],
+				        [Title = "聲明異議", Term = "扣押", Docs = 15538],
+				        [Title = "拍賣抵押物", Term = "證人", Docs = 13796],
+				        [Title = "偽造文書等", Term = "扣押", Docs = 12823],
+				        [Title = "損害賠償", Term = "監視器", Docs = 12464],
+				        [Title = "偽造文書等", Term = "鑑定", Docs = 11050],
+				        [Title = "毒品危害防制條例", Term = "監視器", Docs = 10639],
+				        [Title = "分割共有物", Term = "鑑定", Docs = 10634],
+				        [Title = "詐欺等", Term = "鑑定", Docs = 9597],
+				        [Title = "給付票款", Term = "證人", Docs = 9516],
+				        [Title = "詐欺", Term = "搜索", Docs = 9508],
+				        [Title = "詐欺", Term = "鑑定", Docs = 9184],
+				        [Title = "公共危險", Term = "扣押", Docs = 9041],
+				        [Title = "給付借款", Term = "證人", Docs = 8212],
+				        [Title = "偽造文書等", Term = "監視器", Docs = 8148],
+				        [Title = "損害賠償", Term = "扣押", Docs = 8025],
+				        [Title = "更生事件", Term = "證人", Docs = 7136],
+				        [Title = "侵權行為損害賠償", Term = "監視器", Docs = 6883],
+				        [Title = "偽造文書等", Term = "搜索", Docs = 6592],
+				        [Title = "公共危險", Term = "搜索", Docs = 6271],
+				        [Title = "更生事件", Term = "扣押", Docs = 5041],
+				        [Title = "聲明異議", Term = "鑑定", Docs = 4925],
+				        [Title = "傷害", Term = "鑑定", Docs = 4006],
+				        [Title = "違反毒品危害防制條例", Term = "監視器", Docs = 3878],
+				        [Title = "傷害", Term = "扣押", Docs = 3486],
+				        [Title = "清償債務", Term = "扣押", Docs = 3006],
+				        [Title = "侵權行為損害賠償", Term = "扣押", Docs = 2771],
+				        [Title = "清償債務", Term = "鑑定", Docs = 1978],
+				        [Title = "損害賠償", Term = "搜索", Docs = 1918],
+				        [Title = "清償借款", Term = "鑑定", Docs = 1829],
+				        [Title = "分割共有物", Term = "證人", Docs = 1809],
+				        [Title = "聲明異議", Term = "監視器", Docs = 1659],
+				        [Title = "清償借款", Term = "扣押", Docs = 1552],
+				        [Title = "本票裁定", Term = "證人", Docs = 1401],
+				        [Title = "給付票款", Term = "鑑定", Docs = 1225],
+				        [Title = "侵權行為損害賠償", Term = "搜索", Docs = 1121],
+				        [Title = "聲明異議", Term = "搜索", Docs = 1033],
+				        [Title = "給付簽帳卡消費款", Term = "證人", Docs = 1018],
+				        [Title = "續予收容", Term = "證人", Docs = 800],
+				        [Title = "給付票款", Term = "扣押", Docs = 755],
+				        [Title = "分割共有物", Term = "扣押", Docs = 754],
+				        [Title = "更生事件", Term = "鑑定", Docs = 732],
+				        [Title = "傷害", Term = "搜索", Docs = 677],
+				        [Title = "返還借款", Term = "鑑定", Docs = 661],
+				        [Title = "拍賣抵押物", Term = "扣押", Docs = 451],
+				        [Title = "支付命令", Term = "扣押", Docs = 449],
+				        [Title = "返還借款", Term = "扣押", Docs = 449],
+				        [Title = "清償消費款", Term = "證人", Docs = 439],
+				        [Title = "給付借款", Term = "鑑定", Docs = 280],
+				        [Title = "給付借款", Term = "扣押", Docs = 223],
+				        [Title = "支付命令", Term = "鑑定", Docs = 205],
+				        [Title = "過失傷害", Term = "扣押", Docs = 190],
+				        [Title = "本票裁定", Term = "扣押", Docs = 177],
+				        [Title = "公示催告", Term = "證人", Docs = 156],
+				        [Title = "給付簽帳卡消費款", Term = "鑑定", Docs = 156],
+				        [Title = "聲請定其應執行刑", Term = "證人", Docs = 132],
+				        [Title = "本票裁定", Term = "鑑定", Docs = 111],
+				        [Title = "清償消費款", Term = "鑑定", Docs = 97],
+				        [Title = "聲請定其應執行刑", Term = "搜索", Docs = 91],
+				        [Title = "聲請定其應執行刑", Term = "鑑定", Docs = 83],
+				        [Title = "清償債務", Term = "監視器", Docs = 69],
+				        [Title = "拍賣抵押物", Term = "鑑定", Docs = 67],
+				        [Title = "給付票款", Term = "監視器", Docs = 66],
+				        [Title = "給付簽帳卡消費款", Term = "扣押", Docs = 60],
+				        [Title = "清償債務", Term = "搜索", Docs = 56],
+				        [Title = "清償消費款", Term = "扣押", Docs = 53],
+				        [Title = "清償借款", Term = "監視器", Docs = 51],
+				        [Title = "返還借款", Term = "監視器", Docs = 51],
+				        [Title = "給付票款", Term = "搜索", Docs = 46],
+				        [Title = "過失傷害", Term = "搜索", Docs = 43],
+				        [Title = "除權判決", Term = "證人", Docs = 36],
+				        [Title = "清償借款", Term = "搜索", Docs = 32],
+				        [Title = "定應執行刑", Term = "搜索", Docs = 30],
+				        [Title = "聲請定其應執行刑", Term = "監視器", Docs = 23],
+				        [Title = "定應執行刑", Term = "證人", Docs = 21],
+				        [Title = "公示催告", Term = "扣押", Docs = 20],
+				        [Title = "分割共有物", Term = "搜索", Docs = 20],
+				        [Title = "除權判決", Term = "扣押", Docs = 20],
+				        [Title = "公示催告", Term = "搜索", Docs = 19],
+				        [Title = "支付命令", Term = "監視器", Docs = 19],
+				        [Title = "聲請定其應執行刑", Term = "扣押", Docs = 18],
+				        [Title = "定應執行刑", Term = "鑑定", Docs = 17],
+				        [Title = "更生事件", Term = "監視器", Docs = 13],
+				        [Title = "本票裁定", Term = "監視器", Docs = 13],
+				        [Title = "定應執行刑", Term = "監視器", Docs = 9],
+				        [Title = "給付借款", Term = "監視器", Docs = 9],
+				        [Title = "分割共有物", Term = "監視器", Docs = 8],
+				        [Title = "給付借款", Term = "搜索", Docs = 7],
+				        [Title = "給付簽帳卡消費款", Term = "監視器", Docs = 7],
+				        [Title = "返還借款", Term = "搜索", Docs = 7],
+				        [Title = "除權判決", Term = "鑑定", Docs = 7],
+				        [Title = "本票裁定", Term = "搜索", Docs = 6],
+				        [Title = "定應執行刑", Term = "扣押", Docs = 5],
+				        [Title = "續予收容", Term = "鑑定", Docs = 5],
+				        [Title = "續予收容", Term = "搜索", Docs = 5],
+				        [Title = "續予收容", Term = "扣押", Docs = 5],
+				        [Title = "拍賣抵押物", Term = "搜索", Docs = 4],
+				        [Title = "支付命令", Term = "搜索", Docs = 4],
+				        [Title = "公示催告", Term = "鑑定", Docs = 3],
+				        [Title = "拍賣抵押物", Term = "監視器", Docs = 3],
+				        [Title = "更生事件", Term = "搜索", Docs = 2],
+				        [Title = "給付簽帳卡消費款", Term = "搜索", Docs = 2],
+				        [Title = "除權判決", Term = "監視器", Docs = 2],
+				        [Title = "消債之前置協商認可事件", Term = "搜索", Docs = 1],
+				        [Title = "除權判決", Term = "搜索", Docs = 1],
+				        [Title = "公示催告", Term = "監視器", Docs = 0],
+				        [Title = "消債之前置協商認可事件", Term = "監視器", Docs = 0],
+				        [Title = "消債之前置協商認可事件", Term = "鑑定", Docs = 0],
+				        [Title = "消債之前置協商認可事件", Term = "扣押", Docs = 0],
+				        [Title = "清償消費款", Term = "監視器", Docs = 0],
+				        [Title = "清償消費款", Term = "搜索", Docs = 0],
+				        [Title = "續予收容", Term = "監視器", Docs = 0]
+				    }, type table [Title = Text.Type, Term = Text.Type, Docs = Int64.Type])
+				in
+				    Source
+
+	annotation PBI_ResultType = Table
+

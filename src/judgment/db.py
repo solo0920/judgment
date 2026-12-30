@@ -216,6 +216,91 @@ def _ensure_judgment_versioning(engine: Engine) -> None:
             connection.execute(text(statement))
 
 
+def _ensure_judgment_scope_columns(engine: Engine) -> None:
+    """Add source category / financial marker / import mode to old schemas.
+
+    Existing judgment rows were written by the financial-only importer, so
+    they remain marked ``is_financial = true`` and category ``051`` when the
+    columns are first added.  New rows always provide explicit values.
+    """
+
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    if "judgment_documents" in tables:
+        columns = {
+            column["name"]
+            for column in inspector.get_columns("judgment_documents")
+        }
+        additions = []
+        if "source_category" not in columns:
+            additions.append(
+                "ADD COLUMN source_category VARCHAR(16) NOT NULL DEFAULT '051'"
+            )
+        if "is_financial" not in columns:
+            additions.append(
+                "ADD COLUMN is_financial BOOLEAN NOT NULL DEFAULT TRUE"
+            )
+        with engine.begin() as connection:
+            for addition in additions:
+                connection.execute(
+                    text("ALTER TABLE judgment_documents " + addition)
+                )
+            if "is_financial" not in columns and engine.dialect.name == "postgresql":
+                connection.execute(
+                    text(
+                        "ALTER TABLE judgment_documents "
+                        "ALTER COLUMN is_financial SET DEFAULT FALSE"
+                    )
+                )
+            connection.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS "
+                    "ix_judgment_documents_source_category "
+                    "ON judgment_documents (source_category)"
+                )
+            )
+            connection.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS "
+                    "ix_judgment_documents_is_financial "
+                    "ON judgment_documents (is_financial)"
+                )
+            )
+    if "judgment_document_versions" in tables:
+        columns = {
+            column["name"]
+            for column in inspector.get_columns("judgment_document_versions")
+        }
+        additions = []
+        if "source_category" not in columns:
+            additions.append(
+                "ADD COLUMN source_category VARCHAR(16) NOT NULL DEFAULT '051'"
+            )
+        if "is_financial" not in columns:
+            additions.append(
+                "ADD COLUMN is_financial BOOLEAN NOT NULL DEFAULT TRUE"
+            )
+        with engine.begin() as connection:
+            for addition in additions:
+                connection.execute(
+                    text("ALTER TABLE judgment_document_versions " + addition)
+                )
+    if "judgment_import_runs" in tables:
+        columns = {
+            column["name"]
+            for column in inspector.get_columns("judgment_import_runs")
+        }
+        if "import_mode" not in columns:
+            with engine.begin() as connection:
+                connection.execute(
+                    text(
+                        "ALTER TABLE judgment_import_runs "
+                        "ADD COLUMN import_mode VARCHAR(16) "
+                        "NOT NULL DEFAULT 'financial'"
+                    )
+                )
+
+
 def _ensure_law_version_code(engine: Engine) -> None:
     """Add and backfill the datetime-based law/order download version code."""
 
@@ -373,6 +458,11 @@ def _ensure_rag_feedback_triage_columns(engine: Engine) -> None:
             "ALTER TABLE rag_feedback ADD COLUMN "
             "feedback_scope VARCHAR(16) NOT NULL DEFAULT 'turn'",
         ),
+        (
+            "user_answer",
+            "ALTER TABLE rag_feedback ADD COLUMN "
+            "user_answer TEXT NOT NULL DEFAULT ''",
+        ),
     ]
     if not additions:
         return
@@ -400,6 +490,88 @@ def _ensure_rag_feedback_triage_columns(engine: Engine) -> None:
                 "ON rag_feedback (conversation_id)"
             )
         )
+
+
+def _ensure_rag_feedback_opencode_columns(engine: Engine) -> None:
+    """Add OpenCode handoff / correction-spec fields to rag_feedback."""
+
+    inspector = inspect(engine)
+    if "rag_feedback" not in inspector.get_table_names():
+        return
+    columns = {
+        column["name"] for column in inspector.get_columns("rag_feedback")
+    }
+    additions = [
+        (
+            "opencode_requested",
+            "ALTER TABLE rag_feedback ADD COLUMN "
+            "opencode_requested BOOLEAN NOT NULL DEFAULT FALSE",
+        ),
+        (
+            "opencode_state",
+            "ALTER TABLE rag_feedback ADD COLUMN "
+            "opencode_state VARCHAR(24) NOT NULL DEFAULT 'none'",
+        ),
+        (
+            "opencode_batch_id",
+            "ALTER TABLE rag_feedback ADD COLUMN opencode_batch_id INTEGER",
+        ),
+        (
+            "correction_type",
+            "ALTER TABLE rag_feedback ADD COLUMN "
+            "correction_type VARCHAR(32) NOT NULL DEFAULT ''",
+        ),
+        (
+            "correction_scope",
+            "ALTER TABLE rag_feedback ADD COLUMN "
+            "correction_scope VARCHAR(16) NOT NULL DEFAULT 'engine'",
+        ),
+        (
+            "scope_confidence",
+            "ALTER TABLE rag_feedback ADD COLUMN scope_confidence SMALLINT",
+        ),
+        (
+            "required_sources",
+            "ALTER TABLE rag_feedback ADD COLUMN "
+            "required_sources JSON NOT NULL DEFAULT '[]'",
+        ),
+        (
+            "forbidden_sources",
+            "ALTER TABLE rag_feedback ADD COLUMN "
+            "forbidden_sources JSON NOT NULL DEFAULT '[]'",
+        ),
+        (
+            "acceptance_criteria",
+            "ALTER TABLE rag_feedback ADD COLUMN "
+            "acceptance_criteria JSON NOT NULL DEFAULT '[]'",
+        ),
+        (
+            "root_cause_hypothesis",
+            "ALTER TABLE rag_feedback ADD COLUMN "
+            "root_cause_hypothesis TEXT NOT NULL DEFAULT ''",
+        ),
+        (
+            "correct_answer",
+            "ALTER TABLE rag_feedback ADD COLUMN "
+            "correct_answer TEXT NOT NULL DEFAULT ''",
+        ),
+    ]
+    with engine.begin() as connection:
+        for name, statement in additions:
+            if name in columns:
+                continue
+            connection.execute(text(statement))
+        for name in (
+            "opencode_requested",
+            "opencode_state",
+            "opencode_batch_id",
+        ):
+            connection.execute(
+                text(
+                    f"CREATE INDEX IF NOT EXISTS "
+                    f"ix_rag_feedback_{name} ON rag_feedback ({name})"
+                )
+            )
 
 
 def _ensure_rag_feedback_issue_columns(engine: Engine) -> None:
@@ -478,13 +650,37 @@ def _ensure_rag_interaction_review_columns(engine: Engine) -> None:
         )
 
 
+def _ensure_question_bank_review_reasons(engine: Engine) -> None:
+    """Store structured return reasons on existing question-bank reviews."""
+
+    inspector = inspect(engine)
+    if "question_bank_reviews" not in inspector.get_table_names():
+        return
+    columns = {
+        column["name"]
+        for column in inspector.get_columns("question_bank_reviews")
+    }
+    if "reasons" in columns:
+        return
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "ALTER TABLE question_bank_reviews ADD COLUMN "
+                "reasons JSON NOT NULL DEFAULT '[]'"
+            )
+        )
+
+
 def init_db(engine: Engine) -> None:
     Base.metadata.create_all(engine)
+    _ensure_question_bank_review_reasons(engine)
     _ensure_rag_feedback_triage_columns(engine)
+    _ensure_rag_feedback_opencode_columns(engine)
     _ensure_rag_feedback_issue_columns(engine)
     _ensure_rag_interaction_review_columns(engine)
     _ensure_judgment_court_normalized(engine)
     _ensure_judgment_versioning(engine)
+    _ensure_judgment_scope_columns(engine)
     _ensure_law_version_code(engine)
     _ensure_performance_flow(engine)
     _ensure_performance_test_columns(engine)

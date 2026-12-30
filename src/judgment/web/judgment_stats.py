@@ -58,7 +58,11 @@ def build_judgment_stats(
                     session.scalar(
                         select(func.count())
                         .select_from(JudgmentDocument)
-                        .where(JudgmentDocument.is_current.is_(True))
+                        .where(
+                            JudgmentDocument.is_current.is_(True),
+                            JudgmentDocument.source_category == "051",
+                            JudgmentDocument.is_financial.is_(True),
+                        )
                     )
                     or 0
                 )
