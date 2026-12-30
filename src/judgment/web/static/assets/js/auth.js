@@ -5,6 +5,7 @@ import {
   getApiBaseSource,
   setAdminToken,
 } from "./api.js";
+import { demoActive } from "./demo.js";
 import { escapeHtml, toast } from "./utils.js";
 
 const GOOGLE_ICON = `
@@ -48,44 +49,139 @@ function displayName(user) {
   return email ? email.split("@")[0] : "已登入";
 }
 
-function initial(user) {
-  return displayName(user).slice(0, 1).toUpperCase() || "A";
-}
-
 function closeMenu() {
   const menu = slot?.querySelector("#auth-menu");
-  const trigger = slot?.querySelector("#auth-user-trigger");
+  const trigger = slot?.querySelector(".auth-user-trigger, .auth-login-trigger");
   if (menu) menu.hidden = true;
   if (trigger) trigger.setAttribute("aria-expanded", "false");
 }
 
-function renderLoggedOut(state = {}) {
+function settingsMenuMarkup() {
+  const template = document.getElementById("settings-trigger-template");
+  return template?.innerHTML?.trim() || "";
+}
+
+function bindSettingsMenuTrigger() {
+  slot?.querySelector("#settings-trigger")?.addEventListener("click", () => {
+    closeMenu();
+  });
+}
+
+function bindLoginFallback(link, enabled) {
+  if (enabled || !link) return;
+  link.addEventListener("click", (event) => {
+    event.preventDefault();
+    toast(
+      "Google 登入尚未設定，請先設定 GOOGLE_CLIENT_ID 與 GOOGLE_CLIENT_SECRET。",
+      "warn",
+      5200,
+    );
+  });
+}
+
+function renderDemoVisitor(state = {}) {
   const enabled = Boolean(state.google_enabled);
   slot.innerHTML = `
-    <a class="auth-login${enabled ? "" : " is-disabled"}"
-       id="auth-login"
-       href="${escapeHtml(loginHref())}"
-       aria-label="使用 Google 帳號登入"
-       title="${enabled ? "使用 Google 帳號登入" : "Google 登入尚未設定"}"
-       ${enabled ? "" : 'aria-disabled="true"'}>
-      ${GOOGLE_ICON}
-      <span>登入</span>
-    </a>`;
-  if (!enabled) {
-    const link = slot.querySelector("#auth-login");
-    link?.addEventListener("click", (event) => {
-      event.preventDefault();
-      toast(
-        "Google 登入尚未設定，請先設定 GOOGLE_CLIENT_ID 與 GOOGLE_CLIENT_SECRET。",
-        "warn",
-        5200,
-      );
-    });
+    <div class="auth-user auth-demo">
+      <button type="button"
+              class="auth-user-trigger"
+              id="auth-demo-trigger"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              aria-label="目前是 Demo 展示訪客，開啟帳號選單">
+        <span class="auth-avatar auth-avatar-demo" aria-hidden="true">D</span>
+        <span class="auth-user-copy">
+          <span class="auth-user-name">Demo</span>
+          <span class="auth-user-role">展示訪客</span>
+        </span>
+        <svg class="auth-chevron" viewBox="0 0 24 24" fill="none"
+             stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+             stroke-linejoin="round" aria-hidden="true">
+          <path d="m6 9 6 6 6-6"/>
+        </svg>
+      </button>
+      <div class="auth-menu" id="auth-menu" role="menu" hidden>
+        <div class="auth-menu-head">
+          <span class="auth-menu-name">Demo 展示訪客</span>
+          <span class="auth-menu-email">目前未登入</span>
+        </div>
+        <a class="auth-menu-item auth-menu-login${enabled ? "" : " is-disabled"}"
+           id="auth-demo-login"
+           href="${escapeHtml(loginHref())}"
+           role="menuitem"
+           ${enabled ? "" : 'aria-disabled="true"'}>
+          ${GOOGLE_ICON}
+          <span>以 Google 登入</span>
+        </a>
+        ${settingsMenuMarkup()}
+      </div>
+    </div>`;
+  const trigger = slot.querySelector("#auth-demo-trigger");
+  const menu = slot.querySelector("#auth-menu");
+  trigger?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const opening = Boolean(menu?.hidden);
+    if (menu) menu.hidden = !opening;
+    trigger.setAttribute("aria-expanded", opening ? "true" : "false");
+  });
+  bindLoginFallback(slot.querySelector("#auth-demo-login"), enabled);
+  bindSettingsMenuTrigger();
+}
+
+function renderLoggedOut(state = {}) {
+  const enabled = Boolean(state.google_enabled);
+  if (demoActive()) {
+    renderDemoVisitor(state);
+    return;
   }
+  slot.innerHTML = `
+    <div class="auth-user auth-guest">
+      <button type="button"
+              class="auth-login auth-login-trigger"
+              id="auth-login-trigger"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              aria-label="開啟帳號選單"
+              title="開啟帳號選單">
+        ${GOOGLE_ICON}
+        <span>Login</span>
+        <svg class="auth-chevron" viewBox="0 0 24 24" fill="none"
+             stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+             stroke-linejoin="round" aria-hidden="true">
+          <path d="m6 9 6 6 6-6"/>
+        </svg>
+      </button>
+      <div class="auth-menu" id="auth-menu" role="menu" hidden>
+        <div class="auth-menu-head">
+          <span class="auth-menu-name">尚未登入</span>
+          <span class="auth-menu-email">使用 Google 管理員帳號登入</span>
+        </div>
+        <a class="auth-menu-item auth-menu-login${enabled ? "" : " is-disabled"}"
+           id="auth-login"
+           href="${escapeHtml(loginHref())}"
+           role="menuitem"
+           ${enabled ? "" : 'aria-disabled="true"'}>
+          ${GOOGLE_ICON}
+          <span>以 Google 登入</span>
+        </a>
+        ${settingsMenuMarkup()}
+      </div>
+    </div>`;
+  const trigger = slot.querySelector("#auth-login-trigger");
+  const menu = slot.querySelector("#auth-menu");
+  trigger?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const opening = Boolean(menu?.hidden);
+    if (menu) menu.hidden = !opening;
+    trigger.setAttribute("aria-expanded", opening ? "true" : "false");
+  });
+  bindLoginFallback(slot.querySelector("#auth-login"), enabled);
+  bindSettingsMenuTrigger();
 }
 
 function renderLoggedIn(user) {
-  const name = displayName(user);
+  const accountName = displayName(user);
+  const name = user?.admin ? "Admin" : accountName;
   const email = String(user?.email || "");
   const role = user?.admin ? "管理員" : "使用者";
   slot.innerHTML = `
@@ -97,7 +193,7 @@ function renderLoggedIn(user) {
               aria-expanded="false"
               aria-label="已登入：${escapeHtml(email || name)}，開啟帳號選單"
               title="${escapeHtml(email || name)}">
-        <span class="auth-avatar" aria-hidden="true">${escapeHtml(initial(user))}</span>
+        <span class="auth-avatar" aria-hidden="true">${escapeHtml(name.slice(0, 1).toUpperCase() || "A")}</span>
         <span class="auth-user-copy">
           <span class="auth-user-name">${escapeHtml(name)}</span>
           <span class="auth-user-role">${escapeHtml(role)}</span>
@@ -110,7 +206,7 @@ function renderLoggedIn(user) {
       </button>
       <div class="auth-menu" id="auth-menu" role="menu" hidden>
         <div class="auth-menu-head">
-          <span class="auth-menu-name">${escapeHtml(name)}</span>
+          <span class="auth-menu-name">${escapeHtml(accountName)}</span>
           <span class="auth-menu-email">${escapeHtml(email)}</span>
         </div>
         ${
@@ -118,8 +214,12 @@ function renderLoggedIn(user) {
             ? `<a class="auth-menu-item" id="auth-admin-settings" href="#/admin" role="menuitem">管理設定</a>`
             : ""
         }
+        ${settingsMenuMarkup()}
         <button type="button" class="auth-menu-item" id="auth-logout" role="menuitem">
           登出
+        </button>
+        <button type="button" class="auth-menu-item auth-menu-item-danger" id="auth-logout-all" role="menuitem">
+          登出所有裝置
         </button>
       </div>
     </div>`;
@@ -135,6 +235,30 @@ function renderLoggedIn(user) {
 
   slot.querySelector("#auth-admin-settings")?.addEventListener("click", () => {
     closeMenu();
+  });
+  bindSettingsMenuTrigger();
+
+  slot.querySelector("#auth-logout-all")?.addEventListener("click", async (event) => {
+    if (
+      !window.confirm(
+        "這會讓所有裝置上的 Google 登入立即失效，包含目前這台裝置。確定要繼續嗎？",
+      )
+    ) {
+      return;
+    }
+    const button = event.currentTarget;
+    button.disabled = true;
+    button.textContent = "登出所有裝置中…";
+    try {
+      await api.authLogoutAll();
+      toast("已登出所有裝置。", "ok", 3000);
+      await refreshAuth();
+      window.dispatchEvent(new CustomEvent("judgment:auth-changed"));
+    } catch (error) {
+      button.disabled = false;
+      button.textContent = "登出所有裝置";
+      toast(error.message || "登出所有裝置失敗。", "danger", 5200);
+    }
   });
 
   slot.querySelector("#auth-logout")?.addEventListener("click", async (event) => {
@@ -203,7 +327,9 @@ export function setAuthUser(user) {
 }
 
 export function initAuth({ user = null } = {}) {
-  slot = document.getElementById("auth-slot");
+  slot =
+    document.getElementById("auth-slot-account") ||
+    document.getElementById("auth-slot");
   if (!slot) return;
   consumeAuthFlash();
   document.addEventListener("click", (event) => {

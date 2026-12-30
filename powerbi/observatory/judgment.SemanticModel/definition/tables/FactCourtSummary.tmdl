@@ -1,0 +1,154 @@
+table FactCourtSummary
+	lineageTag: bb0ec547-c0fc-5126-9194-b2d8a9a3b421
+	sourceLineageTag: bb0ec547-c0fc-5126-9194-b2d8a9a3b421
+
+	/// 法院（Court）
+	column '法院'
+		dataType: string
+		lineageTag: 3e3b107a-755c-52b3-a776-cf165dc64f1f
+		summarizeBy: none
+		sourceColumn: Court
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 判決總數（Total）
+	column '判決總數'
+		dataType: int64
+		lineageTag: a95ba460-a04c-5038-aaca-f493841982fd
+		summarizeBy: none
+		formatString: #,##0
+		sourceColumn: Total
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 罰鍰樣本數（FineN）
+	column '罰鍰樣本數'
+		dataType: int64
+		lineageTag: 78f57f01-ee66-5582-af0d-ac7e11c244a9
+		summarizeBy: none
+		formatString: #,##0
+		sourceColumn: FineN
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 平均罰鍰（FineMean）
+	column '平均罰鍰'
+		dataType: double
+		lineageTag: cbf36692-6869-5d23-9c72-971e4a5de3f7
+		summarizeBy: none
+		formatString: 0.00
+		sourceColumn: FineMean
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 罰鍰中位數（FineMedian）
+	column '罰鍰中位數'
+		dataType: double
+		lineageTag: 628b29d7-3e98-59e5-a716-33426d7e0739
+		summarizeBy: none
+		formatString: 0.00
+		sourceColumn: FineMedian
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 刑度樣本數（SentenceN）
+	column '刑度樣本數'
+		dataType: int64
+		lineageTag: 9eb61733-145b-537c-a0a6-5490b3afd726
+		summarizeBy: none
+		formatString: #,##0
+		sourceColumn: SentenceN
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 平均刑度月（SentenceMean）
+	column '平均刑度月'
+		dataType: double
+		lineageTag: 6d93c391-d0e1-54e5-99cd-f3401b224232
+		summarizeBy: none
+		formatString: 0.00
+		sourceColumn: SentenceMean
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 量值：法院平均罰鍰
+	measure '法院平均罰鍰' = AVERAGE('FactCourtSummary'[平均罰鍰])
+		formatString: #,##0
+		lineageTag: e4274399-57a8-5a68-a46a-1f787b4a3797
+
+	/// 量值：法院平均刑度
+	measure '法院平均刑度' = AVERAGE('FactCourtSummary'[平均刑度月])
+		formatString: 0.0
+		lineageTag: c2fc3a73-0504-5a21-9363-bacf52531470
+
+	partition FactCourtSummary = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRecords({
+				        [Court = "臺灣臺北地方法院", Total = 3286737, FineN = 69532, FineMean = 357741.827647701779, FineMedian = 20000.0, SentenceN = 206842, SentenceMean = 11.911197919185],
+				        [Court = "臺灣高雄地方法院", Total = 2424651, FineN = 78124, FineMean = 136772.60671496595, FineMedian = 15000.0, SentenceN = 327537, SentenceMean = 14.954139532328],
+				        [Court = "臺灣臺中地方法院", Total = 2264916, FineN = 83952, FineMean = 56438.059188583953, FineMedian = 15000.0, SentenceN = 365616, SentenceMean = 13.554814340729],
+				        [Court = "臺灣新北地方法院", Total = 2021671, FineN = 77159, FineMean = 71720.194105677889, FineMedian = 10000.0, SentenceN = 251488, SentenceMean = 10.740766955083],
+				        [Court = "臺灣桃園地方法院", Total = 1835554, FineN = 100578, FineMean = 51601.723130306826, FineMedian = 20000.0, SentenceN = 346777, SentenceMean = 12.969530851239],
+				        [Court = "臺灣臺南地方法院", Total = 1382668, FineN = 56199, FineMean = 44715.018861545577, FineMedian = 20000.0, SentenceN = 210849, SentenceMean = 12.007403402435],
+				        [Court = "臺灣士林地方法院", Total = 1251850, FineN = 33309, FineMean = 44950.504938605183, FineMedian = 12000.0, SentenceN = 129816, SentenceMean = 11.090612867443],
+				        [Court = "臺灣彰化地方法院", Total = 913785, FineN = 25562, FineMean = 53710.931186918082, FineMedian = 10000.0, SentenceN = 156187, SentenceMean = 13.227848668583],
+				        [Court = "臺灣高等法院", Total = 759793, FineN = 20737, FineMean = 828998.443506775307, FineMedian = 50000.0, SentenceN = 164343, SentenceMean = 35.965340781171],
+				        [Court = "臺灣屏東地方法院", Total = 676552, FineN = 16878, FineMean = 74769.74001658964, FineMedian = 20000.0, SentenceN = 136484, SentenceMean = 12.691897951408],
+				        [Court = "臺灣新竹地方法院", Total = 630458, FineN = 27851, FineMean = 64077.336361351481, FineMedian = 20000.0, SentenceN = 106885, SentenceMean = 15.272984983861],
+				        [Court = "臺灣嘉義地方法院", Total = 535908, FineN = 14798, FineMean = 59287.998851196106, FineMedian = 10000.0, SentenceN = 106201, SentenceMean = 11.514420768166],
+				        [Court = "臺灣基隆地方法院", Total = 474816, FineN = 12419, FineMean = 33737.016184878012, FineMedian = 10000.0, SentenceN = 77172, SentenceMean = 11.115935831649],
+				        [Court = "最高法院", Total = 462276, FineN = 1951, FineMean = 242373.137365453615, FineMedian = 30000.0, SentenceN = 20897, SentenceMean = 19.228597406326],
+				        [Court = "臺灣橋頭地方法院", Total = 439458, FineN = 26304, FineMean = 55867.007299270073, FineMedian = 15000.0, SentenceN = 65858, SentenceMean = 11.289364997419],
+				        [Court = "臺灣雲林地方法院", Total = 420706, FineN = 11100, FineMean = 70279.133513513516, FineMedian = 10000.0, SentenceN = 81805, SentenceMean = 15.103013263248],
+				        [Court = "臺灣苗栗地方法院", Total = 399526, FineN = 16297, FineMean = 75005.142173406144, FineMedian = 20000.0, SentenceN = 88842, SentenceMean = 12.262949956102],
+				        [Court = "臺灣宜蘭地方法院", Total = 360223, FineN = 8998, FineMean = 73782.778395198926, FineMedian = 10000.0, SentenceN = 64096, SentenceMean = 12.514883924114],
+				        [Court = "臺灣南投地方法院", Total = 334671, FineN = 8909, FineMean = 126555.44269839488, FineMedian = 20000.0, SentenceN = 67732, SentenceMean = 13.102285478061],
+				        [Court = "臺灣高等法院臺中分院", Total = 293842, FineN = 5553, FineMean = 696863.380695119733, FineMedian = 60000.0, SentenceN = 64682, SentenceMean = 48.855493027426],
+				        [Court = "臺灣花蓮地方法院", Total = 286449, FineN = 8009, FineMean = 47194.855912098887, FineMedian = 10000.0, SentenceN = 59637, SentenceMean = 12.701628183846],
+				        [Court = "臺灣臺東地方法院", Total = 242782, FineN = 6620, FineMean = 68698.648640483385, FineMedian = 15000.0, SentenceN = 45624, SentenceMean = 11.535463790987],
+				        [Court = "臺灣高等法院高雄分院", Total = 206364, FineN = 4247, FineMean = 1547378.301624676213, FineMedian = 60000.0, SentenceN = 44943, SentenceMean = 53.880114812095],
+				        [Court = "臺北高等行政法院", Total = 194708, FineN = 68, FineMean = 15618505.485294118524, FineMedian = 60000.0, SentenceN = 7, SentenceMean = 5.428571428571],
+				        [Court = "臺灣高等法院臺南分院", Total = 156107, FineN = 4001, FineMean = 658770.552361909533, FineMedian = 50000.0, SentenceN = 33356, SentenceMean = 50.157033217412],
+				        [Court = "最高行政法院", Total = 100850, FineN = 264, FineMean = 44281.818181818184, FineMedian = 3900.0, SentenceN = 9, SentenceMean = 35.222222222222],
+				        [Court = "高雄高等行政法院", Total = 67763, FineN = 21, FineMean = 1867677.0, FineMedian = 23733.0, SentenceN = 0, SentenceMean = 0.0],
+				        [Court = "臺中高等行政法院", Total = 56800, FineN = 13, FineMean = 127790.461538461532, FineMedian = 53337.0, SentenceN = 0, SentenceMean = 0.0],
+				        [Court = "福建金門地方法院", Total = 51882, FineN = 1186, FineMean = 285894.35075885331, FineMedian = 20000.0, SentenceN = 6569, SentenceMean = 11.411173694626],
+				        [Court = "臺灣澎湖地方法院", Total = 51034, FineN = 2103, FineMean = 55864.700903471232, FineMedian = 20000.0, SentenceN = 7933, SentenceMean = 11.338837766293],
+				        [Court = "臺灣高等法院花蓮分院", Total = 34654, FineN = 772, FineMean = 330990.537564766826, FineMedian = 50000.0, SentenceN = 7477, SentenceMean = 54.463688645179],
+				        [Court = "臺灣板橋地方法院", Total = 30110, FineN = 3186, FineMean = 50778.9014438167, FineMedian = 50000.0, SentenceN = 7606, SentenceMean = 12.876150407573],
+				        [Court = "臺灣高雄少年及家事法院", Total = 25310, FineN = 3, FineMean = 20000.0, FineMedian = 20000.0, SentenceN = 0, SentenceMean = 0.0],
+				        [Court = "智慧財產法院", Total = 18973, FineN = 90, FineMean = 922488.888888888876, FineMedian = 200000.0, SentenceN = 856, SentenceMean = 18.940420560748],
+				        [Court = "憲法法庭", Total = 16649, FineN = 4, FineMean = 343750.0, FineMedian = 180000.0, SentenceN = 40, SentenceMean = 124.05],
+				        [Court = "公務員懲戒委員會", Total = 8082, FineN = 2, FineMean = 4500000.0, FineMedian = 4500000.0, SentenceN = 3, SentenceMean = 37.0],
+				        [Court = "智慧財產及商業法院", Total = 5895, FineN = 42, FineMean = 11163261.904761904851, FineMedian = 300000.0, SentenceN = 202, SentenceMean = 13.856435643564],
+				        [Court = "福建高等法院金門分院", Total = 3942, FineN = 42, FineMean = 1460130.952380952425, FineMedian = 175000.0, SentenceN = 625, SentenceMean = 41.2672],
+				        [Court = "福建連江地方法院", Total = 3588, FineN = 128, FineMean = 57675.78125, FineMedian = 10000.0, SentenceN = 617, SentenceMean = 8.980551053485],
+				        [Court = "懲戒法院", Total = 915, FineN = 0, FineMean = 0.0, FineMedian = 0.0, SentenceN = 0, SentenceMean = 0.0],
+				        [Court = "司法院刑事補償法庭", Total = 604, FineN = 0, FineMean = 0.0, FineMedian = 0.0, SentenceN = 0, SentenceMean = 0.0],
+				        [Court = "司法院冤獄賠償法庭", Total = 135, FineN = 0, FineMean = 0.0, FineMedian = 0.0, SentenceN = 0, SentenceMean = 0.0],
+				        [Court = "臺灣板橋地方法院行政訴訟", Total = 124, FineN = 2, FineMean = 30000.0, FineMedian = 30000.0, SentenceN = 0, SentenceMean = 0.0],
+				        [Court = "司法院冤獄賠償覆議委員會", Total = 64, FineN = 0, FineMean = 0.0, FineMedian = 0.0, SentenceN = 0, SentenceMean = 0.0],
+				        [Court = "臺灣高雄少年法院", Total = 8, FineN = 0, FineMean = 0.0, FineMedian = 0.0, SentenceN = 4, SentenceMean = 9.75],
+				        [Court = "", Total = 6, FineN = 0, FineMean = 0.0, FineMedian = 0.0, SentenceN = 0, SentenceMean = 0.0],
+				        [Court = "臺灣雲地方法院行政訴訟", Total = 2, FineN = 0, FineMean = 0.0, FineMedian = 0.0, SentenceN = 0, SentenceMean = 0.0],
+				        [Court = "司法院冤獄賠償法庭覆審決定書九十七年度台覆字第一六八號", Total = 1, FineN = 0, FineMean = 0.0, FineMedian = 0.0, SentenceN = 0, SentenceMean = 0.0],
+				        [Court = "司法院冤獄賠償法庭覆審決定書九十七年度台覆字第一六六號", Total = 1, FineN = 0, FineMean = 0.0, FineMedian = 0.0, SentenceN = 0, SentenceMean = 0.0],
+				        [Court = "司法院冤獄賠償法庭覆審決定書九十七年度台覆字第一六號", Total = 1, FineN = 0, FineMean = 0.0, FineMedian = 0.0, SentenceN = 0, SentenceMean = 0.0],
+				        [Court = "司法院冤獄賠償法庭覆審決定書九十七年度台覆字第一四○號", Total = 1, FineN = 0, FineMean = 0.0, FineMedian = 0.0, SentenceN = 0, SentenceMean = 0.0],
+				        [Court = "司法院冤獄賠償法庭覆審決定書九十七年度台覆字第一四九號", Total = 1, FineN = 0, FineMean = 0.0, FineMedian = 0.0, SentenceN = 0, SentenceMean = 0.0],
+				        [Court = "司法院冤獄賠償法庭覆審決定書九十七年度台覆字第一四六號", Total = 1, FineN = 0, FineMean = 0.0, FineMedian = 0.0, SentenceN = 0, SentenceMean = 0.0],
+				        [Court = "司法院冤獄賠償法庭覆審決定書九十七年度台覆字第一四號", Total = 1, FineN = 0, FineMean = 0.0, FineMedian = 0.0, SentenceN = 0, SentenceMean = 0.0],
+				        [Court = "司法院冤獄賠償法庭覆審決定書九十七年度台覆字第一號", Total = 1, FineN = 0, FineMean = 0.0, FineMedian = 0.0, SentenceN = 0, SentenceMean = 0.0],
+				        [Court = "司法院冤獄賠償法庭覆審決定書九十七年度台覆字第一０七號", Total = 1, FineN = 0, FineMean = 0.0, FineMedian = 0.0, SentenceN = 0, SentenceMean = 0.0],
+				        [Court = "司法院冤獄賠償法庭覆審決定書九十七年度台覆字第一０三號", Total = 1, FineN = 0, FineMean = 0.0, FineMedian = 0.0, SentenceN = 0, SentenceMean = 0.0],
+				        [Court = "司法院冤獄賠償法庭覆審決定書九十七年度台覆字第一０九號", Total = 1, FineN = 0, FineMean = 0.0, FineMedian = 0.0, SentenceN = 0, SentenceMean = 0.0],
+				        [Court = "司法院冤獄賠償法庭覆審決定書九十七年度台覆字第一０二號", Total = 1, FineN = 0, FineMean = 0.0, FineMedian = 0.0, SentenceN = 0, SentenceMean = 0.0],
+				        [Court = "司法院冤獄賠償法庭覆審決定書九十七年度台覆字第一０八號", Total = 1, FineN = 0, FineMean = 0.0, FineMedian = 0.0, SentenceN = 0, SentenceMean = 0.0]
+				    }, type table [Court = Text.Type, Total = Int64.Type, FineN = Int64.Type, FineMean = Number.Type, FineMedian = Number.Type, SentenceN = Int64.Type, SentenceMean = Number.Type])
+				in
+				    Source
+
+	annotation PBI_ResultType = Table
+

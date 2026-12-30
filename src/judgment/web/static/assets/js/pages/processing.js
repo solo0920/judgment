@@ -2,6 +2,7 @@ import { api, apiUrl, subscribeRefresh } from "../api.js";
 import { demoLockMarkup, isDemoVisitor } from "../demo.js";
 import { judgmentStatsCardsMarkup } from "../judgment-stats.js";
 import {
+  TOOLTIP_DELAY_MS,
   escapeHtml,
   formatBytes,
   formatDateTime,
@@ -10,10 +11,25 @@ import {
   formatRelativeTime,
   icon,
   notice,
+  routeSubTab,
   safeUrl,
   setBusy,
+  setRouteSubTab,
   toast,
 } from "../utils.js";
+
+const PROCESSING_WORKFLOW_IDS = [
+  "overview",
+  "law_download",
+  "order_download",
+  "legal_index_versions",
+  "judgment_download",
+  "judgment_import",
+  "judgment_parquet",
+  "index_versions",
+  "normalize_courts",
+  "backfill_law_articles",
+];
 
 const OLLAMA_PRIORITY_WORKFLOWS = new Set([
   "legal_index_versions",
@@ -40,6 +56,14 @@ function formatSpanSeconds(value) {
   return `${days} 天 ${restHours} 小時`;
 }
 
+export function newRunVisible(workflow, baselineRunId = "") {
+  const runId =
+    workflow?.active_run?.id || workflow?.last_run?.id || "";
+  return Boolean(workflow?.active_run) || Boolean(
+    runId && runId !== baselineRunId,
+  );
+}
+
 function normalizeModelLabel(value) {
   return String(value || "")
     .trim()
@@ -57,7 +81,10 @@ const STATUS_META = {
   skipped: { label: "略過", tone: "idle" },
   pending: { label: "等待", tone: "idle" },
   idle: { label: "待命", tone: "idle" },
-  no_change: { label: "無變更", tone: "info" },
+  // A terminal no-change result is still a completed download check.
+  // Keep the run badge consistent with success; the run message explains
+  // whether content was actually updated or unchanged.
+  no_change: { label: "完成", tone: "ok" },
   operational: { label: "正常", tone: "ok" },
   degraded: { label: "降級", tone: "warn" },
   unavailable: { label: "無法取得", tone: "danger" },
@@ -130,6 +157,19 @@ let stageOperations = new Map();
 // request is still in flight, so this has to survive outside the click handler.
 let pendingWorkflowId = "";
 let pendingWorkflowBaselineRunId = "";
+const consumedUpdateWorkflows = new Set();
+
+export function markUpdateConsumed(workflowId) {
+  if (workflowId) consumedUpdateWorkflows.add(String(workflowId));
+}
+
+export function clearUpdateConsumed(workflowId) {
+  if (workflowId) consumedUpdateWorkflows.delete(String(workflowId));
+}
+
+export function isUpdateConsumed(workflowId) {
+  return consumedUpdateWorkflows.has(String(workflowId));
+}
 
 const TONE_CLASS = {
   ok: "badge-ok",
@@ -185,6 +225,12 @@ const DOWNLOAD_WORKFLOW_SOURCES = {
   judgment_download: "judgment",
 };
 
+const DOWNLOAD_WORKFLOW_BY_SOURCE = {
+  law: "law_download",
+  order: "order_download",
+  judgment: "judgment_download",
+};
+
 const DOWNLOAD_WORKFLOW_LABELS = {
   law_download: "法規下載",
   order_download: "命令下載",
@@ -199,6 +245,17 @@ const DOWNLOAD_FORCE_CONFIRMATIONS = {
   judgment_download:
     "仍要強制重新下載判決 RAR 嗎？（不會自動匯入 PostgreSQL 或建立 Qdrant 索引）",
 };
+
+// Workflows that must have a detected pending update before their primary
+// action is enabled.  Download workflows use the online update record; index
+// workflows use the live staleness/backlog check from the processing snapshot.
+const DETECTED_UPDATE_WORKFLOWS = new Set([
+  "law_download",
+  "order_download",
+  "judgment_download",
+  "legal_index_versions",
+  "index_versions",
+]);
 
 const WORKFLOW_SCOPE_NOTES = {
   law_download:
@@ -2639,7 +2696,7 @@ function workflowItems(snapshot) {
       lastRun,
       status: activeRun
         ? activeRun.status || "running"
-        : workflow.update_available
+        : workflow.update_available && !isUpdateConsumed(workflow.id)
           ? "update"
           : lastRun?.status || "idle",
     };
@@ -2661,66 +2718,43 @@ function workflowItems(snapshot) {
   ];
 }
 
-function workflowNavMarkup(snapshot, activeWorkflowId) {
-  const items = workflowItems(snapshot);
-  const dividerBefore = new Set([
-    "law_download",
-    "judgment_download",
-    "normalize_courts",
-  ]);
-  return `<div class="status-sidebar-head">
-      <div class="eyebrow">DATA WORKFLOWS</div>
-      <div class="status-sidebar-title">資料流程</div>
-    </div>
-    <nav class="status-tab-list" aria-label="資料處理工作流程">
-      ${items
-        .map((item) => {
-          const active = item.id === activeWorkflowId;
-          const iconName = WORKFLOW_ICONS[item.id] || "terminal";
-          const divider = dividerBefore.has(item.id)
-            ? '<div class="status-tab-divider" role="separator" aria-hidden="true"></div>'
-            : "";
-          const pendingCount = Number(item.pending_count) || 0;
-          const updateCount =
-            Number(item.update_count) ||
-            (item.update_available ? pendingCount : 0);
-          const showUpdateCount =
-            item.update_available && updateCount > 0 && !item.activeRun;
-          const updateTitle = [
-            item.update_message ||
-              `${item.update_origin || "更新偵測"}找到 ${formatNumber(
-                updateCount,
-              )} 項可更新內容`,
-            item.update_origin ? `來源：${item.update_origin}` : "",
-            item.update_mechanism ? `機制：${item.update_mechanism}` : "",
-          ]
-            .filter(Boolean)
-            .join(" · ");
-          return `${divider}<button class="status-tab${active ? " is-active" : ""}" type="button"
-            data-processing-workflow="${escapeHtml(item.id)}"
-            ${active ? 'aria-current="page"' : ""}>
-            <span class="status-tab-icon">${icon(iconName, 15)}</span>
-            <span class="status-tab-copy">
-              <strong>${escapeHtml(item.label)}</strong>
-              <small>${escapeHtml(item.description || "")}</small>
-            </span>
-            ${
-              showUpdateCount
-                ? `<span class="badge badge-warn badge-mono processing-update-count" title="${escapeHtml(
-                    updateTitle,
-                  )}">${icon("refresh", 10)}${formatNumber(
-                    updateCount,
-                  )}</span>`
-                : statusBadge(item.status)
-            }
-          </button>`;
-        })
-        .join("")}
-    </nav>
-    <div class="status-sidebar-foot">
-      <span>執行模式</span>
-      <span class="mono">${escapeHtml(snapshot.mode === "running" ? "執行中" : "待命")}</span>
-    </div>`;
+function workflowNavStatusMarkup(item) {
+  const pendingCount = Number(item.pending_count) || 0;
+  const itemUpdateAvailable =
+    item.update_available && !isUpdateConsumed(item.id);
+  const updateCount =
+    Number(item.update_count) || (itemUpdateAvailable ? pendingCount : 0);
+  const showUpdateCount = itemUpdateAvailable && updateCount > 0 && !item.activeRun;
+  if (!showUpdateCount) return statusBadge(item.status);
+  const updateTitle = [
+    item.update_message ||
+      `${item.update_origin || "更新偵測"}找到 ${formatNumber(
+        updateCount,
+      )} 項可更新內容`,
+    item.update_origin ? `來源：${item.update_origin}` : "",
+    item.update_mechanism ? `機制：${item.update_mechanism}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return `<span class="badge badge-warn badge-mono processing-update-count" title="${escapeHtml(
+    updateTitle,
+  )}">${icon(
+    item.id === "judgment_import" ? "download" : "refresh",
+    10,
+  )}${formatNumber(updateCount)}</span>`;
+}
+
+function syncWorkflowNav(snapshot) {
+  for (const item of workflowItems(snapshot)) {
+    const holder = document.querySelector(
+      `[data-processing-badge="${item.id}"]`,
+    );
+    if (holder) holder.innerHTML = workflowNavStatusMarkup(item);
+    const link = document.querySelector(
+      `[data-nav-group="processing"] [data-nav-tab="${item.id}"]`,
+    );
+    if (link && item.description) link.title = item.description;
+  }
 }
 
 function runMetaMarkup(run) {
@@ -5562,20 +5596,45 @@ function ollamaPriorityMarkup(hostsData, loading, error) {
     <p class="processing-ollama-hint">拖移或使用箭頭調整 embedding 優先順序；目前主機無法使用時，會依序自動改用下一台（各台需具備相同的 embedding 模型），直到有主機回傳向量。</p>`;
 }
 
-function workflowPanelMarkup(workflow, workflowContext = {}) {
+export function workflowPanelMarkup(workflow, workflowContext = {}) {
   const activeRun = workflow.active_run || null;
   const lastRun = activeRun || workflow.last_run || null;
   const starting = pendingWorkflowId === workflow.id;
   const busy = Boolean(activeRun) || starting;
-  const canRun = Boolean(workflow.can_run) && !busy;
+  const downloadWorkflow = DOWNLOAD_WORKFLOW_SOURCES[workflow.id] !== undefined;
+  const requiresDetectedUpdate = DETECTED_UPDATE_WORKFLOWS.has(workflow.id);
+  const updateConsumed = isUpdateConsumed(workflow.id);
+  const updateAvailable =
+    !requiresDetectedUpdate ||
+    (Boolean(workflow.update_available) && !updateConsumed);
+  const canRunWorkflow = Boolean(workflow.can_run) && !busy;
+  const canRun = canRunWorkflow && updateAvailable;
   const disabledReason = busy
     ? "此流程正在執行中。"
-    : workflow.start_blocked_reason ||
-      "目前有其他處理程序執行中，請稍後再試。";
+    : !workflow.can_run
+      ? workflow.start_blocked_reason ||
+        "目前有其他處理程序執行中，請稍後再試。"
+      : !updateAvailable
+        ? downloadWorkflow
+          ? workflow.update_status?.status === "error"
+            ? "版本檢查失敗，請先按「檢查更新」。"
+            : workflow.update_status?.status === "up_to_date"
+              ? "目前已是最新版本，沒有可更新內容。"
+              : "請先按「檢查更新」，確認是否有新版。"
+          : "目前未偵測到可重建的索引內容。"
+        : "";
+  const runActionTitle = canRun
+    ? workflow.id === "legal_index_versions"
+      ? "立即重建法規／命令索引；完成驗證後切換 alias"
+      : workflow.id === "index_versions"
+        ? "立即建立或接續判決向量索引；完成驗證後切換 alias"
+        : "立即更新；會先檢查版本並計算總大小與預估時間"
+    : disabledReason;
   const command = Array.isArray(workflow.command) ? workflow.command.join(" ") : "";
-  const updateCount =
-    Number(workflow.update_count) ||
-    (workflow.update_available ? Number(workflow.pending_count) || 0 : 0);
+  const updateCount = updateConsumed
+    ? 0
+    : Number(workflow.update_count) ||
+      (workflow.update_available ? Number(workflow.pending_count) || 0 : 0);
   const updateOrigin = workflow.update_origin || "更新偵測";
   const updateMechanism =
     workflow.update_mechanism || "既有更新檢查紀錄";
@@ -5605,29 +5664,37 @@ function workflowPanelMarkup(workflow, workflowContext = {}) {
       ? activeStage.label || activeStage.key || ""
       : "";
   const runStatusLabel = starting && !activeRun ? "啟動中" : "執行中";
-  const executionInfo = `<section class="report-card processing-card">
-      <div class="side-card-head">
-        <span class="side-card-title">${icon(WORKFLOW_ICONS[workflow.id] || "terminal", 14)}執行資訊</span>
-        <span class="badge badge-neutral badge-mono">${escapeHtml(workflow.branch || "")}</span>
-      </div>
+  const executionDetails = `<details class="processing-workflow-details">
+      <summary>
+        <span class="processing-workflow-details-title">${icon(
+          WORKFLOW_ICONS[workflow.id] || "terminal",
+          14,
+        )}執行資訊</span>
+      </summary>
       <div class="processing-workflow-command-grid">
         <span>程式</span><code>${escapeHtml(workflow.program || "—")}</code>
         <span>Shell／入口</span><code>${escapeHtml(workflow.script || "—")}</code>
-        <span>實際命令</span><code class="processing-workflow-command">${escapeHtml(command || "—")}</code>
+        <span>實際命令</span><code class="processing-workflow-command">${escapeHtml(
+          command || "—",
+        )}</code>
       </div>
-      ${
-        OLLAMA_PRIORITY_WORKFLOWS.has(workflow.id)
-          ? '<div class="processing-embedding-strip-slot" data-processing-embedding-strip data-preserve-children></div>'
-          : ""
-      }
+      <div class="side-card-foot">
+        執行結果會寫入共用處理狀態檔，可從處理總覽查看。
+      </div>
+    </details>`;
+  const introNotice = `<div class="notice notice-info processing-workflow-intro">
+      <span class="notice-icon" aria-hidden="true">i</span>
+      <div class="notice-body">
+        <div class="processing-workflow-intro-head">
+          <div>
+            <strong>${escapeHtml(workflow.label)}</strong>
+            <p>${escapeHtml(workflow.description || "")}</p>
+          </div>
+          <span class="badge badge-neutral badge-mono">${escapeHtml(
+            workflow.branch || "",
+          )}</span>
+        </div>
       <div class="processing-workflow-actions">
-        <button class="btn btn-primary btn-sm" type="button"
-          data-processing-action="run-workflow"
-          data-workflow-id="${escapeHtml(workflow.id)}"
-          ${canRun ? "" : "disabled"}
-          ${canRun ? "" : `title="${escapeHtml(disabledReason)}"`}>
-          ${busy ? '<span class="spinner" aria-hidden="true"></span>' : icon("play", 14)}<span>${busy ? runStatusLabel : "執行此流程"}</span>
-        </button>
         ${
           ["law_download", "order_download", "judgment_download"].includes(
             workflow.id,
@@ -5640,6 +5707,13 @@ function workflowPanelMarkup(workflow, workflowContext = {}) {
               </button>`
             : ""
         }
+        <button class="btn btn-primary btn-sm" type="button"
+          data-processing-action="run-workflow"
+          data-workflow-id="${escapeHtml(workflow.id)}"
+          ${canRun ? "" : "disabled"}
+          title="${escapeHtml(runActionTitle)}">
+          ${busy ? '<span class="spinner" aria-hidden="true"></span>' : icon("play", 14)}<span>${busy ? runStatusLabel : "更新"}</span>
+        </button>
         ${
           busy
             ? `<button class="btn btn-secondary btn-sm processing-stop" type="button"
@@ -5718,60 +5792,45 @@ function workflowPanelMarkup(workflow, workflowContext = {}) {
             </div>`
           : ""
       }
-      <div class="side-card-foot">
-        執行結果會寫入共用處理狀態檔，可從處理總覽查看。
+
+        ${
+          OLLAMA_PRIORITY_WORKFLOWS.has(workflow.id)
+            ? '<div class="processing-embedding-strip-slot" data-processing-embedding-strip data-preserve-children></div>'
+            : ""
+        }
+        ${
+          workflow.update_available && updateAvailable
+            ? `<div class="processing-inline-update" role="status" data-processing-update-notice>
+                ${icon("refresh", 13)}
+                <span class="processing-inline-update-copy">
+                  <strong>${escapeHtml(
+                    updateOrigin,
+                  )}偵測到可更新內容</strong>
+                  <small>偵測機制：${escapeHtml(
+                    updateMechanism,
+                  )}${updateCheckedAt ? ` · 檢查時間 ${escapeHtml(
+                    updateCheckedAt,
+                  )}` : ""}</small>
+                  <span data-processing-update-message>${escapeHtml(
+                    updateMessage,
+                  )}</span>
+                </span>
+                ${
+                  updateCount > 0
+                    ? `<span class="badge badge-warn badge-mono" data-processing-update-count>${icon(
+                        "refresh",
+                        10,
+                      )}${formatNumber(updateCount)}</span>`
+                    : '<span class="badge badge-warn">可更新</span>'
+                }
+              </div>`
+            : ""
+        }
+        ${executionDetails}
       </div>
-    </section>`;
+    </div>`;
   return `<div class="processing-workflow-panel">
-    ${notice({
-      tone: "info",
-      title: workflow.label,
-      text: workflow.description || "",
-    })}
-    ${
-      workflow.update_available
-        ? `<div class="processing-update-notice" role="status" data-processing-update-notice>
-            <span class="processing-update-notice-icon">${icon(
-              "refresh",
-              14,
-            )}</span>
-            <span class="processing-update-notice-copy">
-              <strong>${escapeHtml(
-                updateOrigin,
-              )}偵測到可更新內容</strong>
-              <span class="processing-update-mechanism">偵測機制：${escapeHtml(
-                updateMechanism,
-              )}${updateCheckedAt ? ` · 檢查時間 ${escapeHtml(updateCheckedAt)}` : ""}</span>
-              <span class="processing-update-message" data-processing-update-message>${escapeHtml(
-                updateMessage,
-              )}</span>
-            </span>
-            ${
-              updateCount > 0
-                ? `<span class="badge badge-warn badge-mono" data-processing-update-count>${icon(
-                    "refresh",
-                    10,
-                  )}${formatNumber(updateCount)}</span>`
-                : '<span class="badge badge-warn">可更新</span>'
-            }
-            <button class="btn btn-primary btn-sm processing-update-action" type="button"
-              data-processing-action="run-workflow"
-              data-workflow-id="${escapeHtml(workflow.id)}"
-              ${canRun ? "" : "disabled"}
-              title="${escapeHtml(
-                canRun
-                  ? "立即執行；會先計算總大小與預估時間"
-                  : disabledReason,
-              )}">
-              ${
-                busy
-                  ? '<span class="spinner" aria-hidden="true"></span>'
-                  : icon("download", 14)
-              }<span>${busy ? runStatusLabel : "更新"}</span>
-            </button>
-          </div>`
-        : ""
-    }
+    ${introNotice}
     ${
       ["legal_index_versions", "law_download", "order_download"].includes(
         workflow.id,
@@ -5784,7 +5843,6 @@ function workflowPanelMarkup(workflow, workflowContext = {}) {
           })
         : ""
     }
-    ${workflow.id === "normalize_courts" ? executionInfo : ""}
     ${
       workflow.id === "normalize_courts"
         ? courtCheckMarkup(workflowContext)
@@ -5795,7 +5853,6 @@ function workflowPanelMarkup(workflow, workflowContext = {}) {
         ? lawVersionCheckMarkup(workflowContext)
         : ""
     }
-    ${workflow.id !== "normalize_courts" ? executionInfo : ""}
     ${workflowProgressMarkup(workflow)}
     ${
       workflow.id === "judgment_parquet" ? judgmentParquetHelpMarkup() : ""
@@ -5926,39 +5983,23 @@ export async function render(root) {
         </button>
       </div>
     </div>
-    <div class="status-layout processing-layout">
-      <aside class="status-sidebar processing-sidebar" aria-label="資料處理工作流程">
-        <div id="processing-workflows">
-          <div class="status-sidebar-head">
-            <div class="eyebrow">DATA WORKFLOWS</div>
-            <div class="skeleton skeleton-line" style="width:90px;height:18px"></div>
-          </div>
-          ${Array.from({ length: 7 })
-            .map(
-              () =>
-                `<div class="skeleton skeleton-line" style="width:100%;height:48px;margin-top:8px"></div>`,
-            )
-            .join("")}
-        </div>
-      </aside>
-      <section class="status-panel" id="processing-root">
-        <div class="processing-loading" role="status">
-          <span class="spinner" aria-hidden="true"></span>
-          <span>正在讀取處理狀態…</span>
-        </div>
-      </section>
-    </div>
+    <section class="status-panel processing-panel" id="processing-root">
+      <div class="processing-loading" role="status">
+        <span class="spinner" aria-hidden="true"></span>
+        <span>正在讀取處理狀態…</span>
+      </div>
+    </section>
   </section>`;
 
   const page = root.querySelector(".processing-page");
   const content = root.querySelector("#processing-root");
-  const workflowNav = root.querySelector("#processing-workflows");
   const stopButton = root.querySelector("#processing-stop");
   let stopRequested = false;
   const stageTooltip = document.createElement("div");
   stageTooltip.className = "processing-stage-tooltip";
   stageTooltip.hidden = true;
   page.appendChild(stageTooltip);
+  let stageTooltipTimer = 0;
 
   stageOperations = new Map();
   let disposed = false;
@@ -5966,8 +6007,11 @@ export async function render(root) {
   let actionBusy = false;
   let lastSnapshot = null;
   let lastMarkup = "";
-  let lastNavMarkup = "";
-  let activeWorkflowId = "overview";
+  let activeWorkflowId = routeSubTab(
+    "processing",
+    PROCESSING_WORKFLOW_IDS,
+    "overview",
+  );
   let judgmentStatus = null;
   let judgmentStatusLoading = false;
   let judgmentStatusError = null;
@@ -6422,11 +6466,8 @@ export async function render(root) {
           }
         }
       }
-      if (changed && workflowNav && lastSnapshot) {
-        morphMarkup(
-          workflowNav,
-          workflowNavMarkup(lastSnapshot, activeWorkflowId),
-        );
+      if (changed && lastSnapshot) {
+        syncWorkflowNav(lastSnapshot);
       }
     }
     syncJudgmentProgress();
@@ -7237,6 +7278,10 @@ export async function render(root) {
   };
 
   const clearStageHover = () => {
+    if (stageTooltipTimer) {
+      window.clearTimeout(stageTooltipTimer);
+      stageTooltipTimer = 0;
+    }
     if (!hoveredStageKey) return;
     hoveredStageKey = "";
     stageTooltip.hidden = true;
@@ -7330,6 +7375,19 @@ export async function render(root) {
     stageTooltip.style.top = `${Math.max(12, top)}px`;
   };
 
+  const scheduleStageTooltip = (target) => {
+    if (hoveredStageKey === (target.dataset.stageKey || "")) return;
+    if (stageTooltipTimer) {
+      window.clearTimeout(stageTooltipTimer);
+      stageTooltipTimer = 0;
+    }
+    stageTooltipTimer = window.setTimeout(() => {
+      stageTooltipTimer = 0;
+      if (disposed || !target.isConnected) return;
+      showStageTooltip(target);
+    }, TOOLTIP_DELAY_MS);
+  };
+
   const onStagePointerOver = (event) => {
     if (event.target.closest(".is-failure-tip")) {
       clearStageHover();
@@ -7339,7 +7397,7 @@ export async function render(root) {
     const target = event.target.closest("[data-stage-key]");
     if (!target || !content.contains(target)) return;
     if (target.contains(event.relatedTarget)) return;
-    showStageTooltip(target);
+    scheduleStageTooltip(target);
   };
 
   const onStagePointerOut = (event) => {
@@ -7460,12 +7518,7 @@ export async function render(root) {
       const workflow = (snapshot.workflows || []).find(
         (item) => item.id === pendingWorkflowId,
       );
-      const runId =
-        workflow?.active_run?.id || workflow?.last_run?.id || "";
-      if (
-        workflow?.active_run ||
-        (runId && runId !== pendingWorkflowBaselineRunId)
-      ) {
+      if (newRunVisible(workflow, pendingWorkflowBaselineRunId)) {
         pendingWorkflowId = "";
         pendingWorkflowBaselineRunId = "";
       }
@@ -7477,6 +7530,8 @@ export async function render(root) {
           count: Number(snapshot.capabilities?.unprocessed_archives) || 0,
           index_pending:
             Number(snapshot.capabilities?.index_pending_months) || 0,
+          legal_index_pending:
+            Number(snapshot.capabilities?.legal_index_pending_count) || 0,
         },
       }),
     );
@@ -7507,11 +7562,7 @@ export async function render(root) {
           }
         }
       }
-      const navMarkup = workflowNavMarkup(snapshot, activeWorkflowId);
-      if (navMarkup !== lastNavMarkup) {
-        morphMarkup(workflowNav, navMarkup);
-        lastNavMarkup = navMarkup;
-      }
+      syncWorkflowNav(snapshot);
       const markup = panelMarkup(
         snapshot,
         activeWorkflowId,
@@ -7728,11 +7779,7 @@ export async function render(root) {
     );
     if (pendingWorkflowId) {
       const pending = workflowById.get(pendingWorkflowId);
-      const runId = pending?.active_run?.id || pending?.last_run?.id || "";
-      if (
-        pending?.active_run ||
-        (runId && runId !== pendingWorkflowBaselineRunId)
-      ) {
+      if (newRunVisible(pending, pendingWorkflowBaselineRunId)) {
         pendingWorkflowId = "";
         pendingWorkflowBaselineRunId = "";
       }
@@ -7904,11 +7951,7 @@ export async function render(root) {
     }
     if (live.mode) lastSnapshot.mode = live.mode;
     if (live.generated_at) lastSnapshot.generated_at = live.generated_at;
-    const navMarkup = workflowNavMarkup(lastSnapshot, activeWorkflowId);
-    if (navMarkup !== lastNavMarkup) {
-      morphMarkup(workflowNav, navMarkup);
-      lastNavMarkup = navMarkup;
-    }
+    syncWorkflowNav(lastSnapshot);
     const markup = panelMarkup(
       lastSnapshot,
       activeWorkflowId,
@@ -7997,9 +8040,9 @@ export async function render(root) {
                 : "資料");
         if (record.status === "error") {
           toast(
-            `${label}版本檢查失敗：${record.message || "無法取得線上版本"}`,
-            "danger",
-            7000,
+            record.message || `${label}版本檢查失敗`,
+            record.details?.retryable ? "warn" : "danger",
+            8000,
           );
         } else {
           toast(
@@ -8017,10 +8060,12 @@ export async function render(root) {
         );
         const failed = sources.filter((key) => records[key]?.status === "error");
         if (failed.length) {
+          const first = records[failed[0]] || {};
           toast(
-            `更新檢查完成，但有 ${failed.length} 項檢查失敗。`,
-            "danger",
-            7000,
+            first.message ||
+              `更新檢查完成，但有 ${failed.length} 項檢查失敗。`,
+            first.details?.retryable ? "warn" : "danger",
+            8000,
           );
         } else {
           toast(
@@ -8040,6 +8085,11 @@ export async function render(root) {
           count > 0 ? "warn" : "ok",
           6000,
         );
+      }
+      if (!(result && result.checking)) {
+        for (const type of sources) {
+          clearUpdateConsumed(DOWNLOAD_WORKFLOW_BY_SOURCE[type]);
+        }
       }
       if (stageId) {
         stageOperations.set(stageId, {
@@ -8102,7 +8152,11 @@ export async function render(root) {
       );
     }
     if (record.status === "error") {
-      toast("版本檢查失敗，將直接執行下載。", "warn", 6000);
+      toast(
+        record.message || "版本檢查失敗，將直接執行下載。",
+        record.details?.retryable ? "warn" : "danger",
+        8000,
+      );
     }
     return true;
   };
@@ -8118,6 +8172,11 @@ export async function render(root) {
       currentWorkflow?.last_run?.id ||
       "";
     pendingWorkflowId = workflowId;
+    if (DOWNLOAD_WORKFLOW_SOURCES[workflowId]) {
+      // The user has started applying this update.  Keep the update button
+      // locked until a later 檢查更新 explicitly finds another version.
+      markUpdateConsumed(workflowId);
+    }
     // Lock the actual button before the first await.  The same pending id
     // also keeps repainted panels disabled while the start request is in
     // flight.
@@ -8163,17 +8222,34 @@ export async function render(root) {
       // the next SSE tick.  This is what transitions the panel from「啟動中」
       // to the real run with its stop button and progress table.
       void refresh({ silent: true });
+      // Do not unlock just because a fixed timeout elapsed.  A legitimate
+      // download+parquet+parse+postgres run can take longer than 15s, and a
+      // slow snapshot could otherwise re-enable the button while the run is
+      // still active.  Only clear after a long safety timeout if no snapshot
+      // has shown the new run yet.
       window.setTimeout(() => {
-        if (pendingWorkflowId === workflowId) {
+        if (pendingWorkflowId !== workflowId) return;
+        const workflow = (lastSnapshot?.workflows || []).find(
+          (item) => item.id === workflowId,
+        );
+        if (!newRunVisible(workflow, pendingWorkflowBaselineRunId)) {
           pendingWorkflowId = "";
           pendingWorkflowBaselineRunId = "";
-          void refresh({ silent: true });
+          if (lastSnapshot) {
+            syncControls(lastSnapshot);
+            lastMarkup = "";
+            repaintFromSnapshot();
+          }
         }
-      }, 15000);
+        void refresh({ silent: true });
+      }, 120000);
     } catch (error) {
       toast(error.message || "無法啟動工作流程。", "danger", 7000);
     } finally {
       actionBusy = false;
+      if (!started) {
+        clearUpdateConsumed(workflowId);
+      }
       if (!started || pendingWorkflowId !== workflowId) {
         pendingWorkflowId = "";
         pendingWorkflowBaselineRunId = "";
@@ -8240,6 +8316,20 @@ export async function render(root) {
       event.stopPropagation();
     }
     const action = button.dataset.processingAction;
+    if (
+      action === "run-workflow" &&
+      lastSnapshot?.capabilities?.can_start_workflow === false
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      toast(
+        lastSnapshot.capabilities.start_blocked_reason ||
+          "目前有處理程序執行中，請稍後再試。",
+        "info",
+        5000,
+      );
+      return;
+    }
     if (action === "refresh") {
       refresh({ silent: false, cached: demoReadOnly });
     }
@@ -8285,11 +8375,12 @@ export async function render(root) {
   };
 
   const selectWorkflow = (workflowId, { scroll = false } = {}) => {
-    activeWorkflowId = workflowId || "overview";
+    activeWorkflowId = PROCESSING_WORKFLOW_IDS.includes(workflowId)
+      ? workflowId
+      : "overview";
+    setRouteSubTab("processing", activeWorkflowId);
     if (lastSnapshot) {
-      const navMarkup = workflowNavMarkup(lastSnapshot, activeWorkflowId);
-      morphMarkup(workflowNav, navMarkup);
-      lastNavMarkup = navMarkup;
+      syncWorkflowNav(lastSnapshot);
       const markup = panelMarkup(
         lastSnapshot,
         activeWorkflowId,
@@ -8337,18 +8428,18 @@ export async function render(root) {
     }
   };
 
-  const onWorkflowClick = (event) => {
-    const button = event.target.closest("[data-processing-workflow]");
-    if (!button) return;
-    selectWorkflow(button.dataset.processingWorkflow || "overview");
-  };
-
   const onTimelineClick = (event) => {
     const button = event.target.closest("[data-timeline-workflow]");
     if (!button) return;
     event.preventDefault();
     selectWorkflow(button.dataset.timelineWorkflow || "", { scroll: true });
   };
+
+  const onSubnav = (event) => {
+    if (event.detail?.route !== "processing") return;
+    selectWorkflow(event.detail.tab || "overview");
+  };
+  window.addEventListener("judgment:subnav", onSubnav);
 
   const onStageToggle = (event) => {
     const indexDetails = event.target.closest?.(
@@ -8384,7 +8475,6 @@ export async function render(root) {
   };
 
   page.addEventListener("click", onClick);
-  workflowNav.addEventListener("click", onWorkflowClick);
   content.addEventListener("click", onTimelineClick);
   content.addEventListener("pointerover", onStagePointerOver);
   content.addEventListener("pointerout", onStagePointerOut);
@@ -8404,16 +8494,17 @@ export async function render(root) {
   });
   connectRefreshStream();
   await initialPaint;
+  if (activeWorkflowId !== "overview") selectWorkflow(activeWorkflowId);
 
   return () => {
     disposed = true;
+    window.removeEventListener("judgment:subnav", onSubnav);
     disconnectRefreshStream();
     if (demoTimer) {
       window.clearInterval(demoTimer);
       demoTimer = null;
     }
     page.removeEventListener("click", onClick);
-    workflowNav.removeEventListener("click", onWorkflowClick);
     content.removeEventListener("click", onTimelineClick);
     cleanupOllamaPointerDrag();
     content.removeEventListener("pointerover", onStagePointerOver);

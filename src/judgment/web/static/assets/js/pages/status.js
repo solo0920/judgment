@@ -7,6 +7,7 @@ import {
 } from "../api.js";
 import { demoLockMarkup, isDemoVisitor } from "../demo.js";
 import {
+  SITE_TITLE,
   emptyState,
   escapeHtml,
   formatBytes,
@@ -17,7 +18,9 @@ import {
   formatRelativeTime,
   icon,
   notice,
+  routeSubTab,
   setBusy,
+  setRouteSubTab,
   readLocalCache,
   statusBadge,
   statusMeta,
@@ -2233,55 +2236,59 @@ function renderLocalModel(hosts, loading, error, editingId) {
   </div>`;
 }
 
-function renderStatusSidebar(status, activeTab, usage, demoReadOnly = false) {
+function syncStatusSubnav(status, usage, demoReadOnly = false) {
   const data = status?.data || {};
   const overall = status ? statusMeta(status.status) : null;
   const usageStatus = usage ? statusMeta(usage.status) : null;
-  const badges = {
-    overview: overall
-      ? `<span class="badge ${overall.tone === "ok" ? "badge-ok" : overall.tone === "warn" ? "badge-warn" : "badge-danger"} badge-mono">${escapeHtml(
-          overall.label,
-        )}</span>`
-      : "",
-    resources: usageStatus
-      ? `<span class="badge ${usageStatus.tone === "ok" ? "badge-ok" : usageStatus.tone === "warn" ? "badge-warn" : "badge-danger"} badge-mono">${escapeHtml(
-          usageStatus.label,
-        )}</span>`
-      : `<span class="badge badge-neutral badge-mono">未讀取</span>`,
-    data: `<span class="badge badge-neutral badge-mono">${formatNumber(
-      data.version_count,
-    )}</span>`,
-    tests: `<span class="badge badge-neutral badge-mono">TEST</span>`,
-    "local-model": `<span class="badge badge-neutral badge-mono">LLAMA-SERVER</span>`,
-    runs: `<span class="badge badge-neutral badge-mono">${formatNumber(
-      data.run_count,
-    )}</span>`,
+  const setBadge = (id, label = "", tone = "neutral") => {
+    const element = document.querySelector(`[data-status-badge="${id}"]`);
+    if (!element) return;
+    element.className = `badge badge-mono ${
+      tone === "ok"
+        ? "badge-ok"
+        : tone === "warn"
+          ? "badge-warn"
+          : tone === "danger"
+            ? "badge-danger"
+            : "badge-neutral"
+    }`;
+    element.textContent = label;
+    element.hidden = !label;
   };
-  return `<div class="status-sidebar-head">
-      <div class="eyebrow">STATUS SECTIONS</div>
-      <div class="status-sidebar-title">系統分類</div>
-    </div>
-    <nav class="status-tab-list" aria-label="系統狀態分類">
-      ${STATUS_TABS.map((tab) => {
-        const active = tab.id === activeTab;
-        const locked = demoReadOnly && DEMO_LOCKED_STATUS_TABS.has(tab.id);
-        return `<button class="status-tab${active ? " is-active" : ""}${locked ? " is-demo-locked" : ""}" type="button"
-          data-status-tab="${tab.id}" ${active ? 'aria-current="page"' : ""} ${locked ? 'data-demo-lock-tooltip="展示模式不提供此管理功能"' : ""}>
-          <span class="status-tab-icon">${icon(tab.icon, 15)}</span>
-          <span class="status-tab-copy">
-            <strong>${escapeHtml(tab.label)}</strong>
-            <small>${escapeHtml(tab.hint)}</small>
-          </span>
-          ${locked ? `<span class="badge badge-neutral badge-mono">LOCK</span>` : badges[tab.id] || ""}
-        </button>`;
-      }).join("")}
-    </nav>
-    <div class="status-sidebar-foot">
-      <span>檢查時間</span>
-      <span class="mono">${escapeHtml(
-        status ? formatDateTime(status.checked_at) : "—",
-      )}</span>
-    </div>`;
+  for (const tab of STATUS_TABS) {
+    const link = document.querySelector(
+      `[data-nav-group="status"] [data-nav-tab="${tab.id}"]`,
+    );
+    const locked = demoReadOnly && DEMO_LOCKED_STATUS_TABS.has(tab.id);
+    if (link) {
+      link.classList.toggle("is-demo-locked", locked);
+      if (locked) link.dataset.demoLockTooltip = "展示模式不提供此管理功能";
+      else delete link.dataset.demoLockTooltip;
+    }
+    if (locked) {
+      setBadge(tab.id, "LOCK");
+      continue;
+    }
+    if (tab.id === "overview") {
+      setBadge(tab.id, overall?.label || "", overall?.tone);
+    } else if (tab.id === "resources") {
+      setBadge(
+        tab.id,
+        usageStatus?.label || "未讀取",
+        usageStatus?.tone || "neutral",
+      );
+    } else if (tab.id === "data") {
+      setBadge(tab.id, formatNumber(data.version_count));
+    } else if (tab.id === "tests") {
+      setBadge(tab.id, "TEST");
+    } else if (tab.id === "local-model") {
+      setBadge(tab.id, "LLAMA-SERVER");
+    } else if (tab.id === "runs") {
+      setBadge(tab.id, formatNumber(data.run_count));
+    } else {
+      setBadge(tab.id, "");
+    }
+  }
 }
 
 function renderStatusTab(
@@ -2367,7 +2374,11 @@ export async function render(root, ctx) {
   let disposed = false;
   let autoStream = null;
   let latest = null;
-  let activeTab = "overview";
+  let activeTab = routeSubTab(
+    "status",
+    STATUS_TABS.map((tab) => tab.id),
+    "overview",
+  );
   let usage = null;
   let usageLoading = false;
   let usageError = null;
@@ -2382,7 +2393,6 @@ export async function render(root, ctx) {
   let testsMounting = false;
   let testsCleanup = null;
   let testsMountToken = 0;
-  let lastNavMarkup = "";
   let lastContentMarkup = "";
   const pageLoadStarted = performance.now();
   const pageLoadStartedAt = new Date().toISOString();
@@ -2394,7 +2404,7 @@ export async function render(root, ctx) {
         <div class="eyebrow">OBSERVABILITY</div>
         <h1 class="page-title">系統架構與服務狀態</h1>
         <p class="page-subtitle">檢視前端、FastAPI、PostgreSQL、Parquet 與 AI 元件的即時健康狀態，
-          並從左側分類切換服務總覽、系統測試、Model Provider、系統資料使用、架構、資料版本與最近下載紀錄。</p>
+          並從主選單「系統狀態」的次選單切換服務總覽、系統測試、Model Provider、系統資料使用、架構、資料版本與最近下載紀錄。</p>
       </div>
       <div class="page-actions">
         ${
@@ -2410,26 +2420,9 @@ export async function render(root, ctx) {
         </button>
       </div>
     </div>
-    <div class="status-layout">
-      <aside class="status-sidebar" aria-label="系統狀態分類">
-        <div id="status-nav">
-          <div class="status-sidebar-head">
-            <div class="eyebrow">STATUS SECTIONS</div>
-            <div class="skeleton skeleton-line" style="width:90px;height:18px"></div>
-          </div>
-          ${Array.from({ length: 8 })
-            .map(
-              () =>
-                `<div class="skeleton skeleton-line" style="width:100%;height:52px;margin-top:8px"></div>`,
-            )
-            .join("")}
-        </div>
-      </aside>
-      <section class="status-panel" id="status-content">${renderSkeleton()}</section>
-    </div>
+    <section class="status-panel" id="status-content">${renderSkeleton()}</section>
   </section>`;
 
-  const nav = root.querySelector("#status-nav");
   const content = root.querySelector("#status-content");
   const refreshButton = root.querySelector("#refresh-status");
   const autoRefresh = root.querySelector("#auto-refresh");
@@ -2476,16 +2469,7 @@ export async function render(root, ctx) {
 
   const paint = () => {
     if (!latest) return;
-    const navMarkup = renderStatusSidebar(
-      latest,
-      activeTab,
-      usage,
-      demoReadOnly,
-    );
-    if (navMarkup !== lastNavMarkup) {
-      nav.innerHTML = navMarkup;
-      lastNavMarkup = navMarkup;
-    }
+    syncStatusSubnav(latest, usage, demoReadOnly);
     if (demoReadOnly && DEMO_LOCKED_STATUS_TABS.has(activeTab)) {
       unmountTests();
       const locked = demoLockMarkup(
@@ -2667,12 +2651,10 @@ export async function render(root, ctx) {
     }
   };
 
-  nav.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-status-tab]");
-    if (!button) return;
-    const nextTab = button.dataset.statusTab;
-    if (!STATUS_TABS.some((tab) => tab.id === nextTab)) return;
-    activeTab = nextTab;
+  const setStatusTab = (tab) => {
+    if (!STATUS_TABS.some((item) => item.id === tab)) return;
+    activeTab = tab;
+    setRouteSubTab("status", activeTab);
     paint();
     if (demoReadOnly) return;
     if (activeTab === "resources" && !usage && !usageLoading) {
@@ -2684,7 +2666,13 @@ export async function render(root, ctx) {
     if (activeTab === "local-model") {
       loadOllamaHosts();
     }
-  });
+  };
+
+  const onSubnav = (event) => {
+    if (event.detail?.route !== "status") return;
+    setStatusTab(event.detail.tab || "overview");
+  };
+  window.addEventListener("judgment:subnav", onSubnav);
 
   content.addEventListener("click", (event) => {
     if (event.target.closest("#status-retry")) loadStatus();
@@ -2856,13 +2844,15 @@ export async function render(root, ctx) {
     await loadStatus({ quiet: true });
   }
   void loadIndexedDbInfo({ quiet: true });
+  if (activeTab !== "overview") setStatusTab(activeTab);
 
   if (ctx && typeof ctx.setTitle === "function") {
-    ctx.setTitle("系統狀態 · Judgment RAG Console");
+    ctx.setTitle(SITE_TITLE);
   }
 
   return () => {
     disposed = true;
+    window.removeEventListener("judgment:subnav", onSubnav);
     unmountTests();
     stopAutoRefresh();
   };

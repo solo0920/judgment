@@ -1,0 +1,44 @@
+table DimL1
+	lineageTag: c1da9d33-d9b8-567a-9a83-fddb01aeb231
+	sourceLineageTag: c1da9d33-d9b8-567a-9a83-fddb01aeb231
+
+	/// L1領域（L1）
+	column 'L1領域'
+		dataType: string
+		lineageTag: 3f68b914-3a1b-5fa8-868d-fcd0a7f94337
+		summarizeBy: none
+		sourceColumn: L1
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 判決數（Docs）
+	column '判決數'
+		dataType: int64
+		lineageTag: eade500e-0d76-5718-9c87-91babcce1d2b
+		summarizeBy: none
+		formatString: #,##0
+		sourceColumn: Docs
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 量值：L1判決數
+	measure 'L1判決數' = SUM('DimL1'[判決數])
+		formatString: #,##0
+		lineageTag: 00b1179c-b3c8-5046-a7b3-29fb0f0237d8
+
+	partition DimL1 = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRecords({
+				        [L1 = "民事", Docs = 9060866],
+				        [L1 = "刑事", Docs = 6426688],
+				        [L1 = "行政", Docs = 491040],
+				        [L1 = "非訟", Docs = 6604102],
+				        [L1 = "其他", Docs = 152004]
+				    }, type table [L1 = Text.Type, Docs = Int64.Type])
+				in
+				    Source
+
+	annotation PBI_ResultType = Table
+

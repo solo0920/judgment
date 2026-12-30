@@ -17,6 +17,10 @@
 | `JUDGMENT_ALLOW_LOCAL_ADMIN_BYPASS` | `0` |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` |
 | `PERFORMANCE_RETENTION_DAYS` | `90`（目前 UI 文案寫 90 天；若改值，前端文案要同步） |
+| `JUDGMENT_FEEDBACK_SECRET` | 專用 HMAC secret；未設定時退回 `AUTH_SESSION_SECRET`／`JUDGMENT_ADMIN_TOKEN`，但建議獨立設定 |
+| `RAG_INTERACTION_RETENTION_DAYS` | `180`（server-side 回答快照；與 UI 文案同步） |
+| `RAG_FEEDBACK_RETENTION_DAYS` | `180`（回饋與結案後保留；與 UI 文案同步） |
+| `RAG_FEEDBACK_TOKEN_TTL_SECONDS` | `604800`（7 天回饋 token 有效期） |
 | `TRUSTED_HOSTS` | 只列實際 hostname；不要把 `*` 放進 production |
 
 訪客查詢唯讀角色：
@@ -35,6 +39,8 @@
    - `GET /api/quality`、`/api/processing`、`/api/performance`、`/api/status` 回 200
    - `GET /api/performance?process=RAG%20問答` 不含已知問題／答案
    - `GET /api/processing` 不含 `/Users/`
+   - 訪客可用 RAG 回答的 `feedback.token` 送出 `POST /api/rag/feedback`（201），但 `GET /api/rag/feedback` 回 401
+   - 展示關閉後同一個 feedback 端點回 403 `demo_closed`，且 DB 不新增 row
    - 已移除的 demo 路由（題庫、下載狀態、processing plan 等）回 401
    - `/api/catalog` 的 `detail` 不可含 `127.0.0.1`、內網 host 或絕對路徑；回歸測試：`test_demo_catalog_sanitizes_internal_endpoints`
 
@@ -102,24 +108,25 @@ curl -sS https://api-mbp.ragdemo.win/api/demo/status
 
 1. 把 `app.py` 的 `Content-Security-Policy` 改回 `Content-Security-Policy-Report-Only`。
 2. 把 `frontend/_headers` 與 `scripts/build_frontend.py` 的 header 名稱改回 Report-Only。
-3. `uv run python scripts/build_frontend.py --api-base https://api-mbp.ragdemo.win`
-4. `npx wrangler pages deploy frontend --project-name judgment --branch main`
-5. 重啟 `judgment-web`（`tmux kill-session -t judgment-web` 後執行 `JUDGMENT_SKIP_UPDATE_CHECK=1 ./up.sh`）。
-6. 確認 response header 已回到 Report-Only，頁面可正常載入。
+3. `scripts/deploy_frontend_pages.sh`（先從 `src/judgment/web/static` 重建，再部署 Pages）
+4. 重啟 `judgment-web`（`tmux kill-session -t judgment-web` 後執行 `JUDGMENT_SKIP_UPDATE_CHECK=1 ./up.sh`）。
+5. 確認 response header 已回到 Report-Only，頁面可正常載入。
 
 實際切換前先演練一次這個流程，記錄從改檔到生效的時間。Enforce 後前幾天每天檢查 `.run/csp-report.log`。
 
 ## 5. Demo 唯讀資料庫角色
 
-`DEMO_QUERY_DATABASE_URL` 指向 `demo_reader`；只有 demo 訪客的 `/api/query?database=postgres` 使用它。未設定時訪客 data 功能回 403 `demo_data_unavailable`，不會 fallback 到主連線。
+`DEMO_QUERY_DATABASE_URL` 指向 `demo_reader`；demo 訪客的 `/api/query?database=postgres`、`/api/data/suggest`、`/api/judgment`（postgres）、`/api/law`、`/api/schema/suggest` 全部使用它。未設定時訪客 data 功能回 403 `demo_data_unavailable`，不會 fallback 到主連線。
 
 已建立的限制：
 
 - `NOSUPERUSER NOCREATEDB NOCREATEROLE`、`CONNECTION LIMIT 10`
 - `statement_timeout=10s`、`idle_in_transaction_session_timeout=15s`、`work_mem=16MB`
 - `default_transaction_read_only=on`、`search_path=public`
-- 只 grant 五張展示表的 **column-level SELECT**；`/api/query` 也改成只 select 授權欄位，不再 `SELECT *`／`select(model)`
-- 明確不授權：`judgment_documents.full_text`、`pdf_url`、`law_documents.law_attachments_json`、`judgment_import_runs.data_dir`、`law_list_path`、`source_url` 等內部欄位
+- `law_documents`、`law_article_versions`、`law_article_change_events` 為 **table-level SELECT**；這些是 demo 報表需要的公開法規內容。
+- `judgment_documents` 為 **column-level SELECT**：只授權公開判決內容與 metadata（`id, jid, jyear, jcase, jno, jdate, court, court_normalized, title, full_text, pdf_url, content_hash, matched_laws, matched_laws_text, citations, citation_count, full_text_length, created_at, updated_at, issue_month, is_current`）；不授權 `source_archive`、`import_run_id`、snapshot 關聯欄位。
+- `law_dataset_versions`、`download_runs`、`judgment_import_runs` 維持 **column-level SELECT**；不授權 `parquet_path`、`zip_path`、`error_message`、`data_dir`、`law_list_path` 等內部欄位。
+- `/api/query` 對 demo visitor 會排除 `DEMO_HIDDEN_QUERY_COLUMNS`；`/api/schema/suggest` 對 demo visitor 另外封鎖敏感欄位並套用 `sanitize_query_payload()`。
 - 已 `REVOKE CREATE ON SCHEMA public FROM PUBLIC`
 - `pg_hba.conf`：`local judgment demo_reader reject`、`samehost`／`samenet` 用 `scram-sha-256`、其他來源 `reject`。Docker Desktop 的 app 來源是 bridge gateway（實測 `192.168.107.1`），所以用 `samenet` 而不是只寫 `127.0.0.1`；DB port 仍只綁 host loopback。
 
@@ -131,9 +138,14 @@ select current_user, rolsuper from pg_roles where rolname=current_user;
 show statement_timeout;                 -- 10s
 show default_transaction_read_only;     -- on
 select count(*) from law_documents;     -- 成功
-select full_text from judgment_documents limit 1; -- permission denied
-select pdf_url from judgment_documents limit 1;   -- permission denied
+select full_text from judgment_documents limit 1; -- 成功（公開判決內容）
+select pdf_url from judgment_documents limit 1;   -- 成功（公開 PDF）
+select count(*) from law_article_versions; -- 成功（公開法規條文）
 select data_dir from judgment_import_runs limit 1; -- permission denied
+select parquet_path from law_dataset_versions limit 1; -- permission denied
+select source_archive from judgment_documents limit 1; -- permission denied
+select import_run_id from judgment_documents limit 1; -- permission denied
+select r.rolname from pg_auth_members m join pg_roles r on m.roleid=r.oid where m.member=(select oid from pg_roles where rolname=current_user); -- 空集合
 create table should_fail(id int);       -- permission denied
 select count(*) from question_bank_items; -- permission denied
 select pg_read_file('/etc/passwd');     -- permission denied
@@ -166,10 +178,30 @@ copy (select 1) to program 'id';        -- permission denied
   - manifest 已移除 `hostname`、`project_root`、source 絕對路徑；沒有 password/token/secret；只保留 `http://127.0.0.1:6333` 這個 localhost Qdrant URL。
 - **完整 150 GB＋Qdrant restore drill 尚未執行**；目前只驗證 dump 可讀與 subset restore，需安排維護窗口做完整還原。
 
-## 8. 已知未完成
+## 8. 管理權杖與 session secret 輪替
 
-- CSP 已 enforce；`report-uri` 收集端點已上線。
-- 管理權杖已改存 `sessionStorage`，但仍是靜態長效權杖，尚未輪替。
-- `AUTH_COOKIE_SAMESITE=none` 尚未改 Lax。
-- 完整備份 restore drill（DB＋Qdrant＋data）尚未執行。
-- `demo_reader` 已是 column-level SELECT；`pg_hba` 已收斂到 `samehost`／`samenet`。
+2026-11-21 已輪替 `JUDGMENT_ADMIN_TOKEN` 與 `AUTH_SESSION_SECRET`；舊 admin token 回 401，舊 session cookie 失效。輪替 `AUTH_SESSION_SECRET` 會讓所有既有 Google session 登出，需重新登入。
+
+安全輪替順序：
+
+1. 產生新值（不要貼到終端機或 issue）：
+   ```bash
+   openssl rand -base64 48
+   ```
+2. 更新 `.env` 的 `JUDGMENT_ADMIN_TOKEN` 與 `AUTH_SESSION_SECRET`，保持檔案 `600`。
+3. 重啟 `judgment-web`。
+4. 先驗證新 admin token 可用，再確認舊 token 回 401。
+5. 用新 secret 簽發的 session cookie 測 `/api/auth/me` 的 `authenticated` 為 `true`；舊 cookie 應為 `false`。
+6. 重新以 Google 登入管理頁。
+
+不要把 token／secret 寫進 shell 指令參數、issue、commit 或截圖。若曾出現在終端機輸出，視為已外洩並立即輪替。
+
+## 9. 已知未完成
+
+- CSP 已 enforce；`report-uri` 收集端點已上線；`report-to`／Reporting-Endpoints 尚未設定。
+- 管理權杖已改存 `sessionStorage`，且已於 2026-11-21 輪替；靜態 break-glass token 仍只能靠輪替撤銷。Google session 已支援單一 `jti` logout 與全裝置撤銷（SESSION-01）。
+- `AUTH_COOKIE_SAMESITE` 已改為 `lax`；logout 拒絕 cross-site，admin-token 寫入也檢查 Origin／Sec-Fetch-Site。
+- `*.pages.dev` 預覽站與 `api-mbp.ragdemo.win` 屬不同 site；在 Lax 下預覽站無法維持登入狀態，這是預期取捨。需要預覽登入時，僅在該預覽環境設 `AUTH_COOKIE_SAMESITE=none`，不要改 production。
+- 完整備份 restore drill（DB＋Qdrant＋data）已於 2026-11-22 通過；正式 `down.sh`→`restore.sh`→`up.sh` 全流程 28m23s，報告見 `restore-drill-2026-11-22.md`。
+- `demo_reader` 已是 column-level SELECT；`pg_hba` 已收斂到 `samehost`／`samenet`。主應用已改用非 superuser `judgment_app`（DB-ROLE-01）。
+- SSE ticket 已改為 60 秒、一次性、client IP／principal binding；access log 會遮蔽 `ticket`、`code`、`state`、`access_token`、`refresh_token`、`id_token` query。ticket store 在記憶體，重啟後最多重新開放 60 秒 replay 窗口。AUDIT-01 已完成；PRIV-01（Google Fonts 自架）尚未完成。

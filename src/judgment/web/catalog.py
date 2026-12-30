@@ -47,7 +47,7 @@ LAW_POSTGRES_TABLES = {
 JUDGMENT_POSTGRES_TABLES = {
     "judgment_documents": {
         "label": "判決文件",
-        "description": "已篩選命中金融法規清單的判決全文與引用",
+        "description": "全部 051 裁判書與 052/053/054 大法官解釋／憲法法庭裁判（含金融命中標記）",
     },
     "judgment_import_runs": {
         "label": "判決匯入紀錄",
@@ -289,6 +289,20 @@ def _judgment_postgres_fields(
             "type": "text",
             "default": "",
             "placeholder": "案號、法院、案由或命中法規",
+            "visibleWhen": {"table": ["judgment_documents"]},
+        },
+        {
+            "key": "source_category",
+            "label": "資料分類",
+            "type": "select",
+            "default": "",
+            "options": [
+                _option("", "全部"),
+                _option("051", "051 裁判書"),
+                _option("052", "052 大法官解釋"),
+                _option("053", "053 憲法法庭判決"),
+                _option("054", "054 憲法法庭實體裁定"),
+            ],
             "visibleWhen": {"table": ["judgment_documents"]},
         },
         {
@@ -613,6 +627,25 @@ def _judgment_count(session_factory: sessionmaker[Session]) -> int:
         return 0
 
 
+def _financial_judgment_count(session_factory: sessionmaker[Session]) -> int:
+    try:
+        with session_factory() as session:
+            return int(
+                session.scalar(
+                    select(func.count())
+                    .select_from(JudgmentDocument)
+                    .where(
+                        JudgmentDocument.is_current.is_(True),
+                        JudgmentDocument.source_category == "051",
+                        JudgmentDocument.is_financial.is_(True),
+                    )
+                )
+                or 0
+            )
+    except Exception:
+        return 0
+
+
 def _qdrant_status(
     collection: str, *, base_url: str, api_key: str = ""
 ) -> tuple[bool, str, str]:
@@ -644,6 +677,7 @@ def build_catalog(
     levels = _distinct(session_factory, LawDocument.law_level)
     categories = _distinct(session_factory, LawDocument.law_category)
     judgment_count = _judgment_count(session_factory)
+    financial_judgment_count = _financial_judgment_count(session_factory)
     judgment_total = None
     try:
         judgment_total = int(
@@ -817,16 +851,17 @@ def build_catalog(
     ]
 
     judgment_description = (
-        f"只包含引用金融法規清單的判決，目前 {judgment_count:,} 筆"
+        f"包含全部 051 裁判書與 052/053/054 大法官解釋、憲法法庭裁判，"
+        f"目前 {judgment_count:,} 筆"
         if judgment_count
-        else "只包含引用金融法規清單的判決；尚未匯入資料"
+        else "包含全部裁判書與大法官解釋／憲法法庭裁判；尚未匯入資料"
     )
 
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "judgment_stats": judgment_stats_from_counts(
             judgment_total,
-            judgment_count if postgres_ok else None,
+            financial_judgment_count if postgres_ok else None,
         ),
         "categories": [
             {

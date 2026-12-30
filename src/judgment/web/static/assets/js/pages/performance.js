@@ -2,6 +2,8 @@ import { api, subscribeRefresh } from "../api.js";
 import { demoLockMarkup, isDemoVisitor } from "../demo.js";
 import { createBenchmarkPanel } from "./benchmark_page.js";
 import {
+  SITE_TITLE,
+  TOOLTIP_DELAY_MS,
   copyText,
   downloadText,
   emptyState,
@@ -12,7 +14,9 @@ import {
   icon,
   notice,
   readLocalCache,
+  routeSubTab,
   setBusy,
+  setRouteSubTab,
   statusBadge,
   toast,
   writeLocalCache,
@@ -23,6 +27,13 @@ import {
   reportError,
   reportLoading,
 } from "./data.js";
+
+const PERFORMANCE_TABS = [
+  "overview",
+  "pipeline",
+  "index-pipeline",
+  "benchmark",
+];
 
 const PAGE_SIZES = [10, 25, 50, 100];
 const SORT_OPTIONS = [
@@ -288,6 +299,30 @@ const RAG_PIPELINE_STAGES = [
   },
 ];
 
+const STRUCTURED_LAW_PIPELINE_STAGES = [
+  {
+    key: "parsing",
+    label: "Parsing",
+    hint: "輸入長度、解析時間",
+    names: ["rag.parse_question"],
+    color: "#64748b",
+  },
+  {
+    key: "law_retrieval",
+    label: "法規檢索與統計",
+    hint: "法規／命令檢索、判決引用統計",
+    names: ["rag.law_retrieval", "rag.law_stats"],
+    color: "#0ea5e9",
+  },
+  {
+    key: "law_content",
+    label: "法條載入",
+    hint: "Parquet 條文載入",
+    names: ["rag.law_content"],
+    color: "#64748b",
+  },
+];
+
 const RAG_STATUS_TONES = {
   ok: "badge-ok",
   warn: "badge-warn",
@@ -344,7 +379,16 @@ function buildRagPipeline(flow, rowDurationMs = 0) {
     ...segments.map((segment) => ragPipelineWindow(segment).end),
     1,
   );
-  const sourceStages = RAG_PIPELINE_STAGES.map((definition) => {
+  const answerSource = String(
+    flow?.metadata?.rag_response?.answer_source || "",
+  );
+  const structuredLaw =
+    answerSource === "structured" &&
+    segments.some((segment) => segment.name === "rag.law_retrieval");
+  const stageDefinitions = structuredLaw
+    ? STRUCTURED_LAW_PIPELINE_STAGES
+    : RAG_PIPELINE_STAGES;
+  const sourceStages = stageDefinitions.map((definition) => {
     let matched = segments.filter((segment) =>
       definition.names.includes(segment.name),
     );
@@ -443,10 +487,28 @@ function buildRagPipeline(flow, rowDurationMs = 0) {
     duration: Math.max(0, total - responseStart),
     responseMetadata: responseMeta,
   });
+  const decisions = Array.isArray(flow?.decisions)
+    ? [...flow.decisions].sort(
+        (left, right) =>
+          Number(left.offset_ms || 0) - Number(right.offset_ms || 0),
+      )
+    : [];
+  for (const decision of decisions) {
+    const stageKey =
+      decision.stage === "routing" ? "parsing" : String(decision.stage || "");
+    const target =
+      stages.find((stage) => stage.key === stageKey) ||
+      stages[stages.length - 1];
+    if (!target) continue;
+    if (!Array.isArray(target.decisions)) target.decisions = [];
+    target.decisions.push(decision);
+  }
   applyRagSequentialDisplay(stages, total);
   return {
     total,
     stages,
+    decisions,
+    decisionCount: decisions.length,
     response: responseMeta,
     traceStatus,
     requestId: flow?.request_id || "",
@@ -455,6 +517,8 @@ function buildRagPipeline(flow, rowDurationMs = 0) {
     client: flow?.client || {},
     models: Array.isArray(flow?.summary?.models) ? flow.summary.models : [],
     hasLoad: stages.some((stage) => Boolean(stage.loadInfo)),
+    answerSource,
+    structuredLaw,
   };
 }
 
@@ -870,6 +934,7 @@ function ragSpanTooltip(stage, span, options = {}) {
 
 function renderRagPipelineStage(stage, total) {
   const spans = stage.spans || [];
+  const decisions = Array.isArray(stage.decisions) ? stage.decisions : [];
   const modelLabels = ragStageModelLabels(stage);
   const displaySegments = Array.isArray(stage.displaySegments)
     ? stage.displaySegments
@@ -1000,6 +1065,12 @@ function renderRagPipelineStage(stage, total) {
                   modelLabels.join(" · "),
                 )}</small>`
               : ""
+          }${
+            decisions.length
+              ? `<small class="rag-wf-decision-badge">${formatNumber(
+                  decisions.length,
+                )} 決策</small>`
+              : ""
           }</span>
         </span>
         <span class="rag-wf-stage-meta">${duration} · ${
@@ -1008,6 +1079,7 @@ function renderRagPipelineStage(stage, total) {
       </span>
       <span class="rag-wf-track" style="height:${trackHeight}px">${bars}</span>
     </summary>
+    ${renderRagDecisionList(decisions)}
     ${detailsMarkup}
   </details>`;
 }
@@ -1040,6 +1112,13 @@ function ragPipelineSummaryMarkup(pipeline, serverDurationMs, loading = false) {
       )}</strong></span>
       <span>Abstain <strong>${response.abstain ? "是" : "否"}</strong></span>
       ${
+        pipeline.decisionCount
+          ? `<span>決策 <strong>${formatNumber(
+              pipeline.decisionCount,
+            )}</strong></span>`
+          : ""
+      }
+      ${
         models.length
           ? `<span>Model <strong>${escapeHtml(models.join(" · "))}</strong></span>`
           : ""
@@ -1064,14 +1143,145 @@ export function renderWaterfallStages(
     <p class="rag-wf-hint">${escapeHtml(hint)}</p>`;
 }
 
+function decisionSelectedLabel(decision) {
+  const selected = Array.isArray(decision?.selected)
+    ? decision.selected
+    : decision?.selected
+      ? [decision.selected]
+      : [];
+  const labels = (Array.isArray(decision?.options) ? decision.options : [])
+    .filter((option) => selected.includes(option.id))
+    .map((option) => option.label || option.id);
+  return labels.length
+    ? labels.join("、")
+    : selected.length
+      ? selected.join("、")
+      : "—";
+}
+
+function decisionValue(value) {
+  if (value === null || value === undefined || value === "") return "—";
+  if (Array.isArray(value)) {
+    return value.length ? value.map((item) => decisionValue(item)).join("、") : "—";
+  }
+  if (typeof value === "object") {
+    try {
+      return JSON.stringify(value);
+    } catch (error) {
+      return "—";
+    }
+  }
+  return String(value);
+}
+
+function renderDecisionResult(result) {
+  const entries = Object.entries(result || {})
+    .filter(([, value]) => value !== null && value !== undefined && value !== "")
+    .slice(0, 10);
+  if (!entries.length) return "";
+  return `<div class="rag-wf-decision-result">
+    ${entries
+      .map(
+        ([key, value]) =>
+          `<span class="rag-wf-decision-result-item"><span>${escapeHtml(
+            key,
+          )}</span><strong>${escapeHtml(decisionValue(value))}</strong></span>`,
+      )
+      .join("")}
+  </div>`;
+}
+
+function renderRagDecisionList(decisions) {
+  if (!Array.isArray(decisions) || !decisions.length) return "";
+  return `<div class="rag-wf-decisions">
+    <div class="rag-wf-decisions-head">
+      <span>決策記錄</span>
+      <span class="badge badge-neutral badge-mono">${formatNumber(
+        decisions.length,
+      )}</span>
+    </div>
+    ${decisions
+      .map((decision, index) => {
+        const selectedLabel = decisionSelectedLabel(decision);
+        const options = (Array.isArray(decision.options) ? decision.options : [])
+          .map((option) => {
+            const selected = Boolean(option.selected);
+            const evaluated = option.evaluated !== false;
+            const state = selected
+              ? "選中"
+              : evaluated
+                ? "未選"
+                : "未評估";
+            const className = selected
+              ? "is-selected"
+              : evaluated
+                ? "is-considered"
+                : "is-skipped";
+            return `<div class="rag-wf-decision-option ${className}">
+              <span class="rag-wf-decision-option-state">${escapeHtml(state)}</span>
+              <span class="rag-wf-decision-option-label">${escapeHtml(
+                option.label || option.id || "選項",
+              )}</span>
+              <span class="rag-wf-decision-option-reason">${escapeHtml(
+                option.reason || "—",
+              )}</span>
+            </div>`;
+          })
+          .join("");
+        return `<details class="rag-wf-decision">
+          <summary class="rag-wf-decision-summary">
+            <span class="rag-wf-decision-seq">${index + 1}</span>
+            <span class="rag-wf-decision-question">${escapeHtml(
+              decision.question || decision.id || "決策",
+            )}</span>
+            <span class="rag-wf-decision-selected">${escapeHtml(
+              selectedLabel,
+            )}</span>
+            ${
+              decision.opaque
+                ? `<span class="rag-wf-decision-opaque">LLM 黑箱</span>`
+                : ""
+            }
+            <span class="rag-wf-chevron">${icon("chevronRight", 12)}</span>
+          </summary>
+          <div class="rag-wf-decision-body">
+            <div class="rag-wf-decision-meta">
+              <span>方法</span><strong>${escapeHtml(
+                decision.method || "—",
+              )}</strong>
+              <span>耗時</span><strong>${escapeHtml(
+                formatDuration(decision.duration_ms || 0),
+              )}</strong>
+            </div>
+            ${options || `<div class="rag-wf-decision-empty">沒有記錄選項。</div>`}
+            ${renderDecisionResult(decision.result)}
+            ${
+              decision.opaque
+                ? `<p class="rag-wf-decision-note">LLM 內部推理不可見；只記錄輸入摘要、輸出與耗時。</p>`
+                : ""
+            }
+          </div>
+        </details>`;
+      })
+      .join("")}
+  </div>`;
+}
+
 function ragPipelineStagesMarkup(pipeline) {
   const hasLoad = (pipeline.stages || []).some((stage) => stage.loadInfo);
   const legend = hasLoad
     ? `<div class="rag-wf-legend"><span><i class="is-load"></i>Model Load（階段 bar 前段）</span></div>`
     : "";
-  const hint = hasLoad
-    ? "階段依執行順序由左至右排列，上一階段結束後接續下一階段；Embedding／LLM 的藍色前段為 Model Load，後段為推論。實際開始／結束時間、Token 與載入占比可展開查看。"
-    : "階段依執行順序由左至右排列，上一階段結束後接續下一階段。實際開始／結束時間與 Token 可展開查看。";
+  const decisionHint = pipeline.decisionCount
+    ? " 每個階段可展開決策記錄；未評估的選項會標示「未評估」，不會事後補理由。"
+    : "";
+  const hint =
+    (pipeline.structuredLaw
+      ? "此題使用結構化法規查詢：實際執行 Parsing、法規檢索與判決引用統計、法條載入與 Response；Embedding／Qdrant／Reranker／Context／LLM 未執行，因此不列入此 waterfall。"
+      : hasLoad
+        ? "階段依執行順序由左至右排列，上一階段結束後接續下一階段；Embedding／LLM 的藍色前段為 Model Load，後段為推論。實際開始／結束時間、Token 與載入占比可展開查看。"
+        : "階段依執行順序由左至右排列，上一階段結束後接續下一階段。實際開始／結束時間與 Token 可展開查看。") +
+    decisionHint;
   return renderWaterfallStages(
     pipeline.stages,
     pipeline.total,
@@ -1115,9 +1325,12 @@ export function renderRagPipelineWaterfall(
 }
 
 let ragWaterfallTooltip = null;
+let ragWaterfallTooltipTimer = 0;
+let ragWaterfallTooltipTarget = null;
+let ragWaterfallTooltipPoint = null;
 
 function ensureRagWaterfallTooltip() {
-  if (ragWaterfallTooltip) return ragWaterfallTooltip;
+  if (ragWaterfallTooltip?.isConnected) return ragWaterfallTooltip;
   ragWaterfallTooltip = document.createElement("div");
   ragWaterfallTooltip.className = "rag-wf-tooltip";
   ragWaterfallTooltip.hidden = true;
@@ -1126,21 +1339,26 @@ function ensureRagWaterfallTooltip() {
 }
 
 function hideRagWaterfallTooltip() {
+  if (ragWaterfallTooltipTimer) {
+    window.clearTimeout(ragWaterfallTooltipTimer);
+    ragWaterfallTooltipTimer = 0;
+  }
+  ragWaterfallTooltipTarget = null;
   if (ragWaterfallTooltip) ragWaterfallTooltip.hidden = true;
 }
 
-function positionRagWaterfallTooltip(event) {
-  if (!ragWaterfallTooltip || ragWaterfallTooltip.hidden) return;
+function positionRagWaterfallTooltip(point) {
+  if (!ragWaterfallTooltip || ragWaterfallTooltip.hidden || !point) return;
   const gap = 14;
   const padding = 10;
   const rect = ragWaterfallTooltip.getBoundingClientRect();
-  let left = event.clientX + gap;
-  let top = event.clientY + gap;
+  let left = point.x + gap;
+  let top = point.y + gap;
   if (left + rect.width > window.innerWidth - padding) {
-    left = event.clientX - rect.width - gap;
+    left = point.x - rect.width - gap;
   }
   if (top + rect.height > window.innerHeight - padding) {
-    top = event.clientY - rect.height - gap;
+    top = point.y - rect.height - gap;
   }
   ragWaterfallTooltip.style.left = `${Math.max(padding, left)}px`;
   ragWaterfallTooltip.style.top = `${Math.max(padding, top)}px`;
@@ -1149,21 +1367,31 @@ function positionRagWaterfallTooltip(event) {
 document.addEventListener("pointerover", (event) => {
   const bar = event.target.closest?.(".rag-wf-bar[data-rag-wf-tip]");
   if (!bar) return;
-  const tooltip = ensureRagWaterfallTooltip();
   const text = bar.dataset.ragWfTip || "";
-  if (!text) return;
-  tooltip.textContent = text;
-  tooltip.hidden = false;
-  positionRagWaterfallTooltip(event);
+  if (!text || ragWaterfallTooltipTarget === bar) return;
+  hideRagWaterfallTooltip();
+  ragWaterfallTooltipTarget = bar;
+  ragWaterfallTooltipPoint = { x: event.clientX, y: event.clientY };
+  ragWaterfallTooltipTimer = window.setTimeout(() => {
+    ragWaterfallTooltipTimer = 0;
+    if (ragWaterfallTooltipTarget !== bar || !bar.isConnected) return;
+    const tooltip = ensureRagWaterfallTooltip();
+    tooltip.textContent = text;
+    tooltip.hidden = false;
+    positionRagWaterfallTooltip(ragWaterfallTooltipPoint);
+  }, TOOLTIP_DELAY_MS);
 });
 
 document.addEventListener("pointermove", (event) => {
-  if (!ragWaterfallTooltip || ragWaterfallTooltip.hidden) return;
+  if (!ragWaterfallTooltipTarget) return;
   if (!event.target.closest?.(".rag-wf-bar[data-rag-wf-tip]")) {
     hideRagWaterfallTooltip();
     return;
   }
-  positionRagWaterfallTooltip(event);
+  ragWaterfallTooltipPoint = { x: event.clientX, y: event.clientY };
+  if (ragWaterfallTooltip && !ragWaterfallTooltip.hidden) {
+    positionRagWaterfallTooltip(ragWaterfallTooltipPoint);
+  }
 });
 
 document.addEventListener("pointerout", (event) => {
@@ -1348,7 +1576,7 @@ function renderFlowStats(stats) {
       <div class="perf-flow-stat-panel">
         <div class="report-section-head">
           <span class="report-section-title">模型使用次數</span>
-          <span class="muted" style="font-size:9.5px">flow.summary.models</span>
+          <span class="muted" style="font-size:10.5px">flow.summary.models</span>
         </div>
         ${
           models.length
@@ -1364,13 +1592,13 @@ function renderFlowStats(stats) {
                   </div>`,
                 )
                 .join("")}</div>`
-            : `<p class="muted" style="font-size:11px">尚無模型資料；新的 Flow 會從 params.model 自動彙整。</p>`
+            : `<p class="muted" style="font-size:12.1px">尚無模型資料；新的 Flow 會從 params.model 自動彙整。</p>`
         }
       </div>
       <div class="perf-flow-stat-panel">
         <div class="report-section-head">
           <span class="report-section-title">最慢區段（平均）</span>
-          <span class="muted" style="font-size:9.5px">最近 ${formatNumber(
+          <span class="muted" style="font-size:10.5px">最近 ${formatNumber(
             stats?.sample_size ?? 0,
           )} 筆</span>
         </div>
@@ -1391,7 +1619,7 @@ function renderFlowStats(stats) {
                   </div>`,
                 )
                 .join("")}</div>`
-            : `<p class="muted" style="font-size:11px">尚無區段耗時；需有含 flow 的新紀錄。</p>`
+            : `<p class="muted" style="font-size:12.1px">尚無區段耗時；需有含 flow 的新紀錄。</p>`
         }
       </div>
     </div>
@@ -1427,7 +1655,7 @@ function indexRunName(run) {
 function renderIndexRunBars(runs) {
   const visible = (runs || []).slice(-12);
   if (!visible.length) {
-    return `<p class="muted" style="font-size:11px">尚無索引紀錄。</p>`;
+    return `<p class="muted" style="font-size:12.1px">尚無索引紀錄。</p>`;
   }
   const maxRate = Math.max(
     ...visible.map((run) => Number(run.points_per_second) || 0),
@@ -2503,7 +2731,7 @@ function renderPerformanceReport(result) {
     ${renderFlowStats(flowStats)}
     <div class="report-section-head perf-flow-list-head">
       <span class="report-section-title">Flow 紀錄</span>
-      <span class="muted" style="font-size:9.5px">點擊列展開模組、函數、參數與區段耗時</span>
+      <span class="muted" style="font-size:10.5px">點擊列展開模組、函數、參數與區段耗時</span>
     </div>
     <div class="perf-record-list">
       ${
@@ -2572,37 +2800,7 @@ export async function render(root, ctx) {
         </button>
       </div>
     </div>
-    <div class="status-layout performance-layout">
-      <aside class="status-sidebar performance-sidebar" aria-label="效能報表功能">
-        <div class="status-sidebar-head">
-          <div class="eyebrow">PERFORMANCE</div>
-          <div class="status-sidebar-title">效能與 Benchmark</div>
-        </div>
-        <nav class="status-tab-list" aria-label="效能報表功能">
-          <button class="status-tab is-active" type="button" data-performance-tab="overview" aria-current="page">
-            <span class="status-tab-icon">${icon("activity", 15)}</span>
-            <span class="status-tab-copy"><strong>效能總覽</strong><small>Flow、區段耗時與索引效能</small></span>
-          </button>
-          <button class="status-tab" type="button" data-performance-tab="pipeline">
-            <span class="status-tab-icon">${icon("activity", 15)}</span>
-            <span class="status-tab-copy"><strong>RAG Pipeline</strong><small>Span waterfall、Token 與 TTFT</small></span>
-          </button>
-          <button class="status-tab" type="button" data-performance-tab="index-pipeline">
-            <span class="status-tab-icon">${icon("layers", 15)}</span>
-            <span class="status-tab-copy"><strong>判決向量索引 Pipeline</strong><small>Host／Model、Blue-Green 與階段耗時</small></span>
-          </button>
-          <button class="status-tab${demoReadOnly ? " is-demo-locked" : ""}" type="button" data-performance-tab="benchmark"${demoReadOnly ? ' data-demo-lock-tooltip="展示模式不提供 Benchmark 執行"' : ""}>
-            <span class="status-tab-icon">${icon("brain", 15)}</span>
-            <span class="status-tab-copy"><strong>RAG Benchmark</strong><small>題庫、模型、評分與同題歷史</small></span>
-            ${demoReadOnly ? `<span class="badge badge-neutral badge-mono">LOCK</span>` : ""}
-          </button>
-        </nav>
-        <div class="status-sidebar-foot">
-          <span>Benchmark 索引</span>
-          <span class="mono">judgments_current</span>
-        </div>
-      </aside>
-      <section class="status-panel performance-panel">
+    <section class="status-panel performance-panel">
         <div id="performance-panel-overview">
           <div class="data-layout performance-data-layout">
             <aside class="card query-sidebar" aria-label="效能篩選">
@@ -2631,11 +2829,10 @@ export async function render(root, ctx) {
             </section>
           </div>
         </div>
-        <div id="performance-panel-pipeline" hidden></div>
-        <div id="performance-panel-index-pipeline" hidden></div>
-        <div id="performance-panel-benchmark" hidden></div>
-      </section>
-    </div>
+      <div id="performance-panel-pipeline" hidden></div>
+      <div id="performance-panel-index-pipeline" hidden></div>
+      <div id="performance-panel-benchmark" hidden></div>
+    </section>
   </section>`;
 
   const filterFields = root.querySelector("#performance-filter-fields");
@@ -2648,31 +2845,29 @@ export async function render(root, ctx) {
   );
   const metaBadge = root.querySelector("#performance-meta");
   const refreshButton = root.querySelector("#performance-refresh");
-  const performanceTabs = [...root.querySelectorAll("[data-performance-tab]")];
   const performancePanels = {
     overview: root.querySelector("#performance-panel-overview"),
     pipeline: root.querySelector("#performance-panel-pipeline"),
     "index-pipeline": root.querySelector("#performance-panel-index-pipeline"),
     benchmark: root.querySelector("#performance-panel-benchmark"),
   };
-  let activePerformanceTab = "overview";
+  let activePerformanceTab = routeSubTab(
+    "performance",
+    PERFORMANCE_TABS,
+    "overview",
+  );
 
   const syncPerformanceTab = (tab) => {
-    activePerformanceTab = tab;
-    for (const button of performanceTabs) {
-      const active = button.dataset.performanceTab === tab;
-      button.classList.toggle("is-active", active);
-      if (active) button.setAttribute("aria-current", "page");
-      else button.removeAttribute("aria-current");
-    }
+    activePerformanceTab = PERFORMANCE_TABS.includes(tab) ? tab : "overview";
+    setRouteSubTab("performance", activePerformanceTab);
     for (const [name, panel] of Object.entries(performancePanels)) {
-      if (panel) panel.hidden = name !== tab;
+      if (panel) panel.hidden = name !== activePerformanceTab;
     }
-    if (tab === "benchmark") {
+    if (activePerformanceTab === "benchmark") {
       metaBadge.textContent = "BENCHMARK · RAG";
-    } else if (tab === "pipeline") {
+    } else if (activePerformanceTab === "pipeline") {
       metaBadge.textContent = "PERFORMANCE · RAG WATERFALL";
-    } else if (tab === "index-pipeline") {
+    } else if (activePerformanceTab === "index-pipeline") {
       metaBadge.textContent = "PERFORMANCE · INDEX PIPELINE";
     } else if (result) {
       metaBadge.textContent = `PERFORMANCE · ${formatNumber(result.total)} 筆`;
@@ -2806,11 +3001,27 @@ export async function render(root, ctx) {
     if (tab === "index-pipeline") loadIndexPipeline();
   };
 
-  root.addEventListener("click", (event) => {
-    const tabButton = event.target.closest("[data-performance-tab]");
-    if (!tabButton) return;
-    activatePerformanceTab(tabButton.dataset.performanceTab || "overview");
-  });
+  const onSubnav = (event) => {
+    if (event.detail?.route !== "performance") return;
+    activatePerformanceTab(event.detail.tab || "overview");
+  };
+  window.addEventListener("judgment:subnav", onSubnav);
+
+  const benchmarkTab = document.querySelector(
+    '[data-nav-group="performance"] [data-nav-tab="benchmark"]',
+  );
+  const benchmarkLock = benchmarkTab?.querySelector(
+    "[data-performance-lock]",
+  );
+  if (benchmarkTab) {
+    benchmarkTab.classList.toggle("is-demo-locked", demoReadOnly);
+    if (demoReadOnly) {
+      benchmarkTab.dataset.demoLockTooltip = "展示模式不提供 Benchmark 執行";
+    } else {
+      delete benchmarkTab.dataset.demoLockTooltip;
+    }
+    if (benchmarkLock) benchmarkLock.hidden = !demoReadOnly;
+  }
 
   pipelineBox?.addEventListener("change", (event) => {
     if (!event.target.matches("[data-rag-trace-select]")) return;
@@ -3145,6 +3356,10 @@ export async function render(root, ctx) {
     runQuery(1, { quiet: true });
   });
 
+  if (activePerformanceTab !== "overview") {
+    activatePerformanceTab(activePerformanceTab);
+  }
+
   if (demoReadOnly) {
     await loadOptions();
     if (!disposed) await runQuery(1);
@@ -3158,11 +3373,12 @@ export async function render(root, ctx) {
   }
 
   if (ctx && typeof ctx.setTitle === "function") {
-    ctx.setTitle("效能報表 · Judgment RAG Console");
+    ctx.setTitle(SITE_TITLE);
   }
 
   return () => {
     disposed = true;
+    window.removeEventListener("judgment:subnav", onSubnav);
     if (testFlowStream) testFlowStream();
     benchmarkController.destroy();
   };

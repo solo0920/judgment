@@ -1,0 +1,104 @@
+table FactOutcomeOverall
+	lineageTag: 16334b16-5f7c-59ce-a350-d025e4b381f6
+	sourceLineageTag: 16334b16-5f7c-59ce-a350-d025e4b381f6
+
+	/// 程序（Procedure）
+	column '程序'
+		dataType: string
+		lineageTag: aa60f121-8b47-5165-8e56-6f950f3293b0
+		summarizeBy: none
+		sourceColumn: Procedure
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 裁判結果（Outcome）
+	column '裁判結果'
+		dataType: string
+		lineageTag: 61111c00-b837-514a-82c7-dd3daebd3f28
+		summarizeBy: none
+		sourceColumn: Outcome
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 筆數（Cases）
+	column '筆數'
+		dataType: int64
+		lineageTag: 273cb2a1-313d-5553-9199-70531eba7df7
+		summarizeBy: none
+		formatString: #,##0
+		sourceColumn: Cases
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 量值：裁判結果筆數
+	measure '裁判結果筆數' = SUM('FactOutcomeOverall'[筆數])
+		formatString: #,##0
+		lineageTag: c13a7d31-67de-51c3-8043-f839d0b917de
+
+	partition FactOutcomeOverall = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRecords({
+				        [Procedure = "其他", Outcome = "其他", Cases = 97034],
+				        [Procedure = "其他", Outcome = "駁回", Cases = 20756],
+				        [Procedure = "其他", Outcome = "不受理", Cases = 13810],
+				        [Procedure = "其他", Outcome = "准許", Cases = 8607],
+				        [Procedure = "其他", Outcome = "駁回上訴", Cases = 2914],
+				        [Procedure = "其他", Outcome = "撤銷", Cases = 1878],
+				        [Procedure = "其他", Outcome = "懲戒處分", Cases = 938],
+				        [Procedure = "其他", Outcome = "撤銷改判", Cases = 590],
+				        [Procedure = "其他", Outcome = "發回更審", Cases = 125],
+				        [Procedure = "刑事", Outcome = "有罪", Cases = 2911620],
+				        [Procedure = "刑事", Outcome = "定應執行刑", Cases = 1141379],
+				        [Procedure = "刑事", Outcome = "程序裁定", Cases = 686791],
+				        [Procedure = "刑事", Outcome = "駁回上訴", Cases = 545955],
+				        [Procedure = "刑事", Outcome = "未能判定", Cases = 466933],
+				        [Procedure = "刑事", Outcome = "不受理", Cases = 246385],
+				        [Procedure = "刑事", Outcome = "撤銷改判", Cases = 144867],
+				        [Procedure = "刑事", Outcome = "無罪", Cases = 134911],
+				        [Procedure = "刑事", Outcome = "移送民事庭", Cases = 74540],
+				        [Procedure = "刑事", Outcome = "免訴", Cases = 58187],
+				        [Procedure = "刑事", Outcome = "發回更審", Cases = 49920],
+				        [Procedure = "刑事", Outcome = "管轄錯誤", Cases = 5824],
+				        [Procedure = "刑事", Outcome = "免刑", Cases = 118],
+				        [Procedure = "民事", Outcome = "准許", Cases = 2325918],
+				        [Procedure = "民事", Outcome = "未能判定", Cases = 2171797],
+				        [Procedure = "民事", Outcome = "駁回", Cases = 1089279],
+				        [Procedure = "民事", Outcome = "補正裁定", Cases = 891906],
+				        [Procedure = "民事", Outcome = "駁回上訴", Cases = 709300],
+				        [Procedure = "民事", Outcome = "移送", Cases = 509248],
+				        [Procedure = "民事", Outcome = "部分准許", Cases = 390960],
+				        [Procedure = "民事", Outcome = "其他", Cases = 378301],
+				        [Procedure = "民事", Outcome = "公示催告", Cases = 266230],
+				        [Procedure = "民事", Outcome = "程序裁定", Cases = 138477],
+				        [Procedure = "民事", Outcome = "撤銷改判", Cases = 96401],
+				        [Procedure = "民事", Outcome = "公示送達", Cases = 43321],
+				        [Procedure = "民事", Outcome = "發回更審", Cases = 33534],
+				        [Procedure = "民事", Outcome = "和解/調解成立", Cases = 16194],
+				        [Procedure = "行政", Outcome = "准許", Cases = 148421],
+				        [Procedure = "行政", Outcome = "駁回", Cases = 139089],
+				        [Procedure = "行政", Outcome = "駁回上訴", Cases = 57984],
+				        [Procedure = "行政", Outcome = "未能判定", Cases = 43840],
+				        [Procedure = "行政", Outcome = "撤銷", Cases = 36459],
+				        [Procedure = "行政", Outcome = "其他", Cases = 17211],
+				        [Procedure = "行政", Outcome = "發回更審", Cases = 6142],
+				        [Procedure = "行政", Outcome = "部分撤銷", Cases = 3347],
+				        [Procedure = "行政", Outcome = "撤銷改判", Cases = 3130],
+				        [Procedure = "行政", Outcome = "程序裁定", Cases = 27],
+				        [Procedure = "非訟", Outcome = "准許", Cases = 5753189],
+				        [Procedure = "非訟", Outcome = "駁回", Cases = 602684],
+				        [Procedure = "非訟", Outcome = "未能判定", Cases = 188032],
+				        [Procedure = "非訟", Outcome = "駁回上訴", Cases = 42642],
+				        [Procedure = "非訟", Outcome = "公示催告", Cases = 8802],
+				        [Procedure = "非訟", Outcome = "更正裁定", Cases = 6399],
+				        [Procedure = "非訟", Outcome = "撤銷改判", Cases = 1796],
+				        [Procedure = "非訟", Outcome = "其他", Cases = 362],
+				        [Procedure = "非訟", Outcome = "程序裁定", Cases = 167],
+				        [Procedure = "非訟", Outcome = "發回更審", Cases = 29]
+				    }, type table [Procedure = Text.Type, Outcome = Text.Type, Cases = Int64.Type])
+				in
+				    Source
+
+	annotation PBI_ResultType = Table
+

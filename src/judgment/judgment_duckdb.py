@@ -41,16 +41,23 @@ def _connect() -> duckdb.DuckDBPyConnection:
     return connection
 
 
-def candidate_count(path: Path) -> int:
-    """Return the number of financially relevant candidates in one raw file."""
+def candidate_count(path: Path, *, include_all: bool = False) -> int:
+    """Return the number of importable rows in one raw file.
+
+    With ``include_all`` every row with a JID is counted, not just the rows
+    containing a financial-law citation.
+    """
 
     connection = _connect()
     try:
+        where = "jid <> ''"
+        if not include_all:
+            where = "citation_count > 0 AND " + where
         row = connection.execute(
             f"""
             SELECT count(*)
             FROM read_parquet('{_path_literal(path)}')
-            WHERE citation_count > 0 AND jid <> ''
+            WHERE {where}
             """
         ).fetchone()
         return int(row[0] if row else 0)
@@ -62,22 +69,29 @@ def iter_candidate_batches(
     path: Path,
     *,
     batch_size: int = 5000,
+    include_all: bool = False,
 ) -> Iterator[List[Dict[str, Any]]]:
-    """Yield PostgreSQL-ready candidate rows from a raw judgment Parquet file.
+    """Yield PostgreSQL-ready rows from a raw judgment Parquet file.
 
     The expensive financial-law regex was already evaluated when the raw
     Parquet was created. DuckDB performs the large-scale Parquet scan and
-    candidate selection; Python only receives matched candidates.
+    selection; when ``include_all`` is false only rows citing whitelisted
+    financial laws are returned.  When true every JID-bearing row is returned
+    so callers can import the complete archive while retaining the citation
+    columns as financial-hit metadata.
     """
 
     size = max(1, int(batch_size))
     connection = _connect()
     try:
+        where = "jid <> ''"
+        if not include_all:
+            where = "citation_count > 0 AND " + where
         cursor = connection.execute(
             f"""
             SELECT {", ".join(CANDIDATE_COLUMNS)}
             FROM read_parquet('{_path_literal(path)}')
-            WHERE citation_count > 0 AND jid <> ''
+            WHERE {where}
             ORDER BY entry_index
             """
         )

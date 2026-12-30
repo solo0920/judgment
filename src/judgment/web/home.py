@@ -187,6 +187,15 @@ def _judgment_metrics(session_factory: sessionmaker[Session]) -> Dict[str, Any]:
                 func.max(JudgmentDocument.jdate),
             ).where(JudgmentDocument.is_current.is_(True))
         ).one()
+        financial_count = session.scalar(
+            select(func.count())
+            .select_from(JudgmentDocument)
+            .where(
+                JudgmentDocument.is_current.is_(True),
+                JudgmentDocument.source_category == "051",
+                JudgmentDocument.is_financial.is_(True),
+            )
+        )
     date_min_text = str(date_min or "").strip()
     date_max_text = str(date_max or "").strip()
     year_min = (
@@ -206,7 +215,8 @@ def _judgment_metrics(session_factory: sessionmaker[Session]) -> Dict[str, Any]:
     )
     return {
         "available": True,
-        "financial_total": _int(count),
+        "total": _int(count),
+        "financial_total": _int(financial_count),
         "date_min": date_min_text or None,
         "date_max": date_max_text or None,
         "year_min": year_min,
@@ -233,7 +243,7 @@ def _judgment_index_metrics(
     *,
     settings: Settings,
     session_factory: sessionmaker[Session],
-    financial_total: int,
+    total_judgments: int,
 ) -> Dict[str, Any]:
     active = active_version(
         session_factory, alias_name=settings.judgment_vector_alias
@@ -266,7 +276,7 @@ def _judgment_index_metrics(
         latest = session.scalar(
             select(func.max(JudgmentVectorIndex.indexed_at)).where(*filters)
         )
-    total = financial_total
+    total = total_judgments
     return {
         "available": True,
         "indexed": indexed,
@@ -529,7 +539,7 @@ def build_home_summary(
             lambda: _judgment_index_metrics(
                 settings=settings,
                 session_factory=session_factory,
-                financial_total=_int(judgments.get("financial_total")),
+                total_judgments=_int(judgments.get("total")),
             ),
         )
         if result:

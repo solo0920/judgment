@@ -1,9 +1,18 @@
 import { api } from "./api.js";
-import { escapeHtml, icon } from "./utils.js";
+import { TOOLTIP_DELAY_MS, escapeHtml, icon } from "./utils.js";
 
-const FEATURES = ["rag", "data", "quality", "performance", "processing", "status"];
+const FEATURES = [
+  "rag",
+  "observatory",
+  "data",
+  "quality",
+  "performance",
+  "processing",
+  "status",
+];
 const FEATURE_LABELS = {
   rag: "RAG 提問",
+  observatory: "司法觀測",
   data: "資料庫",
   quality: "資料品質",
   performance: "效能報表",
@@ -122,10 +131,10 @@ export async function loadDemoContext() {
   context.reason = demo?.reason || "";
   context.me = me;
   context.loaded = true;
-  saveDemoContext();
   if (context.admin) {
     context.enabled = false;
   }
+  saveDemoContext();
   return context;
 }
 
@@ -136,9 +145,9 @@ export function applyDemoShell() {
   document.body.classList.toggle("is-demo-closed", visitor && !active);
   document.body.classList.toggle("is-admin", context.admin);
 
-  document.querySelectorAll("[data-route]").forEach((link) => {
+  document.querySelectorAll(".nav-link[data-route]").forEach((link) => {
     const route = link.dataset.route || "";
-    if (!visitor) {
+    if (!visitor || route === "requirements") {
       link.hidden = false;
       return;
     }
@@ -147,6 +156,10 @@ export function applyDemoShell() {
       return;
     }
     link.hidden = !context.enabled || !demoFeature(route);
+  });
+  document.querySelectorAll("[data-nav-group]").forEach((group) => {
+    const link = group.querySelector(".nav-link[data-route]");
+    if (link) group.hidden = Boolean(link.hidden);
   });
 
   const banner = document.getElementById("demo-banner");
@@ -170,7 +183,7 @@ export function renderDemoClosed(root) {
       <div class="eyebrow">DEMO MODE</div>
       <h1 class="page-title">展示目前未開放</h1>
       <p class="page-subtitle">
-        此網站僅在面試展示期間暫時開放。若你是管理者，請由右上角登入。
+        此功能僅在面試展示期間開放。首頁仍可瀏覽；若你是管理者，請由右上角 Login。
       </p>
       <div class="demo-state-actions">
         <a class="btn btn-secondary" href="https://github.com/solo0920/judgment" target="_blank" rel="noopener noreferrer">查看專案</a>
@@ -201,7 +214,7 @@ export function demoAdminGuardMarkup() {
       <div class="demo-state-mark">${icon("shield", 22)}</div>
       <div class="eyebrow">ADMIN ONLY</div>
       <h1 class="page-title">需要管理者權限</h1>
-      <p class="page-subtitle">請由右上角以管理者 Google 帳號登入。</p>
+      <p class="page-subtitle">請由右上角 Login 以管理者 Google 帳號登入。</p>
     </div>
   </section>`;
 }
@@ -279,7 +292,7 @@ function activateDemoLockTooltip(target, x, y) {
   demoLockTooltipTimer = window.setTimeout(() => {
     demoLockTooltipTimer = 0;
     if (demoLockTooltipTarget === target) showDemoLockTooltip(target);
-  }, 200);
+  }, TOOLTIP_DELAY_MS);
 }
 
 export function initDemoLockTooltips() {

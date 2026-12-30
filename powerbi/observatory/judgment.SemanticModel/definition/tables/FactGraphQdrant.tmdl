@@ -1,0 +1,71 @@
+table FactGraphQdrant
+	lineageTag: 5b6d4422-ab6e-50b3-be4b-d8e6ecdf6d2f
+	sourceLineageTag: 5b6d4422-ab6e-50b3-be4b-d8e6ecdf6d2f
+
+	/// 服務（Service）
+	column '服務'
+		dataType: string
+		lineageTag: 9e649eeb-2369-5eb0-b8aa-d851ab936f52
+		summarizeBy: none
+		sourceColumn: Service
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 項目（Item）
+	column '項目'
+		dataType: string
+		lineageTag: 6c74cb08-18b8-5279-93fe-490a3f9ff8d0
+		summarizeBy: none
+		sourceColumn: Item
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 數量（Count）
+	column '數量'
+		dataType: int64
+		lineageTag: fb582717-1048-57a0-b5c7-07fa881a8855
+		summarizeBy: none
+		formatString: #,##0
+		sourceColumn: Count
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 覆蓋率（CoveragePct）
+	column '覆蓋率'
+		dataType: double
+		lineageTag: 27d2cc59-e6c1-5c8a-948c-1279d8dca86a
+		summarizeBy: none
+		formatString: 0.00
+		sourceColumn: CoveragePct
+
+		annotation SummarizationSetBy = Automatic
+
+	/// 備註（Note）
+	column '備註'
+		dataType: string
+		lineageTag: 0e529efc-5f83-5eb2-ab61-87977d10c1ab
+		summarizeBy: none
+		sourceColumn: Note
+
+		annotation SummarizationSetBy = Automatic
+
+	partition FactGraphQdrant = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRecords({
+				        [Service = "Neo4j", Item = "Law 節點", Count = 11809, CoveragePct = 100.0, Note = "demo profile (證券交易法)"],
+				        [Service = "Neo4j", Item = "Article 節點", Count = 222152, CoveragePct = 100.0, Note = "demo profile"],
+				        [Service = "Neo4j", Item = "Judgment 節點", Count = 20808, CoveragePct = 0.0915, Note = "證券交易法 demo subset"],
+				        [Service = "Neo4j", Item = "PART_OF 關係", Count = 222152, CoveragePct = 0.0, Note = "Article -> Law"],
+				        [Service = "Neo4j", Item = "CITES 關係", Count = 101176, CoveragePct = 0.0, Note = "Judgment -> Article"],
+				        [Service = "Qdrant", Item = "judgments_current → judgments_v005", Count = 4714967, CoveragePct = 0.0, Note = "dim=1024; distance=Cosine"],
+				        [Service = "Qdrant", Item = "legal_articles_current → legal_articles_v007", Count = 222144, CoveragePct = 0.0, Note = "dim=1024; distance=Cosine"],
+				        [Service = "Qdrant", Item = "判決語意索引覆蓋", Count = 4714967, CoveragePct = 20.7391, Note = "4.7M financial/citation-indexed subset"],
+				        [Service = "Qdrant", Item = "現行法規條文覆蓋", Count = 222144, CoveragePct = 99.9964, Note = "current formal articles"]
+				    }, type table [Service = Text.Type, Item = Text.Type, Count = Int64.Type, CoveragePct = Number.Type, Note = Text.Type])
+				in
+				    Source
+
+	annotation PBI_ResultType = Table
+
