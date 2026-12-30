@@ -2162,13 +2162,35 @@ def is_financial_query(
     if not names:
         # Do not break RAG if the whitelist is unavailable.
         return True
+    text = _normalize(question)
+
+    # If the question explicitly names a retrieved non-whitelist law, treat it
+    # as out of scope even when its name contains a financial keyword (e.g.
+    # 公教人員保險法 contains 保險, but it is not one of the 99 laws).  This
+    # check runs before text alias matching because short aliases such as
+    # 「保險」 are substrings of non-whitelist law names.
+    for source in law_sources:
+        name = str(source.get("law_name") or "").strip()
+        if not name:
+            continue
+        normalized = _normalize(name)
+        if normalized in names:
+            continue
+        if _law_name_matches_text(name, text):
+            return False
+
+    # A retrieved whitelist law is enough to keep the question in scope.
     for source in law_sources:
         name = _normalize(source.get("law_name") or "")
         if name and name in names:
             return True
-    text = _normalize(question)
+
+    # An explicitly named whitelist law/alias is also in scope.
     if any(name and name in text for name in names):
         return True
+
+    # Generic financial questions without an explicit law still use the
+    # keyword fallback; explicit non-whitelist law questions do not.
     return any(term in text for term in _FINANCIAL_QUERY_TERMS)
 
 

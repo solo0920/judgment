@@ -108,10 +108,9 @@ curl -sS https://api-mbp.ragdemo.win/api/demo/status
 
 1. 把 `app.py` 的 `Content-Security-Policy` 改回 `Content-Security-Policy-Report-Only`。
 2. 把 `frontend/_headers` 與 `scripts/build_frontend.py` 的 header 名稱改回 Report-Only。
-3. `uv run python scripts/build_frontend.py --api-base https://api-mbp.ragdemo.win`
-4. `npx wrangler pages deploy frontend --project-name judgment --branch main`
-5. 重啟 `judgment-web`（`tmux kill-session -t judgment-web` 後執行 `JUDGMENT_SKIP_UPDATE_CHECK=1 ./up.sh`）。
-6. 確認 response header 已回到 Report-Only，頁面可正常載入。
+3. `scripts/deploy_frontend_pages.sh`（先從 `src/judgment/web/static` 重建，再部署 Pages）
+4. 重啟 `judgment-web`（`tmux kill-session -t judgment-web` 後執行 `JUDGMENT_SKIP_UPDATE_CHECK=1 ./up.sh`）。
+5. 確認 response header 已回到 Report-Only，頁面可正常載入。
 
 實際切換前先演練一次這個流程，記錄從改檔到生效的時間。Enforce 後前幾天每天檢查 `.run/csp-report.log`。
 

@@ -27,6 +27,7 @@ import {
   setBusy,
   statusBadge,
   toast,
+  TOOLTIP_DELAY_MS,
 } from "../utils.js";
 
 const SHARE_QUESTION_PARAM = "q";
@@ -35,17 +36,49 @@ const SHARE_CONTENT_PARAM = "contentId";
 const SHARE_HASH_PATH = "rag/share";
 const FRIEND_SHARE_URL = "https://judgment.ragdemo.win";
 
-const FEEDBACK_REASON_OPTIONS = [
-  ["wrong_citation", "引用或條號有誤"],
-  ["incomplete", "答案不完整"],
-  ["wrong_question", "不是我問的"],
-  ["wrong_refusal", "不該拒答卻拒答"],
-  ["slow_or_error", "回應太慢或出錯"],
-  ["not_helpful", "內容沒有幫助或無法使用"],
-  ["tone_style", "風格或語氣"],
-  ["safety_legal", "安全或法律疑慮"],
-  ["other", "其他"],
+const OPINION_REASON_OPTIONS = [
+  ["off_topic", "答非所問"],
+  ["supplement", "補充事項"],
+  ["suggested_answer", "建議新答案"],
 ];
+
+let opinionPanelSeq = 0;
+
+function nextOpinionPanelId() {
+  opinionPanelSeq += 1;
+  return `rag-opinion-panel-${opinionPanelSeq}`;
+}
+
+function opinionPanelMarkup(panelId) {
+  const options = OPINION_REASON_OPTIONS.map(
+    ([code, label]) => `<label class="rag-opinion-option">
+      <input type="checkbox" name="opinion_reason" value="${escapeHtml(code)}" />
+      <span>${escapeHtml(label)}</span>
+    </label>`,
+  ).join("");
+  return `<section class="rag-opinion-panel" id="${panelId}" data-rag-opinion-panel hidden>
+    <form class="rag-opinion-form" data-rag-opinion-form>
+      <div class="rag-opinion-head">
+        <div class="rag-opinion-title-group">
+          <span class="rag-opinion-kicker">ANSWER OPINION</span>
+          <strong class="rag-opinion-title">意見回饋</strong>
+        </div>
+        <button class="rag-opinion-close" type="button" data-rag-opinion-action="close" aria-label="關閉意見回饋">${icon("x", 14)}</button>
+      </div>
+      <fieldset class="rag-opinion-options">
+        <legend class="sr-only">意見選項</legend>
+        ${options}
+      </fieldset>
+      <label class="sr-only" for="${panelId}-comment">意見內容</label>
+      <textarea class="input rag-opinion-comment" id="${panelId}-comment" name="comment" rows="3" maxlength="4000" placeholder="可以將您的意見在上方點選後，按右下「送出」鍵送出"></textarea>
+      <div class="rag-opinion-error" data-rag-opinion-error hidden></div>
+      <div class="rag-opinion-footer">
+        <span class="rag-opinion-privacy">請勿輸入個人資料。意見與提問／回答快照保留 180 天。</span>
+        <button class="btn btn-primary btn-sm" type="submit" data-rag-opinion-submit>送出</button>
+      </div>
+    </form>
+  </section>`;
+}
 
 const EXAMPLES = [
   "金融消費者保護法如何處理金融消費爭議？",
@@ -76,18 +109,22 @@ function answerActionsMarkup(question, payload = {}) {
   const feedback = payload?.feedback || {};
   const canFeedback = Boolean(feedback.token);
   const sentiment = String(payload?.feedback_sentiment || "");
-  const feedbackButtons = canFeedback
-    ? `<span class="rag-feedback-divider" aria-hidden="true"></span>
-      <button class="rag-answer-action rag-feedback-action${sentiment === "satisfied" ? " is-selected" : ""}" type="button" data-rag-answer-action="feedback" data-sentiment="satisfied" data-question="${safeQuestion}" title="回應良好" aria-label="回應良好" aria-pressed="${sentiment === "satisfied"}">${icon("thumbUp", 15)}<span class="sr-only">回應良好</span></button>
-      <button class="rag-answer-action rag-feedback-action${sentiment === "unsatisfied" ? " is-selected" : ""}" type="button" data-rag-answer-action="feedback" data-sentiment="unsatisfied" data-question="${safeQuestion}" title="回應欠佳" aria-label="回應欠佳" aria-pressed="${sentiment === "unsatisfied"}">${icon("thumbDown", 15)}<span class="sr-only">回應欠佳</span></button>`
-    : "";
+  const feedbackSent = sentiment === "unsatisfied";
+  const panelId = canFeedback ? nextOpinionPanelId() : "";
   return `<div class="rag-answer-actions" role="group" aria-label="回答操作">
     <button class="rag-answer-action" type="button" data-rag-answer-action="copy" data-question="${safeQuestion}" title="複製回答" aria-label="複製回答">${icon("copy", 15)}<span class="sr-only">複製回答</span></button>
     <button class="rag-answer-action" type="button" data-rag-answer-action="share" data-question="${safeQuestion}" title="建立公開連結" aria-label="建立公開連結">${icon("share", 15)}<span class="sr-only">建立公開連結</span></button>
     <button class="rag-answer-action" type="button" data-rag-answer-action="reask" data-question="${safeQuestion}" title="重新生成回答" aria-label="重新生成回答">${icon("refresh", 15)}<span class="sr-only">重新生成回答</span></button>
-    ${feedbackButtons}
-    ${canFeedback ? `<span class="rag-feedback-note" data-rag-feedback-note>${sentiment ? "已收到回饋" : "這則回答有幫助嗎？"}</span>` : ""}
-  </div>`;
+    ${
+      canFeedback
+        ? `<button class="rag-answer-feedback${feedbackSent ? " is-selected" : ""}" type="button" data-rag-answer-action="feedback" data-question="${safeQuestion}" aria-expanded="false" aria-controls="${panelId}" aria-label="意見回饋">
+            <span class="rag-answer-feedback-mark">${icon("message", 14)}</span>
+            <span class="rag-answer-feedback-copy"><strong>意見回饋</strong><small>${feedbackSent ? "已送出意見" : "回報答案問題"}</small></span>
+          </button>`
+        : ""
+    }
+  </div>
+  ${canFeedback ? opinionPanelMarkup(panelId) : ""}`;
 }
 
 function turnMarkup(question, answerHtml, { complete = true } = {}) {
@@ -605,12 +642,67 @@ function answerLoading(question, testMode = false) {
     </div>`;
 }
 
+const ARTICLE_DIGITS = {
+  零: 0,
+  〇: 0,
+  一: 1,
+  二: 2,
+  兩: 2,
+  三: 3,
+  四: 4,
+  五: 5,
+  六: 6,
+  七: 7,
+  八: 8,
+  九: 9,
+};
+
+const ARTICLE_UNITS = { 十: 10, 百: 100, 千: 1000 };
+
+function chineseArticleNumber(text) {
+  const value = String(text || "").trim();
+  if (!value) return null;
+  if (/^\d+$/.test(value)) return Number(value);
+  let total = 0;
+  let current = 0;
+  let seen = false;
+  for (const char of value) {
+    if (Object.prototype.hasOwnProperty.call(ARTICLE_DIGITS, char)) {
+      current = ARTICLE_DIGITS[char];
+      seen = true;
+    } else if (Object.prototype.hasOwnProperty.call(ARTICLE_UNITS, char)) {
+      total += (current || 1) * ARTICLE_UNITS[char];
+      current = 0;
+      seen = true;
+    }
+  }
+  return seen ? total + current : null;
+}
+
+function normalizeArticleNo(value) {
+  let raw = String(value || "").replace(/\s+/g, "").replace(/^第/u, "");
+  raw = raw.replace(
+    /第[0-9〇零一二三四五六七八九十百千]+項(?:[、,，及或]?第[0-9〇零一二三四五六七八九十百千]+項)*$/u,
+    "",
+  );
+  raw = raw.replace(/條/g, "");
+  let baseText = raw;
+  let suffixText = "";
+  const sub = raw.match(
+    /^(.*?)(?:之|-)([0-9〇零一二三四五六七八九十百千]+)$/u,
+  );
+  if (sub) {
+    baseText = sub[1];
+    suffixText = sub[2];
+  }
+  const base = chineseArticleNumber(baseText);
+  if (base === null) return "";
+  const suffix = suffixText ? chineseArticleNumber(suffixText) : null;
+  return suffix ? `${base}-${suffix}` : String(base);
+}
+
 function lawArticleJumpKey(value) {
-  return String(value || "")
-    .replace(/\s+/g, "")
-    .replace(/^第/, "")
-    .replace(/條$/, "")
-    .replace(/之/g, "-");
+  return normalizeArticleNo(value);
 }
 
 function lawChipMarkup(lawName, { lawKey = "", sourceType = "", label = "" } = {}) {
@@ -666,12 +758,17 @@ function safeIndex(value, fallback) {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-function judgmentCard(judgment, index) {
+function judgmentCard(judgment, index, lawLookup = new Map()) {
   const score =
     judgment.score === null || judgment.score === undefined
       ? ""
       : `相似度 ${Number(judgment.score).toFixed(4)}`;
-  const meta = [judgment.court, judgment.jdate, score]
+  const court = String(judgment.court || "").trim();
+  const compactMeta = [court, score]
+    .filter(Boolean)
+    .map((value) => `<span>${escapeHtml(value)}</span>`)
+    .join("");
+  const meta = [court, judgment.jdate, score]
     .filter(Boolean)
     .map((value) => `<span>${escapeHtml(value)}</span>`)
     .join("");
@@ -679,58 +776,62 @@ function judgmentCard(judgment, index) {
   const promptUsage = usageLabel
     ? `<span>${escapeHtml(usageLabel)}</span>`
     : "";
-  const lawCitations = (Array.isArray(judgment.law_citations)
-    ? judgment.law_citations
-    : []
+  const lawCitationRail = lawCitationGroupsMarkup(
+    judgment.law_citations,
+    lawLookup,
+    { interactive: false },
+  );
+  const fallbackLaws = (
+    Array.isArray(judgment.matched_laws) ? judgment.matched_laws : []
   )
-    .map((citation) => lawCitationChipMarkup(citation))
-    .filter(Boolean)
-    .slice(0, 12)
+    .slice(0, 5)
+    .map((law) => `<span class="chip">${escapeHtml(law)}</span>`)
     .join("");
-  const laws =
-    lawCitations ||
-    (Array.isArray(judgment.matched_laws) ? judgment.matched_laws : [])
-      .slice(0, 5)
-      .map((law) => lawChipMarkup(law))
-      .join("");
-  const lawCitationLabel = lawCitations
-    ? `<div class="citation-meta"><span>判決引用法規／命令</span></div>`
-    : "";
+  const lawCitationLabel =
+    lawCitationRail || fallbackLaws
+      ? `<div class="citation-meta"><span>判決引用法規／命令</span></div>`
+      : "";
   const headAttributes = judgment.jid
     ? ` data-action="open-parquet-judgment"
         data-jid="${escapeHtml(judgment.jid)}"
         role="button"
         tabindex="0"
-        title="點擊開啟 DB 儲存原文判決"
         aria-label="開啟 DB 儲存原文判決 ${escapeHtml(judgment.jid)}"`
     : "";
-  const pdfLink = judgment.pdf_url
-    ? `<a class="citation-link" href="${escapeHtml(safeUrl(judgment.pdf_url))}" target="_blank" rel="noopener noreferrer" title="開啟司法院原判決 PDF">司法院原判決 PDF${icon(
-        "external",
-        11,
-      )}</a>`
-    : "";
-  return `<article class="citation">
+  const detailMarkup = `
+    <div class="citation-meta">${meta || "<span>判決 metadata</span>"}${promptUsage}</div>
+    ${
+      judgment.title
+        ? `<div class="citation-meta"><span>案由：${escapeHtml(judgment.title)}</span></div>`
+        : ""
+    }
+    ${lawCitationLabel}
+    ${
+      lawCitationRail
+        ? `<div class="citation-law-rail">${lawCitationRail}</div>`
+        : fallbackLaws
+          ? `<div class="chips" style="margin-top:6px">${fallbackLaws}</div>`
+          : ""
+    }
+    ${
+      judgment.snippet
+        ? `<p class="citation-snippet">${escapeHtml(judgment.snippet)}</p>`
+        : ""
+    }
+    ${
+      judgment.jid
+        ? `<div class="citation-detail-foot">點擊卡片開啟原文判決</div>`
+        : ""
+    }`;
+  return `<article class="citation citation-judgment">
     <span class="citation-index">[${safeIndex(judgment.index, index + 1)}]</span>
     <div class="citation-body">
       <div class="citation-head"${headAttributes}>
         <h4 class="citation-name">${escapeHtml(judgment.jid || "未知案號")}</h4>
-        <div class="citation-meta">${meta || "<span>判決 metadata</span>"}${promptUsage}</div>
-        ${
-          judgment.title
-            ? `<div class="citation-meta"><span>案由：${escapeHtml(judgment.title)}</span></div>`
-            : ""
-        }
+        <div class="citation-meta">${compactMeta || "<span>判決 metadata</span>"}</div>
       </div>
-      ${lawCitationLabel}
-      ${laws ? `<div class="chips" style="margin-top:8px">${laws}</div>` : ""}
-      ${
-        judgment.snippet
-          ? `<p class="citation-snippet">${escapeHtml(judgment.snippet)}</p>`
-          : ""
-      }
     </div>
-    <div class="citation-links">${pdfLink}</div>
+    <div class="citation-detail" hidden>${detailMarkup}</div>
   </article>`;
 }
 
@@ -998,6 +1099,182 @@ function lawAnswerMarkup(lawSources, fallback) {
     .join("")}</div>`;
 }
 
+function shortArticleNo(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  return normalizeArticleNo(raw) || raw;
+}
+
+function representativeLawArticles(source) {
+  const seen = new Set();
+  const items = [];
+  const add = (article) => {
+    const articleNo = String(article?.article_no || "").trim();
+    if (!articleNo) return;
+    const key = shortArticleNo(articleNo);
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    items.push({
+      article_no: articleNo,
+      article_content: String(article?.article_content || "").trim(),
+    });
+  };
+  add(source?.first_article);
+  const zhiExample = String(source?.zhi_example || "").trim();
+  if (zhiExample) add({ article_no: zhiExample });
+  add(source?.last_article);
+  return items;
+}
+
+function lawRailSourceMarkup(source) {
+  const lawKey = String(source.law_key || "");
+  const lawName = String(source.law_name || "未命名法規").trim();
+  const sourceType = String(source.source_type || "");
+  const index =
+    source.index !== null && source.index !== undefined
+      ? `<span class="law-rail-index">[${escapeHtml(String(source.index))}]</span>`
+      : "";
+  const name = lawKey
+    ? `<button class="law-rail-name" type="button"
+        data-action="open-law-source"
+        data-law-key="${escapeHtml(lawKey)}"
+        data-source-type="${escapeHtml(sourceType)}"
+        aria-label="開啟 ${escapeHtml(lawName)} 的完整條文">${escapeHtml(lawName)}</button>`
+    : `<span class="law-rail-name">${escapeHtml(lawName)}</span>`;
+  const selectedArticles = Array.isArray(source.articles)
+    ? source.articles
+    : [];
+  // Structured law-only answers (e.g. "銀行法有多少條文？") carry article
+  // metadata but no selected article bodies. Keep the rail informative by
+  // falling back to the first / "之" / last article numbers.
+  const railArticles = selectedArticles.length
+    ? selectedArticles
+    : representativeLawArticles(source);
+  const articles = railArticles
+    .map((article) => {
+      const articleNo = String(article.article_no || "").trim();
+      if (!articleNo) return "";
+      const shortNo = shortArticleNo(articleNo);
+      if (!lawKey) {
+        return `<span class="law-rail-article is-static">${escapeHtml(shortNo)}</span>`;
+      }
+      const fullText = String(article.article_content || "").trim();
+      const tipAttribute = fullText
+        ? `data-law-tip="${escapeHtml(fullText)}"`
+        : `data-law-tip-fetch="1"`;
+      return `<button class="law-rail-article" type="button"
+        data-action="open-law-source"
+        data-law-key="${escapeHtml(lawKey)}"
+        data-source-type="${escapeHtml(sourceType)}"
+        data-article-no="${escapeHtml(articleNo)}"
+        data-law-tip-title="${escapeHtml(`${lawName} · 第 ${shortNo} 條`)}"
+        ${tipAttribute}
+        aria-label="查看 ${escapeHtml(lawName)} 第 ${escapeHtml(shortNo)} 條完整內容">${escapeHtml(shortNo)}</button>`;
+    })
+    .filter(Boolean)
+    .join("");
+  if (!articles) return "";
+  return `<div class="law-rail-source">
+    <div class="law-rail-source-head">
+      <span class="law-rail-label">${name}${index}<span class="law-rail-colon" aria-hidden="true">：</span></span>
+      <span class="law-rail-articles">${articles}</span>
+    </div>
+  </div>`;
+}
+
+function lawRailMarkup(lawSources) {
+  const rows = (Array.isArray(lawSources) ? lawSources : [])
+    .map((source) => lawRailSourceMarkup(source))
+    .filter(Boolean)
+    .join("");
+  return rows ? `<div class="law-rail-list">${rows}</div>` : "";
+}
+
+function lawArticleLookup(lawSources) {
+  const lookup = new Map();
+  (Array.isArray(lawSources) ? lawSources : []).forEach((source) => {
+    const lawName = String(source?.law_name || "").trim();
+    const lawKey = String(source?.law_key || "");
+    const sourceType = String(source?.source_type || "");
+    (Array.isArray(source?.articles) ? source.articles : []).forEach(
+      (article) => {
+        const articleNo = String(article?.article_no || "").trim();
+        const shortNo = shortArticleNo(articleNo);
+        const content = String(article?.article_content || "").trim();
+        if (!lawName || !shortNo || !content) return;
+        lookup.set(`${lawName}|${shortNo}`, {
+          articleNo,
+          content,
+          lawKey,
+          sourceType,
+        });
+      },
+    );
+  });
+  return lookup;
+}
+
+function lawCitationGroupsMarkup(
+  citations,
+  lawLookup,
+  { interactive = true } = {},
+) {
+  if (!Array.isArray(citations) || !citations.length) return "";
+  const groups = new Map();
+  citations.forEach((citation) => {
+    const lawName = String(citation?.law_name || "").trim();
+    const articleNo = String(citation?.article_no || "").replace(/\s+/g, "");
+    const shortNo = shortArticleNo(articleNo);
+    if (!lawName || !shortNo) return;
+    let group = groups.get(lawName);
+    if (!group) {
+      group = new Map();
+      groups.set(lawName, group);
+    }
+    if (!group.has(shortNo)) group.set(shortNo, { articleNo, shortNo });
+  });
+  if (!groups.size) return "";
+  const rows = [...groups.entries()]
+    .map(([lawName, articles]) => {
+      const chips = [...articles.values()]
+        .map(({ shortNo }) => {
+          if (!interactive) {
+            return `<span class="law-rail-article is-static">${escapeHtml(shortNo)}</span>`;
+          }
+          const lookup = lawLookup?.get(`${lawName}|${shortNo}`);
+          const lawKey = lookup?.lawKey || lawName;
+          const sourceType = lookup?.sourceType || "";
+          const content = lookup?.content || "";
+          const tipAttribute = content
+            ? `data-law-tip="${escapeHtml(content)}"`
+            : `data-law-tip-fetch="1"`;
+          return `<button class="law-rail-article" type="button"
+            data-action="open-law-source"
+            data-law-key="${escapeHtml(lawKey)}"
+            data-source-type="${escapeHtml(sourceType)}"
+            data-article-no="第${escapeHtml(shortNo)}條"
+            data-law-tip-title="${escapeHtml(`${lawName} · 第 ${shortNo} 條`)}"
+            ${tipAttribute}
+            aria-label="查看 ${escapeHtml(lawName)} 第 ${escapeHtml(shortNo)} 條完整內容">${escapeHtml(shortNo)}</button>`;
+        })
+        .join("");
+      const nameMarkup = interactive
+        ? `<button class="law-rail-name" type="button"
+            data-action="open-law-source"
+            data-law-key="${escapeHtml(lawName)}"
+            aria-label="開啟 ${escapeHtml(lawName)} 的完整條文">${escapeHtml(lawName)}</button>`
+        : `<span class="law-rail-name is-static">${escapeHtml(lawName)}</span>`;
+      return `<div class="law-rail-source">
+        <div class="law-rail-source-head">
+          <span class="law-rail-label">${nameMarkup}<span class="law-rail-colon" aria-hidden="true">：</span></span>
+          <span class="law-rail-articles">${chips}</span>
+        </div>
+      </div>`;
+    })
+    .join("");
+  return `<div class="law-rail-list">${rows}</div>`;
+}
+
 function matchedChipsMarkup(matched, lawSources) {
   if (!Array.isArray(matched) || !matched.length) return "";
   const sourcesByName = new Map(
@@ -1053,11 +1330,7 @@ function renderModelCell(entry, { fallback = false } = {}) {
   const down = !["operational", "standby"].includes(status);
   const note =
     fallback && !down ? "備援" : modelStateLabel(status);
-  const dotClass = down
-    ? "is-down"
-    : fallback
-      ? "is-idle"
-      : modelStateClass(status);
+  const dotClass = down ? "is-down" : modelStateClass(status);
   const title = [label, entry.url, note].filter(Boolean).join(" · ");
   return `<span class="rag-model-cell" title="${escapeHtml(title)}">
     <span class="rag-model-state ${dotClass}" aria-hidden="true"></span>
@@ -1080,6 +1353,7 @@ function renderModelTable(summary, refreshing) {
       return `<tr>
         <td class="rag-model-kind">${escapeHtml(row.label || fallback.label)}</td>
         <td>${renderModelCell(row.active)}</td>
+        <td>${renderModelCell(row.default)}</td>
         <td>${renderModelCell(row.fallback, { fallback: true })}</td>
       </tr>`;
     })
@@ -1094,7 +1368,7 @@ function renderModelTable(summary, refreshing) {
       </button>
     </div>
     <table class="rag-model-table">
-      <thead><tr><th>模型</th><th>使用中</th><th>Fallback</th></tr></thead>
+      <thead><tr><th>模型</th><th>使用中</th><th>Default x570</th><th>Fallback mbp</th></tr></thead>
       <tbody>${body}</tbody>
     </table>
   </div>`;
@@ -1152,6 +1426,8 @@ function renderAnswerBody(payload, actionsHtml = "") {
     : [];
   const hasFramework = frameworkRows.length > 0;
   const showLawAnswer = Boolean(lawAnswer) && !structuredAnswer && !hasFramework;
+  const showLawRail = showLawAnswer && lawSources.length > 0;
+  const lawLookup = lawArticleLookup(lawSources);
 
   const usedJudgmentCount = judgments.filter(
     (judgment) => judgment.used_for_generation === true,
@@ -1170,7 +1446,7 @@ function renderAnswerBody(payload, actionsHtml = "") {
         <span>vector retrieval · [編號] 對應回答引用</span>
       </div>
       <div class="citation-list">${judgments
-        .map((judgment, index) => judgmentCard(judgment, index))
+        .map((judgment, index) => judgmentCard(judgment, index, lawLookup))
         .join("")}</div>`
     : "";
   const referenceSection =
@@ -1190,7 +1466,7 @@ function renderAnswerBody(payload, actionsHtml = "") {
               : "依檢索分數排序"
           }），</span>
           <details class="reference-judgments">
-            <summary>展開查看</summary>
+            <summary><span class="reference-judgments-toggle-closed">展開查看</span><span class="reference-judgments-toggle-open">收合查看</span></summary>
             <div class="citation-list reference-judgment-list">${referenceJudgments
               .map((judgment) => referenceJudgmentCard(judgment))
               .join("")}</div>
@@ -1201,11 +1477,9 @@ function renderAnswerBody(payload, actionsHtml = "") {
     ? `<div class="answer-divider"></div>
       <div class="answer-section-label">
         <span>引用法規／命令 · ${lawSources.length} 筆</span>
-        <span>PostgreSQL metadata · Parquet 條文</span>
+        <span>點擊條號查看完整條文</span>
       </div>
-      <div class="citation-list">${lawSources
-        .map((source, index) => lawSourceCard(source, index))
-        .join("")}</div>`
+      ${lawRailMarkup(lawSources)}`
     : "";
   const metadataSection = !judgments.length && citations.length
     ? `<div class="answer-divider"></div>
@@ -1217,10 +1491,34 @@ function renderAnswerBody(payload, actionsHtml = "") {
         .map((citation, index) => citationCard(citation, index))
         .join("")}</div>`
     : "";
-  let citationSection = showSources
-    ? judgmentSection + referenceSection + lawSection + metadataSection
+  const lawRailSection = showLawRail
+    ? `<div class="answer-divider"></div>
+      <div class="answer-section-label">
+        <span>法規／命令檢索結果</span>
+        <span>${lawSources.length} 筆來源 · 點擊條號看全文</span>
+      </div>
+      ${lawRailMarkup(lawSources)}`
     : "";
-  if (!citationSection && !partial && !showLawAnswer && !hasFramework) {
+  let citationSection = "";
+  let sourceAside = "";
+  // The early law-first partial intentionally has show_sources=false while
+  // the judgment side is still retrieving. Keep its law chips visible in
+  // the rail instead of dropping them until the final payload.
+  const showSourceRail = showSources || (partial && lawSources.length > 0);
+  const sourceSections = showSourceRail
+    ? [
+        showLawRail ? lawRailSection : "",
+        showSources && !showLawRail ? lawSection : "",
+        showSources ? judgmentSection : "",
+        showSources ? referenceSection : "",
+        showSources ? metadataSection : "",
+      ]
+        .filter(Boolean)
+        .join("")
+    : "";
+  if (sourceSections) {
+    sourceAside = `<aside class="rag-answer-sources" aria-label="引用來源">${sourceSections}</aside>`;
+  } else if (!partial && !showLawAnswer && !hasFramework) {
     citationSection = `<div class="answer-divider"></div>
       ${emptyState({
         iconName: "file",
@@ -1341,16 +1639,16 @@ function renderAnswerBody(payload, actionsHtml = "") {
   const streamingAttribute = streaming ? " data-partial-answer" : "";
   const streamingClass = streaming ? " is-streaming" : "";
 
-  return `${frameworkBlock}
+  return `<div class="rag-answer-main">${frameworkBlock}
       ${
-        showLawAnswer
+        showLawAnswer && !showLawRail
           ? `<div class="answer-block law-answer-block">
               <div class="answer-block-head">
                 <span>法規／命令檢索結果</span>
-                <span>${partial && !showSources ? "法規資料庫" : `${lawSources.length} 筆來源`}</span>
+                <span>法規資料庫</span>
               </div>
               <div class="law-answer-content">${lawAnswerMarkup(
-                lawSources,
+                [],
                 lawAnswer,
               )}</div>
             </div>`
@@ -1382,7 +1680,7 @@ function renderAnswerBody(payload, actionsHtml = "") {
       }
       ${testRunBlock}
       ${matchedChips}
-      ${citationSection}`;
+      ${citationSection}</div>${sourceAside}`;
 }
 
 function renderAnswer(question, payload, processHtml = "") {
@@ -1617,13 +1915,16 @@ export async function render(root) {
       </aside>
       <div class="rag-workspace">
         <div class="rag-workspace-toolbar">
-          <a class="rag-friend-link" href="https://judgment.ragdemo.win" target="_blank" rel="noopener noreferrer"
-            data-workspace-action="friend-share">${icon("gift", 14)}<span>分享給朋友</span></a>
-          <button class="rag-workspace-icon" type="button" data-workspace-action="menu"
-            aria-haspopup="menu" aria-expanded="false" aria-controls="rag-workspace-menu"
-            title="更多對話操作" aria-label="更多對話操作">${icon("more", 16)}</button>
-          <button class="rag-workspace-icon" type="button" data-workspace-action="share"
-            title="建立公開連結" aria-label="建立公開連結">${icon("share", 16)}</button>
+          <div class="rag-workspace-title">RAG 檢索</div>
+          <div class="rag-workspace-actions">
+            <a class="rag-friend-link" href="https://judgment.ragdemo.win" target="_blank" rel="noopener noreferrer"
+              data-workspace-action="friend-share">${icon("gift", 14)}<span>分享給朋友</span></a>
+            <button class="rag-workspace-icon" type="button" data-workspace-action="menu"
+              aria-haspopup="menu" aria-expanded="false" aria-controls="rag-workspace-menu"
+              title="更多對話操作" aria-label="更多對話操作">${icon("more", 16)}</button>
+            <button class="rag-workspace-icon" type="button" data-workspace-action="share"
+              title="建立公開連結" aria-label="建立公開連結">${icon("share", 16)}</button>
+          </div>
           <div class="rag-history-menu rag-workspace-menu" id="rag-workspace-menu" role="menu" hidden></div>
         </div>
         <header class="rag-hero rag-hero-compact">
@@ -1664,17 +1965,18 @@ export async function render(root) {
       <div class="rag-turns" id="rag-turns">
         ${emptyConversationMarkup()}
       </div>
-      <form class="rag-followup" id="rag-followup-form" hidden>
-        <label class="sr-only" for="rag-followup-question">繼續提問</label>
-        <textarea class="rag-followup-input" id="rag-followup-question" name="question" rows="1"
-          maxlength="500" placeholder="繼續問下一個問題…" aria-label="繼續提問"></textarea>
-        <div class="rag-followup-actions">
-          <span class="rag-followup-hint"><kbd>Enter</kbd> 送出 · <kbd>Shift</kbd> + <kbd>Enter</kbd> 換行</span>
-          <button class="btn btn-primary" type="submit" id="rag-followup-submit">
-            ${icon("sparkles", 15)}<span>繼續檢索</span>
-          </button>
-        </div>
-      </form>
+      <div class="rag-composer-dock" id="rag-composer-dock" hidden>
+        <form class="rag-followup" id="rag-followup-form" hidden>
+          <label class="sr-only" for="rag-followup-question">繼續提問</label>
+          <textarea class="rag-followup-input" id="rag-followup-question" name="question" rows="1"
+            maxlength="500" placeholder="繼續問下一個問題… Enter 送出 · Shift + Enter 換行" aria-label="繼續提問"></textarea>
+          <div class="rag-followup-actions">
+            <button class="btn btn-primary" type="submit" id="rag-followup-submit">
+              ${icon("sparkles", 15)}<span>繼續檢索</span>
+            </button>
+          </div>
+        </form>
+      </div>
     </section>
       </div>
     </div>
@@ -1682,7 +1984,6 @@ export async function render(root) {
     <div class="rag-history-menu" id="rag-history-menu" role="menu" hidden></div>
     <dialog id="rag-judgment-dialog" class="judgment-dialog"></dialog>
     <dialog id="rag-law-dialog" class="judgment-dialog law-dialog"></dialog>
-    <dialog id="rag-feedback-dialog" class="judgment-dialog rag-feedback-dialog"></dialog>
   </section>`;
 
   const form = root.querySelector("#rag-form");
@@ -1691,11 +1992,13 @@ export async function render(root) {
   const page = root.querySelector(".rag-page");
   page.classList.toggle("is-shared-view", Boolean(sharedRequest));
   const workspaceToolbar = root.querySelector(".rag-workspace-toolbar");
+  const workspaceTitle = root.querySelector(".rag-workspace-title");
   const workspaceMenu = root.querySelector("#rag-workspace-menu");
   const workspaceMenuTrigger = root.querySelector(
     '[data-workspace-action="menu"]',
   );
   const turnsBox = root.querySelector("#rag-turns");
+  const followupDock = root.querySelector("#rag-composer-dock");
   const followupForm = root.querySelector("#rag-followup-form");
   const followupInput = root.querySelector("#rag-followup-question");
   const followupSubmit = root.querySelector("#rag-followup-submit");
@@ -1714,8 +2017,13 @@ export async function render(root) {
   const historyMenu = root.querySelector("#rag-history-menu");
   const judgmentDialog = root.querySelector("#rag-judgment-dialog");
   const lawDialog = root.querySelector("#rag-law-dialog");
-  const feedbackDialog = root.querySelector("#rag-feedback-dialog");
   const modeNotice = root.querySelector("#rag-mode-notice");
+  const sidebarLibrarySlot = document.getElementById("app-sidebar-library");
+  const sidebarLibraryMounted = Boolean(sidebarLibrarySlot && library);
+  if (sidebarLibraryMounted) {
+    sidebarLibrarySlot.replaceChildren(library);
+    document.body.classList.add("rag-sidebar-active");
+  }
   const syncDialogScrollLock = () => {
     document.documentElement.classList.toggle(
       "dialog-open",
@@ -1724,7 +2032,6 @@ export async function render(root) {
   };
   judgmentDialog?.addEventListener("close", syncDialogScrollLock);
   lawDialog?.addEventListener("close", syncDialogScrollLock);
-  feedbackDialog?.addEventListener("close", syncDialogScrollLock);
   let flowStream = null;
   let activeTestFlow = null;
   let lastTestFlowSignature;
@@ -1757,6 +2064,18 @@ export async function render(root) {
     followupInput.style.height = `${Math.min(followupInput.scrollHeight, 160)}px`;
   };
 
+  const resizeOpinionComment = (textarea) => {
+    if (!textarea) return;
+    textarea.style.height = "auto";
+    const maxHeight = 220;
+    textarea.style.height = `${Math.min(
+      textarea.scrollHeight,
+      maxHeight,
+    )}px`;
+    textarea.style.overflowY =
+      textarea.scrollHeight > maxHeight ? "auto" : "hidden";
+  };
+
   const setConversationMode = (active) => {
     conversationActive = Boolean(active);
     page.classList.toggle("has-conversation", conversationActive);
@@ -1764,13 +2083,290 @@ export async function render(root) {
 
   const showFollowup = () => {
     if (!conversationActive) return;
+    followupDock.hidden = false;
     followupForm.hidden = false;
     resizeFollowupInput();
   };
 
   const hideFollowup = () => {
+    followupDock.hidden = true;
     followupForm.hidden = true;
   };
+
+  let lawTip = null;
+  let lawTipTimer = 0;
+  let lawTipTarget = null;
+  let lawTipRequestSeq = 0;
+  const lawTipCache = new Map();
+
+  const ensureLawTip = () => {
+    if (lawTip?.isConnected) return lawTip;
+    lawTip = document.createElement("div");
+    lawTip.className = "law-rail-tip";
+    lawTip.setAttribute("role", "tooltip");
+    lawTip.hidden = true;
+    lawTip.innerHTML = `<div class="law-rail-tip-head"></div>
+      <div class="law-rail-tip-body"></div>
+      <div class="law-rail-tip-foot">內容較長 · 點擊條號查看完整條文</div>`;
+    document.body.appendChild(lawTip);
+    return lawTip;
+  };
+
+  const hideLawTip = () => {
+    if (lawTipTimer) {
+      window.clearTimeout(lawTipTimer);
+      lawTipTimer = 0;
+    }
+    lawTipRequestSeq += 1;
+    lawTipTarget = null;
+    if (lawTip && !lawTip.hidden) lawTip.hidden = true;
+  };
+
+  const positionLawTip = (target) => {
+    if (!lawTip || lawTip.hidden) return;
+    const rect = target.getBoundingClientRect();
+    const tipRect = lawTip.getBoundingClientRect();
+    const gap = 9;
+    const padding = 8;
+    let left = rect.left;
+    left = Math.max(
+      padding,
+      Math.min(left, window.innerWidth - tipRect.width - padding),
+    );
+    let top = rect.top - tipRect.height - gap;
+    if (top < padding) top = rect.bottom + gap;
+    top = Math.max(
+      padding,
+      Math.min(top, window.innerHeight - tipRect.height - padding),
+    );
+    lawTip.style.left = `${Math.round(left)}px`;
+    lawTip.style.top = `${Math.round(top)}px`;
+  };
+
+  const setLawTipContent = (target, content, { loading = false } = {}) => {
+    const tip = ensureLawTip();
+    tip.querySelector(".law-rail-tip-head").textContent =
+      target.dataset.lawTipTitle || "";
+    const body = tip.querySelector(".law-rail-tip-body");
+    body.textContent = content || "此條文沒有可顯示的內容。";
+    tip.classList.remove("is-truncated");
+    tip.hidden = false;
+    const truncated = !loading && body.scrollHeight > body.clientHeight + 1;
+    tip.classList.toggle("is-truncated", truncated);
+    positionLawTip(target);
+  };
+
+  const fetchLawTip = async (target) => {
+    const lawKey = String(target.dataset.lawKey || "").trim();
+    const sourceType = String(target.dataset.sourceType || "").trim();
+    const articleNo = String(target.dataset.articleNo || "").trim();
+    if (!lawKey || !articleNo) {
+      setLawTipContent(target, "此條文沒有可顯示的內容。");
+      return;
+    }
+    const cacheKey = `${lawKey}|${sourceType}|${articleNo}`;
+    const cached = lawTipCache.get(cacheKey);
+    if (cached) {
+      setLawTipContent(target, cached);
+      return;
+    }
+    const seq = ++lawTipRequestSeq;
+    setLawTipContent(target, "讀取條文中…", { loading: true });
+    try {
+      const detail = await api.lawDetail(lawKey, sourceType, "", articleNo);
+      if (disposed) return;
+      const requestedKey = lawArticleJumpKey(articleNo);
+      const articles = Array.isArray(detail.articles) ? detail.articles : [];
+      const article =
+        articles.find(
+          (item) => lawArticleJumpKey(item.article_no) === requestedKey,
+        ) || articles[0];
+      const content = String(article?.article_content || "").trim();
+      const text = content || "此條文沒有可顯示的內容。";
+      lawTipCache.set(cacheKey, text);
+      if (lawTipTarget !== target || seq !== lawTipRequestSeq) return;
+      setLawTipContent(target, text);
+    } catch (error) {
+      if (disposed) return;
+      if (lawTipTarget !== target || seq !== lawTipRequestSeq) return;
+      setLawTipContent(target, "無法讀取條文內容。");
+    }
+  };
+
+  const showLawTip = (target) => {
+    lawTipTimer = 0;
+    if (!target.isConnected || lawTipTarget !== target) return;
+    if (target.hasAttribute("data-law-tip")) {
+      setLawTipContent(target, target.dataset.lawTip || "");
+      return;
+    }
+    if (target.hasAttribute("data-law-tip-fetch")) {
+      void fetchLawTip(target);
+      return;
+    }
+    setLawTipContent(target, "此條文沒有可顯示的內容。");
+  };
+
+  root.addEventListener("pointerover", (event) => {
+    const chip = event.target.closest?.(
+      ".law-rail-article[data-law-tip], .law-rail-article[data-law-tip-fetch]",
+    );
+    if (!chip) {
+      if (lawTipTarget && !lawTipTarget.contains(event.target)) hideLawTip();
+      return;
+    }
+    if (chip === lawTipTarget) return;
+    hideLawTip();
+    lawTipTarget = chip;
+    lawTipTimer = window.setTimeout(() => {
+      if (lawTipTarget === chip) showLawTip(chip);
+    }, TOOLTIP_DELAY_MS);
+  });
+
+  root.addEventListener("pointerout", (event) => {
+    const chip = event.target.closest?.(
+      ".law-rail-article[data-law-tip], .law-rail-article[data-law-tip-fetch]",
+    );
+    if (!chip) return;
+    const next = event.relatedTarget;
+    if (next instanceof Node && chip.contains(next)) return;
+    hideLawTip();
+  });
+
+  root.addEventListener("focusin", (event) => {
+    const chip = event.target.closest?.(
+      ".law-rail-article[data-law-tip], .law-rail-article[data-law-tip-fetch]",
+    );
+    if (!chip) return;
+    hideLawTip();
+    lawTipTarget = chip;
+    showLawTip(chip);
+  });
+
+  root.addEventListener("focusout", hideLawTip);
+
+  root.addEventListener("click", (event) => {
+    if (event.target.closest?.(".law-rail-article, .law-rail-name")) {
+      hideLawTip();
+    }
+  });
+
+  let judgmentTip = null;
+  let judgmentTipTimer = 0;
+  let judgmentTipTarget = null;
+
+  const ensureJudgmentTip = () => {
+    if (judgmentTip?.isConnected) return judgmentTip;
+    judgmentTip = document.createElement("div");
+    judgmentTip.className = "citation-detail-tip";
+    judgmentTip.setAttribute("role", "tooltip");
+    judgmentTip.hidden = true;
+    judgmentTip.innerHTML = `<div class="citation-detail-tip-head"></div>
+      <div class="citation-detail-tip-body"></div>`;
+    document.body.appendChild(judgmentTip);
+    return judgmentTip;
+  };
+
+  const hideJudgmentTip = () => {
+    if (judgmentTipTimer) {
+      window.clearTimeout(judgmentTipTimer);
+      judgmentTipTimer = 0;
+    }
+    judgmentTipTarget = null;
+    if (judgmentTip && !judgmentTip.hidden) judgmentTip.hidden = true;
+  };
+
+  const positionJudgmentTip = (target) => {
+    if (!judgmentTip || judgmentTip.hidden) return;
+    const rect = target.getBoundingClientRect();
+    const tipRect = judgmentTip.getBoundingClientRect();
+    const gap = 9;
+    const padding = 8;
+    let left = rect.right - tipRect.width;
+    left = Math.max(
+      padding,
+      Math.min(left, window.innerWidth - tipRect.width - padding),
+    );
+    let top = rect.bottom + gap;
+    if (top + tipRect.height > window.innerHeight - padding) {
+      top = rect.top - tipRect.height - gap;
+    }
+    top = Math.max(
+      padding,
+      Math.min(top, window.innerHeight - tipRect.height - padding),
+    );
+    judgmentTip.style.left = `${Math.round(left)}px`;
+    judgmentTip.style.top = `${Math.round(top)}px`;
+  };
+
+  const showJudgmentTip = (target) => {
+    judgmentTipTimer = 0;
+    if (!target.isConnected || judgmentTipTarget !== target) return;
+    const detail = target.querySelector(".citation-detail");
+    if (!detail) return;
+    const tip = ensureJudgmentTip();
+    tip.querySelector(".citation-detail-tip-head").textContent =
+      target.querySelector(".citation-name")?.textContent?.trim() ||
+      "判決詳情";
+    tip.querySelector(".citation-detail-tip-body").innerHTML =
+      detail.innerHTML;
+    tip.hidden = false;
+    positionJudgmentTip(target);
+  };
+
+  root.addEventListener("pointerover", (event) => {
+    const card = event.target.closest?.(".citation-judgment");
+    if (!card) {
+      if (judgmentTipTarget && !judgmentTipTarget.contains(event.target)) {
+        hideJudgmentTip();
+      }
+      return;
+    }
+    if (card === judgmentTipTarget) return;
+    hideJudgmentTip();
+    judgmentTipTarget = card;
+    judgmentTipTimer = window.setTimeout(() => {
+      if (judgmentTipTarget === card) showJudgmentTip(card);
+    }, TOOLTIP_DELAY_MS);
+  });
+
+  root.addEventListener("pointerout", (event) => {
+    const card = event.target.closest?.(".citation-judgment");
+    if (!card) return;
+    const next = event.relatedTarget;
+    if (next instanceof Node && card.contains(next)) return;
+    hideJudgmentTip();
+  });
+
+  root.addEventListener("focusin", (event) => {
+    const card = event.target.closest?.(".citation-judgment");
+    if (!card) return;
+    hideJudgmentTip();
+    judgmentTipTarget = card;
+    showJudgmentTip(card);
+  });
+
+  root.addEventListener("focusout", (event) => {
+    const card = event.target.closest?.(".citation-judgment");
+    if (!card) return;
+    const next = event.relatedTarget;
+    if (next instanceof Node && card.contains(next)) return;
+    hideJudgmentTip();
+  });
+
+  root.addEventListener("click", (event) => {
+    if (event.target.closest?.(".citation-judgment")) hideJudgmentTip();
+  });
+
+  const hideLawTipOnViewportChange = () => {
+    hideLawTip();
+    hideJudgmentTip();
+  };
+  window.addEventListener("scroll", hideLawTipOnViewportChange, {
+    capture: true,
+    passive: true,
+  });
+  window.addEventListener("resize", hideLawTipOnViewportChange);
 
   const closeHistoryMenu = () => {
     if (historyMenu.hidden && !openHistoryMenuTrigger) return;
@@ -1819,16 +2415,16 @@ export async function render(root) {
     };
   };
 
-  const markFeedback = (turnElement, sentiment) => {
+  const markFeedback = (turnElement) => {
     if (!turnElement) return;
-    turnElement.dataset.feedbackSentiment = sentiment;
+    turnElement.dataset.feedbackSentiment = "unsatisfied";
     const payload = turnPayloads.get(turnElement);
-    if (payload) payload.feedback_sentiment = sentiment;
+    if (payload) payload.feedback_sentiment = "unsatisfied";
     const turnIndex = Array.from(
       turnsBox.querySelectorAll(".rag-turn"),
     ).indexOf(turnElement);
     if (turnIndex >= 0 && conversationTurns[turnIndex]?.payload) {
-      conversationTurns[turnIndex].payload.feedback_sentiment = sentiment;
+      conversationTurns[turnIndex].payload.feedback_sentiment = "unsatisfied";
     }
     if (currentConversationId) {
       void updateHistoryEntry(currentConversationId, {
@@ -1836,25 +2432,25 @@ export async function render(root) {
         updated_at: new Date().toISOString(),
       });
     }
-    turnElement
-      .querySelectorAll('[data-rag-answer-action="feedback"]')
-      .forEach((button) => {
-        const selected = button.dataset.sentiment === sentiment;
-        button.classList.toggle("is-selected", selected);
-        button.setAttribute("aria-pressed", String(selected));
-      });
-    const note = turnElement.querySelector("[data-rag-feedback-note]");
-    if (note) {
-      note.textContent =
-        sentiment === "satisfied"
-          ? "已收到回饋：滿意"
-          : "已收到回饋：不滿意";
+    const button = turnElement.querySelector(
+      '[data-rag-answer-action="feedback"]',
+    );
+    if (button) {
+      button.classList.add("is-selected");
+      const copy = button.querySelector("small");
+      if (copy) copy.textContent = "已送出意見";
     }
   };
 
   const sendFeedback = async (
     turnElement,
-    { sentiment, reasons = [], comment = "", feedbackScope = "turn" },
+    {
+      sentiment,
+      reasons = [],
+      comment = "",
+      userAnswer = "",
+      feedbackScope = "turn",
+    },
   ) => {
     const { requestId, token } = feedbackPayloadFor(turnElement);
     if (!requestId || !token) {
@@ -1868,13 +2464,11 @@ export async function render(root) {
         sentiment,
         reasons,
         comment,
+        user_answer: userAnswer,
         feedback_scope: feedbackScope,
       });
-      markFeedback(turnElement, sentiment);
-      toast(
-        sentiment === "satisfied" ? "謝謝，已記錄滿意回饋。" : "已送出回饋，謝謝。",
-        "ok",
-      );
+      markFeedback(turnElement);
+      toast("已送出意見回饋，謝謝。", "ok", 4200);
       return true;
     } catch (error) {
       if (error.status === 410) {
@@ -1882,118 +2476,120 @@ export async function render(root) {
       } else if (error.status === 409) {
         toast("此回饋已超過 15 分鐘修改期限。", "warn", 5200);
       } else {
-        toast(error.message || "回饋送出失敗，請稍後再試。", "danger");
+        toast(error.message || "意見回饋送出失敗，請稍後再試。", "danger");
       }
       return false;
     }
   };
 
-  const closeFeedbackDialog = () => {
-    if (feedbackDialog?.open) feedbackDialog.close();
-    feedbackDialog?.classList.remove("is-open");
+  const setOpinionError = (form, message = "") => {
+    const errorBox = form?.querySelector("[data-rag-opinion-error]");
+    if (!errorBox) return;
+    errorBox.hidden = !message;
+    errorBox.textContent = message;
   };
 
-  const openFeedbackDialog = (turnElement) => {
-    if (!feedbackDialog || disposed) return;
-    const reasons = FEEDBACK_REASON_OPTIONS.map(
-      ([code, label]) => `<label class="rag-feedback-option">
-        <input type="checkbox" name="feedback_reason" value="${escapeHtml(code)}" />
-        <span>${escapeHtml(label)}</span>
-      </label>`,
-    ).join("");
-    feedbackDialog.innerHTML = `<div class="judgment-dialog-head">
-        <div>
-          <div class="report-kicker">ANSWER FEEDBACK</div>
-          <h2>哪裡需要改進？</h2>
-        </div>
-        <button class="judgment-dialog-close" type="button"
-          data-rag-feedback-action="cancel" aria-label="關閉回饋">${icon("x", 14)}</button>
-      </div>
-      <form class="judgment-dialog-body rag-feedback-form" data-rag-feedback-form>
-        <p class="rag-feedback-intro">請選擇不滿意的原因，可補充說明。這則回饋會連結到當時的問題、回答與 Pipeline 快照，供管理者重現。</p>
-        <fieldset class="rag-feedback-scope">
-          <legend>回饋範圍</legend>
-          <div class="rag-feedback-scope-options">
-            <label class="rag-feedback-option">
-              <input type="radio" name="feedback_scope" value="turn" checked />
-              <span>這一輪回答</span>
-            </label>
-            <label class="rag-feedback-option">
-              <input type="radio" name="feedback_scope" value="conversation" />
-              <span>整段對話</span>
-            </label>
-          </div>
-          <p class="rag-feedback-scope-hint">整段對話適合回報「前面答對、後續追問卻答錯」或整串回答都不符合需求的情況。</p>
-        </fieldset>
-        <fieldset class="rag-feedback-reasons">
-          <legend class="sr-only">不滿意原因</legend>
-          ${reasons}
-        </fieldset>
-        <label class="rag-feedback-comment-label" for="rag-feedback-comment">補充說明（選填）</label>
-        <textarea class="input rag-feedback-comment" id="rag-feedback-comment"
-          name="comment" rows="4" maxlength="4000"
-          placeholder="例如：引用條號錯誤、日期範圍不對、回答沒有回答到問題…"></textarea>
-        <p class="rag-feedback-privacy">請勿輸入個人資料。回饋與同一段對話的提問／回答快照保留 180 天，或結案後 180 天；原始留言只供管理者檢視，不會直接放進自動改善代理的提示。</p>
-        <div class="rag-feedback-error" data-rag-feedback-error hidden></div>
-        <div class="judgment-dialog-actions">
-          <button class="btn btn-secondary" type="button" data-rag-feedback-action="cancel">取消</button>
-          <button class="btn btn-primary" type="submit" data-rag-feedback-submit>送出回饋</button>
-        </div>
-      </form>`;
-    feedbackDialog._turnElement = turnElement;
-    feedbackDialog.classList.add("is-open");
-    if (!feedbackDialog.open) feedbackDialog.showModal();
-    feedbackDialog
-      .querySelector('input[name="feedback_reason"]')
-      ?.focus({ preventScroll: true });
+  const closeOpinionPanel = (panel) => {
+    if (!panel) return;
+    panel.hidden = true;
+    const turnElement = panel.closest(".rag-turn");
+    const button = turnElement?.querySelector(
+      '[data-rag-answer-action="feedback"]',
+    );
+    button?.setAttribute("aria-expanded", "false");
+    button?.classList.remove("is-open");
   };
 
-  feedbackDialog?.addEventListener("click", (event) => {
-    const action = event.target.closest("[data-rag-feedback-action]")?.dataset
-      .ragFeedbackAction;
-    if (action === "cancel") {
-      closeFeedbackDialog();
-      return;
+  const closeOpinionPanels = (except = null) => {
+    turnsBox
+      .querySelectorAll("[data-rag-opinion-panel]")
+      .forEach((panel) => {
+        if (panel !== except) closeOpinionPanel(panel);
+      });
+  };
+
+  const openOpinionPanel = (turnElement) => {
+    if (!turnElement || disposed) return;
+    const panel = turnElement.querySelector("[data-rag-opinion-panel]");
+    if (!panel) return;
+    const willOpen = panel.hidden;
+    closeOpinionPanels(panel);
+    panel.hidden = !willOpen;
+    const button = turnElement.querySelector(
+      '[data-rag-answer-action="feedback"]',
+    );
+    button?.setAttribute("aria-expanded", String(willOpen));
+    button?.classList.toggle("is-open", willOpen);
+    if (willOpen) {
+      window.requestAnimationFrame(() => {
+        resizeOpinionComment(
+          panel.querySelector(".rag-opinion-comment"),
+        );
+        panel
+          .querySelector('input[name="opinion_reason"]')
+          ?.focus({ preventScroll: true });
+      });
     }
-    if (event.target === feedbackDialog) closeFeedbackDialog();
-  });
+  };
 
-  feedbackDialog?.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const form = event.target.closest("[data-rag-feedback-form]");
+  const submitOpinion = async (event) => {
+    const form = event.target.closest?.("[data-rag-opinion-form]");
     if (!form) return;
+    event.preventDefault();
+    const panel = form.closest("[data-rag-opinion-panel]");
+    const turnElement = form.closest(".rag-turn");
+    if (!panel || !turnElement) return;
     const selected = Array.from(
-      form.querySelectorAll('input[name="feedback_reason"]:checked'),
+      form.querySelectorAll('input[name="opinion_reason"]:checked'),
     ).map((input) => input.value);
     const comment = String(form.elements.comment?.value || "").trim();
-    const feedbackScope =
-      String(form.elements.feedback_scope?.value || "turn") === "conversation"
-        ? "conversation"
-        : "turn";
     if (!selected.length) {
-      const errorBox = form.querySelector("[data-rag-feedback-error]");
-      if (errorBox) {
-        errorBox.hidden = false;
-        errorBox.textContent = "請至少選一個原因。";
-      }
-      form.querySelector('input[name="feedback_reason"]')?.focus();
+      setOpinionError(form, "請至少選一個意見選項。");
+      form.querySelector('input[name="opinion_reason"]')?.focus();
       return;
     }
-    const turnElement = feedbackDialog._turnElement;
-    if (!turnElement) {
-      closeFeedbackDialog();
+    if (selected.includes("suggested_answer") && !comment) {
+      setOpinionError(form, "請在輸入框寫下建議的新答案。");
+      form.elements.comment?.focus();
       return;
     }
-    const submitButton = form.querySelector("[data-rag-feedback-submit]");
+    setOpinionError(form, "");
+    const submitButton = form.querySelector("[data-rag-opinion-submit]");
     setBusy(submitButton, true, "送出中…");
     const ok = await sendFeedback(turnElement, {
       sentiment: "unsatisfied",
       reasons: selected,
       comment,
-      feedbackScope,
+      userAnswer: selected.includes("suggested_answer") ? comment : "",
+      feedbackScope: "turn",
     });
     setBusy(submitButton, false);
-    if (ok) closeFeedbackDialog();
+    if (ok) {
+      form.reset();
+      resizeOpinionComment(form.querySelector(".rag-opinion-comment"));
+      closeOpinionPanel(panel);
+    }
+  };
+
+  turnsBox.addEventListener("click", (event) => {
+    const close = event.target.closest('[data-rag-opinion-action="close"]');
+    if (!close) return;
+    event.preventDefault();
+    closeOpinionPanel(close.closest("[data-rag-opinion-panel]"));
+  });
+
+  turnsBox.addEventListener("submit", (event) => {
+    void submitOpinion(event);
+  });
+
+  turnsBox.addEventListener("input", (event) => {
+    const textarea = event.target.closest?.(".rag-opinion-comment");
+    if (textarea) resizeOpinionComment(textarea);
+  });
+
+  turnsBox.addEventListener("change", (event) => {
+    const form = event.target.closest?.("[data-rag-opinion-form]");
+    if (form) setOpinionError(form, "");
   });
 
   const renderStoredConversation = () => {
@@ -2108,6 +2704,9 @@ export async function render(root) {
     conversationTurns = turns.map((turn) => ({ ...turn }));
     lastQuestion =
       conversationTurns[conversationTurns.length - 1]?.question || "";
+    if (workspaceTitle) {
+      workspaceTitle.textContent = entry.title || "RAG 檢索";
+    }
     setConversationMode(true);
     renderStoredConversation();
     showFollowup();
@@ -2295,6 +2894,7 @@ export async function render(root) {
     currentConversationId = null;
     serverConversationId = null;
     conversationTurns = [];
+    if (workspaceTitle) workspaceTitle.textContent = "RAG 檢索";
     setConversationMode(false);
     hideFollowup();
     turnsBox.innerHTML = emptyConversationMarkup();
@@ -2307,7 +2907,7 @@ export async function render(root) {
     renderLibrary();
     if (judgmentDialog?.open) judgmentDialog.close();
     if (lawDialog?.open) lawDialog.close();
-    closeFeedbackDialog();
+    closeOpinionPanels();
     input.focus();
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -3700,13 +4300,7 @@ export async function render(root) {
       const turnElement = target?.closest(".rag-turn");
       if (!question || !turnElement) return;
       if (action === "feedback") {
-        releaseActionFocus(true);
-        const sentiment = target.dataset.sentiment;
-        if (sentiment === "satisfied") {
-          await sendFeedback(turnElement, { sentiment: "satisfied" });
-        } else {
-          openFeedbackDialog(turnElement);
-        }
+        openOpinionPanel(turnElement);
         return;
       }
       if (action === "copy") {
@@ -3989,7 +4583,20 @@ export async function render(root) {
     disposed = true;
     stopFlowUpdates();
     closeHistoryMenu();
-    closeFeedbackDialog();
+    closeOpinionPanels();
+    if (sidebarLibraryMounted && sidebarLibrarySlot.contains(library)) {
+      sidebarLibrarySlot.replaceChildren();
+      document.body.classList.remove("rag-sidebar-active");
+    }
+    hideLawTip();
+    window.removeEventListener("scroll", hideLawTipOnViewportChange, {
+      capture: true,
+    });
+    window.removeEventListener("resize", hideLawTipOnViewportChange);
+    if (lawTip) {
+      lawTip.remove();
+      lawTip = null;
+    }
     document.removeEventListener("click", onDocumentClick);
     document.removeEventListener("keydown", onDocumentKeydown);
     window.removeEventListener("scroll", onWindowScroll, {

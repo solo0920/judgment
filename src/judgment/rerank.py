@@ -129,7 +129,7 @@ class RerankerClient:
         *,
         model: str,
         timeout: float = 3.0,
-        connect_timeout: float = 0.75,
+        connect_timeout: float = 2.0,
         total_timeout: Optional[float] = None,
     ) -> None:
         seen = set()
@@ -179,6 +179,8 @@ class RerankerClient:
                 candidate_count=candidate_count,
             )
 
+        from .llm_health import cached_host_alive, mark_host_alive
+
         errors: List[str] = []
         started = time.perf_counter()
         deadline_at = started + self.total_timeout
@@ -187,6 +189,9 @@ class RerankerClient:
         for position, base_url in enumerate(self.urls):
             endpoint = _endpoint(base_url)
             if not endpoint:
+                continue
+            if cached_host_alive(base_url, "openai") is False:
+                errors.append(f"{endpoint}: health cache down")
                 continue
             remaining = deadline_at - time.perf_counter()
             if remaining <= 0.05:
@@ -222,6 +227,9 @@ class RerankerClient:
                     and isinstance(payload.get("usage"), dict)
                     else {}
                 )
+                mark_host_alive(
+                    base_url, "openai", alive=True, source="rerank"
+                )
                 return RerankOutcome(
                     status="ok",
                     results=selected,
@@ -236,6 +244,20 @@ class RerankerClient:
                     usage=usage,
                 )
             except Exception as exc:  # noqa: BLE001 - fallback is intentional
+                if isinstance(
+                    exc,
+                    (
+                        httpx.ConnectError,
+                        httpx.ConnectTimeout,
+                        OSError,
+                    ),
+                ):
+                    mark_host_alive(
+                        base_url,
+                        "openai",
+                        alive=False,
+                        source="rerank_request",
+                    )
                 message = (
                     f"{endpoint}: {exc.__class__.__name__}: {exc}"
                 )
@@ -305,7 +327,7 @@ def rerank_heartbeat(settings: Settings) -> Dict[str, Any]:
         timeout=timeout,
         connect_timeout=min(
             timeout,
-            float(getattr(settings, "rerank_connect_timeout_seconds", 0.75)),
+            float(getattr(settings, "rerank_connect_timeout_seconds", 2.0)),
         ),
         total_timeout=total_timeout,
     )

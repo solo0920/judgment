@@ -420,6 +420,7 @@ def _serialize_review(review: QuestionBankReview) -> Dict[str, Any]:
         "reviewer": review.reviewer,
         "decision": review.decision,
         "rubric_scores": review.rubric_scores or {},
+        "reasons": list(review.reasons or []),
         "comment": review.comment,
         "created_at": _iso(review.created_at),
     }
@@ -443,6 +444,87 @@ def _latest_reviews_for(
     for review in reviews:
         latest.setdefault(int(review.item_id), review)
     return latest
+
+
+def _compact_text(value: Any) -> str:
+    return re.sub(r"\s+", "", str(value or ""))
+
+
+def _item_precheck(item: QuestionBankItem) -> Dict[str, Any]:
+    """Cheap, deterministic checks to help a human reviewer focus."""
+
+    answer = str(item.reference_answer or "")
+    compact_answer = _compact_text(answer)
+    articles = list(item.expected_articles or [])
+    laws = list(item.expected_laws or [])
+    judgments = list(item.expected_judgments or [])
+    missing_citations: List[str] = []
+
+    for ref in articles:
+        law = str(ref.get("law_name") or ref.get("law_key") or "").strip()
+        article = str(ref.get("article_no") or "").strip()
+        if not law or not article:
+            continue
+        if _compact_text(article) not in compact_answer:
+            missing_citations.append(f"{law} {article}".strip())
+
+    if not articles:
+        for ref in laws:
+            law = str(ref.get("law_name") or "").strip()
+            if law and law not in answer:
+                missing_citations.append(law)
+
+    labels_present = bool(
+        laws
+        or articles
+        or judgments
+        or (item.rubric or {}).get("must_refuse")
+    )
+    answer_present = bool(answer.strip())
+    citations_ok = (
+        None
+        if not (articles or (laws and not articles))
+        else not missing_citations
+    )
+    current = not bool(item.stale)
+    passed = bool(
+        labels_present and answer_present and current and citations_ok is not False
+    )
+    checks = [
+        {
+            "key": "labels_present",
+            "label": "題目與標注存在",
+            "passed": labels_present,
+        },
+        {
+            "key": "law_data_current",
+            "label": "法條資料為現行版本",
+            "passed": current,
+        },
+        {
+            "key": "reference_answer",
+            "label": "有參考答案",
+            "passed": answer_present,
+        },
+    ]
+    if citations_ok is not None:
+        checks.append(
+            {
+                "key": "reference_cites",
+                "label": "答案引用標注法條",
+                "passed": citations_ok,
+            }
+        )
+    return {
+        "passed": passed,
+        "labels_present": labels_present,
+        "reference_answer_present": answer_present,
+        "reference_cites_articles": citations_ok,
+        "missing_citations": missing_citations,
+        "law_data_current": current,
+        "stale_reason": item.stale_reason or "",
+        "checks": checks,
+    }
 
 
 def serialize_item(
@@ -486,6 +568,7 @@ def serialize_item(
             _serialize_review(latest) if latest is not None else None
         ),
         "reviews": [_serialize_review(review) for review in review_list],
+        "precheck": _item_precheck(item),
     }
 
 
@@ -854,6 +937,7 @@ def review_item(
     decision: str,
     reviewer: str = "",
     rubric_scores: Optional[Dict[str, Any]] = None,
+    reasons: Optional[List[str]] = None,
     comment: str = "",
 ) -> Dict[str, Any]:
     decision = str(decision or "").strip()
@@ -894,6 +978,11 @@ def review_item(
                 reviewer=item.reviewed_by,
                 decision=decision,
                 rubric_scores=rubric_scores or {},
+                reasons=[
+                    str(reason).strip()[:64]
+                    for reason in (reasons or [])
+                    if str(reason).strip()
+                ],
                 comment=str(comment or "")[:4000],
             )
         )

@@ -1,0 +1,284 @@
+{
+  "contract_version": 1,
+  "feature": "015-citation-graph",
+  "created_at": "2026-12-27T16:12:09.825718+00:00",
+  "frozen": true,
+  "review_status": "pending_human_T040",
+  "standard_answer_source": "PostgreSQL judgment_documents (demo_securities_v1 current rows); not generated from Neo4j",
+  "questions": [
+    {
+      "id": "Q01",
+      "type": "direct_citation",
+      "prompt": "證券交易法 第171條 在 demo 展示子集中被幾篇判決引用？列出前 3 個判決 jid。",
+      "review_status": "pending_human_T040",
+      "query": {
+        "law_name": "證券交易法",
+        "article_no": "第171條"
+      },
+      "expected": {
+        "citing_judgment_count": 6375,
+        "sample_jids": [
+          "TPSM,115,台上,3947,20260930,1",
+          "TPHM,115,金上重更一,2,20260930,2",
+          "TPHM,114,金上重更三,3,20260930,5"
+        ],
+        "exact_count_source": "PostgreSQL judgment_documents citations"
+      }
+    },
+    {
+      "id": "Q02",
+      "type": "direct_citation",
+      "prompt": "證券交易法 第155條 在 demo 展示子集中被幾篇判決引用？列出前 3 個判決 jid。",
+      "review_status": "pending_human_T040",
+      "query": {
+        "law_name": "證券交易法",
+        "article_no": "第155條"
+      },
+      "expected": {
+        "citing_judgment_count": 1562,
+        "sample_jids": [
+          "TNDV,115,訴,1421,20260924,1",
+          "KSDM,113,原金訴,51,20260921,1",
+          "KSDM,111,原金重訴,2,20260921,2"
+        ],
+        "exact_count_source": "PostgreSQL judgment_documents citations"
+      }
+    },
+    {
+      "id": "Q03",
+      "type": "direct_citation",
+      "prompt": "證券交易法 第157-1條 在 demo 展示子集中被幾篇判決引用？列出前 3 個判決 jid。",
+      "review_status": "pending_human_T040",
+      "query": {
+        "law_name": "證券交易法",
+        "article_no": "第157-1條"
+      },
+      "expected": {
+        "citing_judgment_count": 1163,
+        "sample_jids": [
+          "TPDM,115,金訴,22,20260929,2",
+          "TPHM,115,金上訴,2,20260917,1",
+          "TPDV,114,金,157,20260911,1"
+        ],
+        "exact_count_source": "PostgreSQL judgment_documents citations"
+      }
+    },
+    {
+      "id": "Q04",
+      "type": "direct_citation",
+      "prompt": "證券交易法 第20條 在 demo 展示子集中被幾篇判決引用？列出前 3 個判決 jid。",
+      "review_status": "pending_human_T040",
+      "query": {
+        "law_name": "證券交易法",
+        "article_no": "第20條"
+      },
+      "expected": {
+        "citing_judgment_count": 2661,
+        "sample_jids": [
+          "TPHM,114,金上重更三,3,20260930,5",
+          "TPSM,115,台上,3613,20260923,1",
+          "IPCV,114,商訴,2,20260923,1"
+        ],
+        "exact_count_source": "PostgreSQL judgment_documents citations"
+      }
+    },
+    {
+      "id": "Q05",
+      "type": "direct_citation",
+      "prompt": "證券交易法 第44條 在 demo 展示子集中被幾篇判決引用？列出前 3 個判決 jid。",
+      "review_status": "pending_human_T040",
+      "query": {
+        "law_name": "證券交易法",
+        "article_no": "第44條"
+      },
+      "expected": {
+        "citing_judgment_count": 1905,
+        "sample_jids": [
+          "CTDM,115,金簡,1,20260911,1",
+          "PCDM,115,金簡,245,20260910,1",
+          "SLDM,115,金簡,5,20260908,1"
+        ],
+        "exact_count_source": "PostgreSQL judgment_documents citations"
+      }
+    },
+    {
+      "id": "Q06",
+      "type": "co_cited",
+      "prompt": "與 證券交易法 第171條 最常共同被引用的前 5 條文是什麼？依共同引用判決數排序。",
+      "review_status": "pending_human_T040",
+      "query": {
+        "law_name": "證券交易法",
+        "article_no": "第171條"
+      },
+      "expected": {
+        "co_cited_articles": [
+          {
+            "law_name": "證券交易法",
+            "article_no": "第20條",
+            "co_judgment_count": 1996
+          },
+          {
+            "law_name": "商業會計法",
+            "article_no": "第71條",
+            "co_judgment_count": 1555
+          },
+          {
+            "law_name": "證券交易法",
+            "article_no": "第155條",
+            "co_judgment_count": 1317
+          },
+          {
+            "law_name": "證券交易法",
+            "article_no": "第一百七十一條",
+            "co_judgment_count": 1094
+          },
+          {
+            "law_name": "證券交易法",
+            "article_no": "第174條",
+            "co_judgment_count": 974
+          }
+        ],
+        "exact_count_source": "PostgreSQL judgment_documents citations"
+      }
+    },
+    {
+      "id": "Q07",
+      "type": "co_cited",
+      "prompt": "與 證券交易法 第155條 最常共同被引用的前 5 條文是什麼？依共同引用判決數排序。",
+      "review_status": "pending_human_T040",
+      "query": {
+        "law_name": "證券交易法",
+        "article_no": "第155條"
+      },
+      "expected": {
+        "co_cited_articles": [
+          {
+            "law_name": "證券交易法",
+            "article_no": "第171條",
+            "co_judgment_count": 1317
+          },
+          {
+            "law_name": "證券交易法",
+            "article_no": "第一百七十一條",
+            "co_judgment_count": 367
+          },
+          {
+            "law_name": "證券交易法",
+            "article_no": "第157-1條",
+            "co_judgment_count": 252
+          },
+          {
+            "law_name": "證券交易法",
+            "article_no": "第20條",
+            "co_judgment_count": 246
+          },
+          {
+            "law_name": "民法",
+            "article_no": "第184條",
+            "co_judgment_count": 202
+          }
+        ],
+        "exact_count_source": "PostgreSQL judgment_documents citations"
+      }
+    },
+    {
+      "id": "Q08",
+      "type": "co_cited",
+      "prompt": "與 證券交易法 第157-1條 最常共同被引用的前 5 條文是什麼？依共同引用判決數排序。",
+      "review_status": "pending_human_T040",
+      "query": {
+        "law_name": "證券交易法",
+        "article_no": "第157-1條"
+      },
+      "expected": {
+        "co_cited_articles": [
+          {
+            "law_name": "證券交易法",
+            "article_no": "第171條",
+            "co_judgment_count": 915
+          },
+          {
+            "law_name": "證券交易法",
+            "article_no": "第一百七十一條",
+            "co_judgment_count": 348
+          },
+          {
+            "law_name": "公司法",
+            "article_no": "第27條",
+            "co_judgment_count": 346
+          },
+          {
+            "law_name": "證券交易法",
+            "article_no": "第20條",
+            "co_judgment_count": 274
+          },
+          {
+            "law_name": "證券交易法",
+            "article_no": "第155條",
+            "co_judgment_count": 252
+          }
+        ],
+        "exact_count_source": "PostgreSQL judgment_documents citations"
+      }
+    },
+    {
+      "id": "Q09",
+      "type": "multi_hop",
+      "prompt": "從引用證券交易法第171條的判決（例如 TPSM,115,台上,3947,20260930,1）出發，該判決還引用哪些其他條文？",
+      "review_status": "pending_human_T040",
+      "query": {
+        "law_name": "證券交易法",
+        "article_no": "第171條"
+      },
+      "expected": {
+        "seed_jid": "TPSM,115,台上,3947,20260930,1",
+        "other_articles": []
+      }
+    },
+    {
+      "id": "Q10",
+      "type": "not_found_article",
+      "prompt": "查詢證券交易法第999條（不存在的條號）應回傳什麼？",
+      "review_status": "pending_human_T040",
+      "query": {
+        "law_name": "證券交易法",
+        "article_no": "第999條"
+      },
+      "expected": {
+        "result": "not_found",
+        "reason": "article_not_found"
+      }
+    },
+    {
+      "id": "Q11",
+      "type": "not_found_law",
+      "prompt": "查詢不存在的法規「不存在法」第1條應回傳什麼？",
+      "review_status": "pending_human_T040",
+      "query": {
+        "law_name": "不存在法",
+        "article_no": "第1條"
+      },
+      "expected": {
+        "result": "not_found",
+        "reason": "law_not_found"
+      }
+    },
+    {
+      "id": "Q12",
+      "type": "no_relations_boundary",
+      "prompt": "查詢證券交易法第95條（若 demo 子集無引用）應回傳空關聯，不得推造判決。",
+      "review_status": "pending_human_T040",
+      "query": {
+        "law_name": "證券交易法",
+        "article_no": "第95條"
+      },
+      "expected": {
+        "cite_count_in_demo": 0,
+        "expected_behavior": "empty_list_or_not_found_if_article_not_in_scope"
+      }
+    }
+  ],
+  "frozen_at": "2026-12-27T16:21:46.869126+00:00",
+  "content_hash": "3a1e4ea3c2acabc41be37153f60199522825abc290b0d1d71ffb38c6ec458c36",
+  "updated_at": "2026-12-27T16:38:25.025752+00:00"
+}

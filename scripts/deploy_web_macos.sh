@@ -4,9 +4,11 @@
 # The MBP runs the FastAPI backend plus PostgreSQL/Qdrant containers.  Without
 # a LaunchAgent the backend only comes up when someone runs ./up.sh by hand,
 # so the Cloudflare tunnel has no origin after a reboot.  This installs
-# com.judgment.web, which runs scripts/mbp_web_autostart.sh at login.  That
-# wrapper waits for the Docker daemon (OrbStack/Docker Desktop may still be
-# starting) and then runs the idempotent ./up.sh.
+# com.judgment.web as a real KeepAlive service: launchd runs
+# scripts/mbp_web_autostart.sh in the foreground, that wrapper waits for the
+# Docker daemon (OrbStack/Docker Desktop may still be starting) and starts the
+# stack dependencies, then execs judgment-web.  If the web process exits for
+# any reason, launchd starts it again after ThrottleInterval.
 #
 # Usage:
 #   bash scripts/deploy_web_macos.sh
@@ -27,7 +29,7 @@ TMUX_SESSION="${JUDGMENT_WEB_TMUX_SESSION:-judgment-web}"
 REPO_DIR="${JUDGMENT_REPO_DIR:-$(cd "$(dirname "$0")/.." && pwd)}"
 WRAPPER="${REPO_DIR}/scripts/mbp_web_autostart.sh"
 PLIST="${HOME}/Library/LaunchAgents/${LABEL}.plist"
-LOG_FILE="${HOME}/Library/Logs/judgment-web-autostart.log"
+LOG_FILE="${REPO_DIR}/.run/web.log"
 
 usage() {
   cat <<'EOF'
@@ -69,6 +71,31 @@ api_ready() {
 
 agent_loaded() {
   launchctl print "${DOMAIN}/${LABEL}" >/dev/null 2>&1
+}
+
+wait_for_agent_unload() {
+  local attempts="${1:-80}"
+  for _ in $(seq 1 "${attempts}"); do
+    if ! agent_loaded; then
+      return 0
+    fi
+    sleep 0.5
+  done
+  return 1
+}
+
+bootstrap_agent() {
+  # launchd may still be tearing down the old job for a few seconds after
+  # bootout, especially while uvicorn waits for SSE clients to close.
+  local attempt
+  for attempt in $(seq 1 10); do
+    if launchctl bootstrap "${DOMAIN}" "${PLIST}" 2>/dev/null; then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "錯誤：無法 bootstrap ${LABEL}。" >&2
+  return 1
 }
 
 show_status() {
@@ -121,7 +148,6 @@ wait_for_backend() {
     echo
     echo "警告：${label} 未就緒，最近日誌：" >&2
     tail -n 60 "${LOG_FILE}" >&2 || true
-    tail -n 40 "${REPO_DIR}/.run/web.log" >&2 || true
     return 1
   fi
 }
@@ -131,12 +157,9 @@ restart_agent() {
     echo "尚未載入 ${LABEL}；請先執行 bash $0。" >&2
     exit 1
   fi
-  # up.sh is idempotent and leaves a healthy backend alone, so stop the
-  # current process first; otherwise edits to .env would never be reloaded.
-  stop_backend
-  launchctl kickstart -k "${DOMAIN}/${LABEL}"
-  wait_for_backend "${LABEL}" 180
-  echo "已重啟 ${LABEL}（含後端，會重新載入 .env）。"
+  # judgmentctl is the single web lifecycle controller; it uses launchctl
+  # directly and reloads .env by restarting the KeepAlive job.
+  exec "${REPO_DIR}/judgmentctl" restart web
 }
 
 stop_backend() {
@@ -168,7 +191,7 @@ uninstall() {
     || true
   rm -f "${PLIST}"
   echo "已移除 ${LABEL}。"
-  echo "後端與 Docker 容器不會被停止；需要時執行 ./down.sh。"
+  echo "web service 已停止；Docker 容器不會被停止。需要時執行 ./down.sh。"
 }
 
 case "${1:-}" in
@@ -228,7 +251,7 @@ xml_escape() {
 WRAPPER_XML="$(xml_escape "${WRAPPER}")"
 LOG_XML="$(xml_escape "${LOG_FILE}")"
 
-mkdir -p "${HOME}/Library/LaunchAgents" "${HOME}/Library/Logs"
+mkdir -p "${HOME}/Library/LaunchAgents" "${HOME}/Library/Logs" "${REPO_DIR}/.run"
 
 cat >"${PLIST}" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -245,9 +268,11 @@ cat >"${PLIST}" <<EOF
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
-  <false/>
+  <true/>
   <key>ThrottleInterval</key>
-  <integer>30</integer>
+  <integer>10</integer>
+  <key>ExitTimeOut</key>
+  <integer>10</integer>
   <key>ProcessType</key>
   <string>Background</string>
   <key>Umask</key>
@@ -265,9 +290,14 @@ chmod 600 "${LOG_FILE}" 2>/dev/null || true
 
 plutil -lint "${PLIST}" >/dev/null
 launchctl bootout "${DOMAIN}/${LABEL}" >/dev/null 2>&1 || true
+wait_for_agent_unload 80 || true
+# The previous mode may have left a tmux backend on port 9200.  Stop it
+# before launchd starts the KeepAlive service, otherwise the service cannot
+# bind and will enter a restart loop.
+stop_backend
 # bootstrap starts the job because RunAtLoad=true; do not kickstart again or
 # two ./up.sh runs would race each other.
-launchctl bootstrap "${DOMAIN}" "${PLIST}"
+bootstrap_agent
 
 echo "已安裝 ${LABEL}。"
 echo "  Plist：${PLIST}"
@@ -278,7 +308,7 @@ echo
 wait_for_backend "${LABEL}" 240
 
 echo
-echo "完成。登入後會自動執行 ./up.sh（已啟動時不會重複啟動）。"
+echo "完成。登入後會由 launchd 自動啟動 web service。"
 echo
 echo "常用指令："
 echo "  bash $0 --status"

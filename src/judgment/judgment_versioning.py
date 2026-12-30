@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
+from sqlalchemy import insert as sqlalchemy_insert
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -17,6 +19,8 @@ from .models import (
 )
 
 DOCUMENT_FIELDS = (
+    "source_category",
+    "is_financial",
     "jyear",
     "jcase",
     "jno",
@@ -37,6 +41,8 @@ DOCUMENT_FIELDS = (
 )
 
 METADATA_FIELDS = (
+    "source_category",
+    "is_financial",
     "jyear",
     "jcase",
     "jno",
@@ -262,13 +268,18 @@ def create_snapshot(
 
 
 def _existing_event_keys(
-    session: Session, snapshot_id: int
+    session: Session,
+    snapshot_id: int,
+    jids: Optional[Sequence[str]] = None,
 ) -> Set[Tuple[str, str]]:
-    rows = session.execute(
-        select(JudgmentChangeEvent.jid, JudgmentChangeEvent.change_type).where(
-            JudgmentChangeEvent.to_snapshot_id == snapshot_id
-        )
-    ).all()
+    statement = select(
+        JudgmentChangeEvent.jid, JudgmentChangeEvent.change_type
+    ).where(JudgmentChangeEvent.to_snapshot_id == snapshot_id)
+    if jids is not None:
+        if not jids:
+            return set()
+        statement = statement.where(JudgmentChangeEvent.jid.in_(list(jids)))
+    rows = session.execute(statement).all()
     return {(str(jid), str(change_type)) for jid, change_type in rows}
 
 
@@ -325,12 +336,112 @@ def _sanitize_pg_value(value: Any) -> Any:
     return value
 
 
+_DOCUMENT_COPY_COLUMNS = (
+    "jid",
+    "issue_month",
+    "source_category",
+    "is_financial",
+    "jyear",
+    "jcase",
+    "jno",
+    "jdate",
+    "court",
+    "court_normalized",
+    "title",
+    "full_text",
+    "pdf_url",
+    "source_archive",
+    "content_hash",
+    "matched_laws",
+    "matched_laws_text",
+    "citations",
+    "citation_count",
+    "full_text_length",
+    "import_run_id",
+    "first_seen_snapshot_id",
+    "content_first_seen_snapshot_id",
+    "last_seen_snapshot_id",
+    "removed_snapshot_id",
+    "is_current",
+    "created_at",
+    "updated_at",
+)
+
+_EVENT_COPY_COLUMNS = (
+    "jid",
+    "issue_month",
+    "from_snapshot_id",
+    "to_snapshot_id",
+    "from_version_id",
+    "to_version_id",
+    "change_type",
+    "changed_fields",
+    "before_json",
+    "after_json",
+    "is_formatting_only",
+    "detected_at",
+)
+
+
+def _json_text(value: Any) -> Any:
+    if value is None:
+        return None
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _copy_bulk_rows(
+    session: Session,
+    *,
+    table: str,
+    columns: Sequence[str],
+    rows: Sequence[Dict[str, Any]],
+    json_columns: Set[str],
+) -> None:
+    """Insert large all-new batches with PostgreSQL COPY when available."""
+
+    if not rows:
+        return
+    bind = session.get_bind()
+    dialect = getattr(getattr(bind, "dialect", None), "name", "")
+    if dialect == "postgresql":
+        session.flush()
+        connection = session.connection()
+        raw_connection = connection.connection.dbapi_connection
+        column_sql = ", ".join(columns)
+        with raw_connection.cursor() as cursor:
+            with cursor.copy(
+                f"COPY {table} ({column_sql}) FROM STDIN"
+            ) as copy:
+                for row in rows:
+                    copy.write_row(
+                        tuple(
+                            _json_text(row.get(column))
+                            if column in json_columns
+                            else row.get(column)
+                            for column in columns
+                        )
+                    )
+        return
+    # SQLite and other test/embedded databases: chunk to stay below variable
+    # limits while still using one executemany-style statement.
+    model = (
+        JudgmentDocument
+        if table == JudgmentDocument.__tablename__
+        else JudgmentChangeEvent
+    )
+    for offset in range(0, len(rows), 100):
+        session.execute(
+            sqlalchemy_insert(model), list(rows[offset : offset + 100])
+        )
+
+
 def apply_versioned_batch(
     session_factory: sessionmaker[Session],
     *,
     rows: Sequence[Dict[str, Any]],
     snapshot_id: int,
     issue_month: str,
+    record_added_events: bool = True,
 ) -> Dict[str, int]:
     """Apply one import batch while preserving superseded content."""
 
@@ -343,7 +454,10 @@ def apply_versioned_batch(
             select(JudgmentDocument).where(JudgmentDocument.jid.in_(jids))
         ).all()
         existing = {str(item.jid): item for item in existing_rows}
-        event_keys = _existing_event_keys(session, snapshot_id)
+        event_keys = _existing_event_keys(session, snapshot_id, jids)
+        inserted_at = _now()
+        new_documents: List[Dict[str, Any]] = []
+        new_events: List[Dict[str, Any]] = []
         for raw_row in rows:
             row = {
                 _sanitize_pg_value(key): _sanitize_pg_value(value)
@@ -353,28 +467,43 @@ def apply_versioned_batch(
             row["issue_month"] = issue_month
             document = existing.get(jid)
             if document is None:
-                document = JudgmentDocument(
-                    jid=jid,
-                    issue_month=issue_month,
-                    first_seen_snapshot_id=snapshot_id,
-                    content_first_seen_snapshot_id=snapshot_id,
-                    last_seen_snapshot_id=snapshot_id,
-                    is_current=True,
-                )
+                values: Dict[str, Any] = {
+                    "jid": jid,
+                    "issue_month": issue_month,
+                    "first_seen_snapshot_id": snapshot_id,
+                    "content_first_seen_snapshot_id": snapshot_id,
+                    "last_seen_snapshot_id": snapshot_id,
+                    "is_current": True,
+                    "created_at": inserted_at,
+                    "updated_at": inserted_at,
+                }
                 for field in DOCUMENT_FIELDS:
-                    setattr(document, field, row.get(field))
-                session.add(document)
-                session.flush()
-                existing[jid] = document
-                _add_event(
-                    session,
-                    jid=jid,
-                    issue_month=issue_month,
-                    snapshot_id=snapshot_id,
-                    change_type="added",
-                    after_json=_metadata_from_row(row),
-                    existing_keys=event_keys,
-                )
+                    value = row.get(field)
+                    if field == "source_category" and not value:
+                        value = "051"
+                    if field == "is_financial" and value is None:
+                        value = bool(row.get("citation_count") or 0)
+                    if field in {"matched_laws", "citations"} and value is None:
+                        value = []
+                    values[field] = value
+                new_documents.append(values)
+                if record_added_events:
+                    new_events.append(
+                        {
+                            "jid": jid,
+                            "issue_month": issue_month,
+                            "from_snapshot_id": None,
+                            "to_snapshot_id": snapshot_id,
+                            "from_version_id": None,
+                            "to_version_id": None,
+                            "change_type": "added",
+                            "changed_fields": None,
+                            "before_json": None,
+                            "after_json": _metadata_from_row(row),
+                            "is_formatting_only": False,
+                            "detected_at": inserted_at,
+                        }
+                    )
                 counts["added"] += 1
                 continue
 
@@ -385,8 +514,10 @@ def apply_versioned_batch(
                     document.first_seen_snapshot_id = snapshot_id
                 if document.content_first_seen_snapshot_id is None:
                     document.content_first_seen_snapshot_id = snapshot_id
-                document.last_seen_snapshot_id = snapshot_id
-                document.issue_month = issue_month
+                if document.last_seen_snapshot_id != snapshot_id:
+                    document.last_seen_snapshot_id = snapshot_id
+                if document.issue_month != issue_month:
+                    document.issue_month = issue_month
                 counts["unchanged"] += 1
                 continue
 
@@ -414,7 +545,14 @@ def apply_versioned_batch(
             old_normalized = normalized_hash(document.full_text)
             old_version.valid_to_snapshot_id = snapshot_id
             for field in DOCUMENT_FIELDS:
-                setattr(document, field, row.get(field))
+                value = row.get(field)
+                if field == "source_category" and not value:
+                    value = "051"
+                if field == "is_financial" and value is None:
+                    value = bool(row.get("citation_count") or 0)
+                if field in {"matched_laws", "citations"} and value is None:
+                    value = []
+                setattr(document, field, value)
             document.issue_month = issue_month
             document.last_seen_snapshot_id = snapshot_id
             document.content_first_seen_snapshot_id = snapshot_id
@@ -449,6 +587,26 @@ def apply_versioned_batch(
                 existing_keys=event_keys,
             )
             counts["modified"] += 1
+        if new_documents:
+            _copy_bulk_rows(
+                session,
+                table=JudgmentDocument.__tablename__,
+                columns=_DOCUMENT_COPY_COLUMNS,
+                rows=new_documents,
+                json_columns={"matched_laws", "citations"},
+            )
+        if new_events:
+            _copy_bulk_rows(
+                session,
+                table=JudgmentChangeEvent.__tablename__,
+                columns=_EVENT_COPY_COLUMNS,
+                rows=new_events,
+                json_columns={
+                    "changed_fields",
+                    "before_json",
+                    "after_json",
+                },
+            )
         session.commit()
     return counts
 
@@ -473,6 +631,7 @@ def finalize_snapshot(
                 select(JudgmentDocument).where(
                     JudgmentDocument.issue_month == issue_month,
                     JudgmentDocument.is_current.is_(True),
+                    JudgmentDocument.source_category == "051",
                 )
             ).all()
             event_keys = _existing_event_keys(session, snapshot_id)

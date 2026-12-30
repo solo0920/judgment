@@ -1,4 +1,5 @@
 import { api } from "../api.js";
+import { OPENCODE_STATE_LABELS } from "./opencode.js";
 import { renderRagPipelineWaterfall } from "./performance.js";
 import {
   downloadText,
@@ -25,8 +26,27 @@ const STATUS_TONES = {
 
 const SENTIMENT_LABELS = {
   satisfied: "滿意",
-  unsatisfied: "不滿意",
+  unsatisfied: "意見",
 };
+
+const REASON_LABELS = {
+  off_topic: "答非所問",
+  supplement: "補充事項",
+  suggested_answer: "建議新答案",
+  wrong_citation: "引用或條號有誤",
+  incomplete: "答案不完整",
+  wrong_question: "不是我問的",
+  wrong_refusal: "不該拒答卻拒答",
+  slow_or_error: "回應太慢或出錯",
+  not_helpful: "內容沒有幫助或無法使用",
+  tone_style: "風格或語氣",
+  safety_legal: "安全或法律疑慮",
+  other: "其他",
+};
+
+function reasonLabel(code) {
+  return REASON_LABELS[code] || code || "—";
+}
 
 const STATUS_LABELS = {
   new: "待處理",
@@ -56,6 +76,132 @@ const ROOT_CAUSE_OPTIONS = [
   ["refusal_policy", "拒答政策"],
   ["data_quality", "資料品質／版本"],
 ];
+
+const CORRECTION_TYPE_OPTIONS = [
+  ["unknown", "尚未分類"],
+  ["answer_wrong", "答案內容錯誤"],
+  ["missing_citation", "漏引用"],
+  ["wrong_citation", "引用錯誤"],
+  ["wrong_refusal", "過度／不當拒答"],
+  ["retrieval_miss", "檢索未命中"],
+  ["reranker_order", "Reranker 排序不當"],
+  ["context_gap", "Context 組裝遺漏"],
+  ["generation", "生成偏離證據"],
+  ["data_quality", "資料品質／版本"],
+  ["other", "其他"],
+];
+
+const CORRECTION_SCOPE_OPTIONS = [
+  ["engine", "引擎通用修正"],
+  ["case", "個案資料修正"],
+  ["data", "資料品質修正"],
+];
+
+const DISPOSITION_OPTIONS = [
+  ["pending", "待批注", "尚未決定處理方式"],
+  ["record", "僅記錄", "已看過，暫不交給 OpenCode"],
+  ["opencode", "交由 OpenCode", "需要修正 RAG 通用機制"],
+  ["data", "資料問題", "資料缺漏／版本，走資料修正"],
+  ["dismiss", "不處理", "關閉這筆回饋"],
+];
+
+const FILTER_DISPOSITION_OPTIONS = [
+  ...DISPOSITION_OPTIONS,
+  ["accepted", "已驗收", "已通過 OpenCode 工作驗收"],
+];
+
+const PROBLEM_TYPE_OPTIONS = [
+  [
+    "answer",
+    "答案內容不對",
+    {
+      correction_type: "answer_wrong",
+      root_cause_stage: "llm_generation",
+      answer_verdict: "incorrect",
+      correction_scope: "engine",
+    },
+  ],
+  [
+    "citation",
+    "引用錯誤或漏引用",
+    {
+      correction_type: "wrong_citation",
+      root_cause_stage: "citation_audit",
+      answer_verdict: "partial",
+      correction_scope: "engine",
+    },
+  ],
+  [
+    "retrieval",
+    "找不到該找的資料",
+    {
+      correction_type: "retrieval_miss",
+      root_cause_stage: "law_retrieval",
+      answer_verdict: "incorrect",
+      correction_scope: "engine",
+    },
+  ],
+  [
+    "refusal",
+    "拒答判斷不對",
+    {
+      correction_type: "wrong_refusal",
+      root_cause_stage: "refusal_policy",
+      answer_verdict: "incorrect",
+      correction_scope: "engine",
+    },
+  ],
+  [
+    "query",
+    "問法理解錯誤",
+    {
+      correction_type: "other",
+      root_cause_stage: "query_parse",
+      answer_verdict: "incorrect",
+      correction_scope: "engine",
+    },
+  ],
+  [
+    "data_quality",
+    "資料本身有問題",
+    {
+      correction_type: "data_quality",
+      root_cause_stage: "data_quality",
+      answer_verdict: "incorrect",
+      correction_scope: "data",
+    },
+  ],
+];
+
+function problemTypeFor(detail) {
+  return String(detail?.problem_type || "");
+}
+
+function dispositionFor(detail) {
+  return String(detail?.disposition || "pending");
+}
+
+function dispositionLabel(code) {
+  if (code === "accepted") return "已驗收";
+  return DISPOSITION_OPTIONS.find(([value]) => value === code)?.[1] || code;
+}
+
+function problemTypeLabel(code) {
+  return (
+    PROBLEM_TYPE_OPTIONS.find(([value]) => value === code)?.[1] || "尚未分類"
+  );
+}
+
+function problemTypeConfig(type) {
+  return (
+    PROBLEM_TYPE_OPTIONS.find(([code]) => code === type)?.[2] || {
+      correction_type: "unknown",
+      root_cause_stage: "unknown",
+      answer_verdict: "unknown",
+      correction_scope: "engine",
+    }
+  );
+}
 
 const ANSWER_VERDICT_OPTIONS = [
   ["unknown", "尚未判定"],
@@ -106,15 +252,14 @@ function questionExcerpt(value, limit = 96) {
 }
 
 function renderStats(stats) {
-  const rate =
-    stats?.unsatisfied_rate === null ||
-    stats?.unsatisfied_rate === undefined
-      ? "—"
-      : `${Number(stats.unsatisfied_rate).toFixed(2)}%`;
+  const suggestedAnswer =
+    (stats?.by_reason || []).find(
+      (row) => row.code === "suggested_answer",
+    )?.count || 0;
   return `<div class="metric-grid quality-coverage-grid rag-feedback-metrics">
-    <div class="metric-card"><div class="metric-label">總回饋</div><div class="metric-value">${formatNumber(stats?.total || 0)}</div><div class="metric-desc">包含滿意與不滿意</div></div>
-    <div class="metric-card"><div class="metric-label">不滿意</div><div class="metric-value">${formatNumber(stats?.unsatisfied || 0)}</div><div class="metric-desc">主要改善來源</div></div>
-    <div class="metric-card"><div class="metric-label">不滿意率</div><div class="metric-value">${rate}</div><div class="metric-desc">不滿意 ÷ 總回饋</div></div>
+    <div class="metric-card"><div class="metric-label">回饋總數</div><div class="metric-value">${formatNumber(stats?.total || 0)}</div><div class="metric-desc">含舊版滿意與新版意見</div></div>
+    <div class="metric-card"><div class="metric-label">意見回饋</div><div class="metric-value">${formatNumber(stats?.unsatisfied || 0)}</div><div class="metric-desc">主要改善來源</div></div>
+    <div class="metric-card"><div class="metric-label">含建議新答案</div><div class="metric-value">${formatNumber(suggestedAnswer)}</div><div class="metric-desc">可直接轉題庫 draft</div></div>
     <div class="metric-card"><div class="metric-label">待處理</div><div class="metric-value">${formatNumber(stats?.new || 0)}</div><div class="metric-desc">狀態為待處理</div></div>
     <div class="metric-card"><div class="metric-label">可行動</div><div class="metric-value">${formatNumber(stats?.actionable || 0)}</div><div class="metric-desc">已標記可轉 regression</div></div>
     <div class="metric-card"><div class="metric-label">問題群組</div><div class="metric-value">${formatNumber(stats?.open_issues || 0)}</div><div class="metric-desc">未結案 Issue</div></div>
@@ -146,92 +291,6 @@ function optionLabel(options, code) {
   const found = options.find(([value]) => value === code);
   return found ? found[1] : code || "—";
 }
-
-function reviewReasonLabel(reason) {
-  const text = String(reason || "");
-  if (text === "unreviewed_recent") return "尚未檢視";
-  if (text.startsWith("status:")) return `狀態 ${text.split(":")[1] || ""}`;
-  if (text.startsWith("retrieval:")) {
-    return `檢索 ${text.split(":").slice(1).join(":")}`;
-  }
-  if (text.startsWith("rerank:")) {
-    return `Rerank ${text.split(":").slice(1).join(":")}`;
-  }
-  if (text.startsWith("citation_audit:")) {
-    return `引用 ${text.split(":").slice(1).join(":")}`;
-  }
-  if (text.startsWith("degraded:")) return "降級回答";
-  if (text === "missing_answer") return "沒有回答文字";
-  if (text === "answer_source:retrieval") return "只有檢索結果";
-  if (text === "scope_probe:notice") return "範圍邊界";
-  return text;
-}
-
-function renderReviewQueue(queue, candidate) {
-  const rows = Array.isArray(queue) ? queue : [];
-  const detail = candidate
-    ? `<div class="rag-feedback-review-detail" data-review-request="${escapeHtml(candidate.request_id)}">
-        <div class="rag-feedback-review-head">
-          <div>
-            <div class="report-kicker">ACTIVE LEARNING SAMPLE</div>
-            <div class="report-title">${escapeHtml(candidate.question || "（沒有問題文字）")}</div>
-            <div class="report-sub">${escapeHtml(formatDateTime(candidate.created_at))} · request_id <span class="mono">${escapeHtml(candidate.request_id)}</span> · 風險 ${formatNumber(candidate.risk_score)}</div>
-          </div>
-          <div class="rag-feedback-detail-head-actions">
-            ${statusBadge("info", candidate.answer_source || "—")}
-            ${statusBadge("neutral", candidate.status || "—")}
-            <button class="judgment-dialog-close" type="button" data-review-action="close" aria-label="關閉抽樣明細">${icon("x", 14)}</button>
-          </div>
-        </div>
-        <div class="rag-feedback-review-reasons">
-          ${(candidate.reasons || []).map((reason) => `<span class="badge badge-warn">${escapeHtml(reviewReasonLabel(reason))}</span>`).join(" ")}
-        </div>
-        <pre class="rag-feedback-replay-answer">${escapeHtml(candidate.answer_preview || "（沒有回答文字）")}</pre>
-        ${candidate.snapshot?.notice ? `<div class="answer-notice">${escapeHtml(candidate.snapshot.notice)}</div>` : ""}
-        <div class="rag-feedback-detail-grid">
-          <div><span class="muted">檢索狀態</span><strong>${escapeHtml(candidate.retrieval?.status || "—")}</strong></div>
-          <div><span class="muted">檢索筆數</span><strong>${formatNumber(candidate.retrieval?.hits || 0)}</strong></div>
-          <div><span class="muted">Top score</span><strong>${escapeHtml(candidate.retrieval?.top_score ?? "—")}</strong></div>
-          <div><span class="muted">LLM</span><strong>${escapeHtml(candidate.llm_model || "—")}</strong></div>
-        </div>
-        <div class="rag-feedback-triage-actions">
-          <button class="btn btn-primary btn-sm" type="button" data-review-action="mark" data-review-status="reviewed">${icon("check", 13)}<span>標記已檢視</span></button>
-          <button class="btn btn-secondary btn-sm" type="button" data-review-action="mark" data-review-status="dismissed"><span>略過</span></button>
-        </div>
-      </div>`
-    : "";
-  return `<div class="rag-feedback-review-queue">
-    <div class="rag-feedback-issues-head">
-      <div>
-        <div class="report-section-title">主動學習抽樣</div>
-        <p class="rag-feedback-issues-note">從尚未收到回饋的回答中，優先挑出降級、零命中、引用異常、rerank 異常與低分數邊界案例。</p>
-      </div>
-      <div class="rag-feedback-detail-head-actions">
-        <span class="badge badge-neutral badge-mono">${formatNumber(rows.length)} 筆</span>
-        <button class="btn btn-secondary btn-sm" type="button" data-feedback-action="refresh-review">${icon("refresh", 13)}<span>重新抽樣</span></button>
-      </div>
-    </div>
-    ${rows.length
-      ? `<div class="rag-feedback-review-list">${rows
-          .map(
-            (row) => `<button type="button" class="rag-feedback-review-row${candidate?.request_id === row.request_id ? " is-active" : ""}"
-              data-review-open="${escapeHtml(row.request_id)}">
-              <span class="rag-feedback-review-main">
-                <strong>${escapeHtml(questionExcerpt(row.question, 92))}</strong>
-                <small>${escapeHtml(row.answer_source || "—")} · ${escapeHtml(row.status || "—")} · ${escapeHtml(formatDateTime(row.created_at))}</small>
-              </span>
-              <span class="rag-feedback-review-risk">
-                <span class="badge badge-warn">風險 ${formatNumber(row.risk_score)}</span>
-                ${(row.reasons || []).slice(0, 2).map((reason) => `<span class="badge badge-neutral">${escapeHtml(reviewReasonLabel(reason))}</span>`).join("")}
-              </span>
-            </button>`,
-          )
-          .join("")}</div>`
-      : '<p class="cell-empty">目前沒有需要主動抽樣的案例。</p>'}
-    ${detail}
-  </div>`;
-}
-
 
 function renderIssuePanel(issues, filters) {
   const rows = Array.isArray(issues) ? issues : [];
@@ -268,35 +327,13 @@ function renderFilterForm(payload, filters) {
   const severities = payload?.severity_options || [];
   return `<form class="rag-feedback-filter" data-feedback-filter>
     <input type="hidden" name="issue_id" value="${escapeHtml(filterValue(filters, "issue_id"))}" />
-    <label>滿意度
-      <select name="sentiment" class="input">
+    <label>處理方式
+      <select name="disposition" class="input">
         <option value="">全部</option>
-        <option value="unsatisfied" ${filters.sentiment === "unsatisfied" ? "selected" : ""}>不滿意</option>
-        <option value="satisfied" ${filters.sentiment === "satisfied" ? "selected" : ""}>滿意</option>
-      </select>
-    </label>
-    <label>狀態
-      <select name="status" class="input">
-        <option value="">全部</option>
-        ${statuses.map((item) => `<option value="${escapeHtml(item.code)}" ${filters.status === item.code ? "selected" : ""}>${escapeHtml(item.label)}</option>`).join("")}
-      </select>
-    </label>
-    <label>原因
-      <select name="reason" class="input">
-        <option value="">全部</option>
-        ${reasons.map((item) => `<option value="${escapeHtml(item.code)}" ${filters.reason === item.code ? "selected" : ""}>${escapeHtml(item.label)}</option>`).join("")}
-      </select>
-    </label>
-    <label>嚴重度
-      <select name="severity" class="input">
-        <option value="">全部</option>
-        ${severities.map((item) => `<option value="${escapeHtml(item.code)}" ${filters.severity === item.code ? "selected" : ""}>${escapeHtml(item.label)}</option>`).join("")}
-      </select>
-    </label>
-    <label>錯誤階段
-      <select name="root_cause_stage" class="input">
-        <option value="">全部</option>
-        ${ROOT_CAUSE_OPTIONS.map(([code, label]) => `<option value="${code}" ${filters.root_cause_stage === code ? "selected" : ""}>${escapeHtml(label)}</option>`).join("")}
+        ${FILTER_DISPOSITION_OPTIONS.map(
+          ([code, label]) =>
+            `<option value="${code}" ${filters.disposition === code ? "selected" : ""}>${escapeHtml(label)}</option>`,
+        ).join("")}
       </select>
     </label>
     <label class="rag-feedback-filter-wide">關鍵字
@@ -314,6 +351,42 @@ function renderFilterForm(payload, filters) {
       <button class="btn btn-secondary btn-sm" type="button" data-feedback-action="experiment">${icon("sliders", 13)}<span>A/B 參數實驗</span></button>
       <button class="btn btn-secondary btn-sm" type="button" data-feedback-action="report">${icon("activity", 13)}<span>品質週報</span></button>
     </div>
+    <details class="rag-feedback-filter-advanced">
+      <summary>進階篩選：類型、狀態、原因、錯誤階段、嚴重度</summary>
+      <div class="rag-feedback-filter-advanced-body">
+        <label>類型
+          <select name="sentiment" class="input">
+            <option value="">全部</option>
+            <option value="unsatisfied" ${filters.sentiment === "unsatisfied" ? "selected" : ""}>意見回饋</option>
+            <option value="satisfied" ${filters.sentiment === "satisfied" ? "selected" : ""}>滿意（舊資料）</option>
+          </select>
+        </label>
+        <label>狀態
+          <select name="status" class="input">
+            <option value="">全部</option>
+            ${statuses.map((item) => `<option value="${escapeHtml(item.code)}" ${filters.status === item.code ? "selected" : ""}>${escapeHtml(item.label)}</option>`).join("")}
+          </select>
+        </label>
+        <label>原因
+          <select name="reason" class="input">
+            <option value="">全部</option>
+            ${reasons.map((item) => `<option value="${escapeHtml(item.code)}" ${filters.reason === item.code ? "selected" : ""}>${escapeHtml(item.label)}</option>`).join("")}
+          </select>
+        </label>
+        <label>嚴重度
+          <select name="severity" class="input">
+            <option value="">全部</option>
+            ${severities.map((item) => `<option value="${escapeHtml(item.code)}" ${filters.severity === item.code ? "selected" : ""}>${escapeHtml(item.label)}</option>`).join("")}
+          </select>
+        </label>
+        <label>錯誤階段
+          <select name="root_cause_stage" class="input">
+            <option value="">全部</option>
+            ${ROOT_CAUSE_OPTIONS.map(([code, label]) => `<option value="${code}" ${filters.root_cause_stage === code ? "selected" : ""}>${escapeHtml(label)}</option>`).join("")}
+          </select>
+        </label>
+      </div>
+    </details>
   </form>`;
 }
 
@@ -323,29 +396,50 @@ function renderList(payload, selectedId) {
     return emptyState({
       iconName: "message",
       title: "目前沒有符合條件的使用者回饋",
-      text: "RAG 回答下方的滿意度按鈕送出後，會在這裡出現可重現的快照。",
+      text: "RAG 回答下方的「意見回饋」送出後，會在這裡出現可重現的快照。",
     });
   }
   return `<div class="table-wrap">
     <table class="data-table is-compact rag-feedback-table">
       <thead><tr>
-        <th>時間</th><th>滿意度</th><th>原因</th><th>問題摘要</th>
-        <th>answer_source</th><th>狀態</th><th>嚴重度</th><th>可行動</th>
+        <th>時間</th><th>意見選項</th><th>問題摘要</th><th>問題類型</th>
+        <th>處理方式</th><th>OpenCode</th><th>嚴重度</th>
       </tr></thead>
       <tbody>
         ${rows
-          .map(
-            (row) => `<tr data-feedback-id="${row.id}" class="${Number(selectedId) === Number(row.id) ? "is-selected" : ""}">
+          .map((row) => {
+            const disposition = dispositionFor(row);
+            const dispositionTone =
+              disposition === "opencode"
+                ? "warning"
+                : disposition === "data"
+                  ? "info"
+                  : disposition === "dismiss"
+                    ? "neutral"
+                    : disposition === "record"
+                      ? "success"
+                      : "neutral";
+            return `<tr data-feedback-id="${row.id}" class="${Number(selectedId) === Number(row.id) ? "is-selected" : ""}">
               <td class="mono">${escapeHtml(formatDateTime(row.created_at))}</td>
-              <td>${row.sentiment === "satisfied" ? statusBadge("success", "滿意") : statusBadge("warning", "不滿意")}</td>
-              <td>${(row.reasons || []).map((code) => `<span class="badge badge-neutral">${escapeHtml(code)}</span>`).join(" ") || '<span class="cell-empty">—</span>'}</td>
+              <td>${(row.reasons || []).map((code) => `<span class="badge badge-neutral">${escapeHtml(reasonLabel(code))}</span>`).join(" ") || '<span class="cell-empty">—</span>'}</td>
               <td class="rag-feedback-question-cell">${escapeHtml(questionExcerpt(row.question))}</td>
-              <td class="mono">${escapeHtml(row.answer_source || "—")}</td>
-              <td>${statusBadge(STATUS_TONES[row.status] || "neutral", STATUS_LABELS[row.status] || row.status || "—")}</td>
+              <td>${escapeHtml(problemTypeLabel(problemTypeFor(row)))}</td>
+              <td>${statusBadge(dispositionTone, dispositionLabel(disposition))}</td>
+              <td>${statusBadge(
+                row.opencode_state === "accepted"
+                  ? "success"
+                  : row.opencode_state === "rejected"
+                    ? "failed"
+                    : ["delivered", "verifying"].includes(row.opencode_state)
+                      ? "warning"
+                      : "neutral",
+                OPENCODE_STATE_LABELS[row.opencode_state] ||
+                  row.opencode_state ||
+                  "未標記",
+              )}</td>
               <td>${escapeHtml(SEVERITY_LABELS[row.severity] || row.severity || "—")}</td>
-              <td>${row.actionable ? statusBadge("success", "是") : statusBadge("neutral", "否")}</td>
-            </tr>`,
-          )
+            </tr>`;
+          })
           .join("")}
       </tbody>
     </table>
@@ -627,8 +721,8 @@ function renderQualityReport(report) {
     </div>
     <div class="report-section">
       <div class="metric-grid quality-coverage-grid rag-feedback-report-metrics">
-        <div class="metric-card"><div class="metric-label">回饋</div><div class="metric-value">${formatNumber(totals.feedback || 0)}</div><div class="metric-desc">不滿意 ${formatNumber(totals.unsatisfied || 0)}</div></div>
-        <div class="metric-card"><div class="metric-label">不滿意率</div><div class="metric-value">${totals.unsatisfied_rate == null ? "—" : `${Number(totals.unsatisfied_rate).toFixed(1)}%`}</div><div class="metric-desc">前期 ${totals.previous_unsatisfied_rate == null ? "—" : `${Number(totals.previous_unsatisfied_rate).toFixed(1)}%`}</div></div>
+        <div class="metric-card"><div class="metric-label">回饋</div><div class="metric-value">${formatNumber(totals.feedback || 0)}</div><div class="metric-desc">意見 ${formatNumber(totals.unsatisfied || 0)}</div></div>
+        <div class="metric-card"><div class="metric-label">意見率</div><div class="metric-value">${totals.unsatisfied_rate == null ? "—" : `${Number(totals.unsatisfied_rate).toFixed(1)}%`}</div><div class="metric-desc">前期 ${totals.previous_unsatisfied_rate == null ? "—" : `${Number(totals.previous_unsatisfied_rate).toFixed(1)}%`}</div></div>
         <div class="metric-card"><div class="metric-label">可行動</div><div class="metric-value">${formatNumber(totals.actionable || 0)}</div><div class="metric-desc">待處理 ${formatNumber(totals.untriaged_actionable || 0)}</div></div>
         <div class="metric-card"><div class="metric-label">Issue</div><div class="metric-value">${formatNumber(totals.open_issues || 0)}</div><div class="metric-desc">未結案</div></div>
         <div class="metric-card"><div class="metric-label">待審抽樣</div><div class="metric-value">${formatNumber(totals.unreviewed_reviews || 0)}</div><div class="metric-desc">主動學習佇列</div></div>
@@ -710,7 +804,7 @@ function renderIssueDetail(detail) {
     <div class="report-section">
       <div class="metric-grid quality-coverage-grid rag-feedback-issue-metrics">
         <div class="metric-card"><div class="metric-label">關聯回饋</div><div class="metric-value">${formatNumber(feedback.length)}</div></div>
-        <div class="metric-card"><div class="metric-label">不滿意</div><div class="metric-value">${formatNumber(feedback.filter((row) => row.sentiment === "unsatisfied").length)}</div></div>
+        <div class="metric-card"><div class="metric-label">意見</div><div class="metric-value">${formatNumber(feedback.filter((row) => row.sentiment === "unsatisfied").length)}</div></div>
         <div class="metric-card"><div class="metric-label">待處理</div><div class="metric-value">${formatNumber(feedback.filter((row) => row.status === "new").length)}</div></div>
         <div class="metric-card"><div class="metric-label">已解決</div><div class="metric-value">${formatNumber(feedback.filter((row) => row.status === "resolved").length)}</div></div>
       </div>
@@ -808,6 +902,183 @@ function renderConversationTimeline(conversation) {
   </div>`;
 }
 
+function renderTriageForm(detail, issues = []) {
+  const disposition = dispositionFor(detail);
+  const problemType = problemTypeFor(detail);
+  const locked = ["batched", "delivered", "verifying", "accepted"].includes(
+    String(detail.opencode_state || ""),
+  );
+  const batchRef = detail.opencode_batch_code
+    ? `批次 ${detail.opencode_batch_code}`
+    : detail.opencode_batch_id
+      ? `批次 #${detail.opencode_batch_id}`
+      : "批次";
+  const expectedMode =
+    detail.expected_answer_mode &&
+    detail.expected_answer_mode !== "unknown"
+      ? detail.expected_answer_mode
+      : "unknown";
+  const expectedRefusal = detail.expected_refusal || "unspecified";
+  return `<div class="report-section rag-feedback-triage-section">
+    <div class="rag-feedback-triage-head">
+      <div>
+        <div class="report-section-title">管理者批注</div>
+        <p class="rag-feedback-triage-note">先判斷處理方式與問題類型，再寫下「應該怎麼改」與驗收標準；根因交由 OpenCode 診斷，不需要管理者預判。</p>
+      </div>
+      <span class="badge badge-neutral">${escapeHtml(
+        OPENCODE_STATE_LABELS[detail.opencode_state] ||
+          detail.opencode_state ||
+          "未標記",
+      )}</span>
+    </div>
+    ${
+      locked
+        ? `<div class="rag-feedback-triage-locked">此回饋已凍結於 ${escapeHtml(
+            batchRef,
+          )}（${escapeHtml(
+            OPENCODE_STATE_LABELS[detail.opencode_state] ||
+              detail.opencode_state,
+          )}），批注規格不可再修改。請至「Opencode工作驗收」退回後再修改。</div>`
+        : ""
+    }
+    <form class="rag-feedback-triage rag-feedback-triage-simple" data-feedback-triage>
+      <fieldset class="rag-feedback-choice-group rag-feedback-triage-wide">
+        <legend>處理方式</legend>
+        <div class="rag-feedback-choice-options">
+          ${DISPOSITION_OPTIONS.map(
+            ([code, label, hint]) =>
+              `<label class="rag-feedback-choice-pill" title="${escapeHtml(hint)}">
+                <input type="radio" name="disposition" value="${code}" ${disposition === code ? "checked" : ""} />
+                <span>${escapeHtml(label)}</span>
+              </label>`,
+          ).join("")}
+        </div>
+      </fieldset>
+      <fieldset class="rag-feedback-choice-group rag-feedback-triage-wide">
+        <legend>問題類型</legend>
+        <div class="rag-feedback-choice-options">
+          ${PROBLEM_TYPE_OPTIONS.map(
+            ([code, label, config]) =>
+              `<label class="rag-feedback-choice-pill" title="${escapeHtml(
+                `root cause 預設：${config.root_cause_stage}`,
+              )}">
+                <input type="radio" name="problem_type" value="${code}" ${problemType === code ? "checked" : ""} />
+                <span>${escapeHtml(label)}</span>
+              </label>`,
+          ).join("")}
+        </div>
+      </fieldset>
+      <div class="rag-feedback-triage-row rag-feedback-triage-wide">
+        <fieldset class="rag-feedback-choice-group">
+          <legend>嚴重度</legend>
+          <div class="rag-feedback-choice-options">
+            ${["low", "medium", "high"]
+              .map(
+                (severity) =>
+                  `<label class="rag-feedback-choice-pill">
+                    <input type="radio" name="severity" value="${severity}" ${(detail.severity || "medium") === severity ? "checked" : ""} />
+                    <span>${escapeHtml(SEVERITY_LABELS[severity] || severity)}</span>
+                  </label>`,
+              )
+              .join("")}
+          </div>
+        </fieldset>
+      </div>
+      <label class="rag-feedback-triage-wide">應該怎麼改（expected_behavior）
+        <textarea class="input" name="expected_behavior" rows="3" maxlength="4000"
+          placeholder="請描述：①應引用什麼 ②不應出現什麼 ③回答應包含的重點">${escapeHtml(detail.expected_behavior || "")}</textarea>
+      </label>
+      <label class="rag-feedback-triage-wide" data-opencode-criteria ${disposition === "opencode" ? "" : "hidden"}>驗收標準（每行一條；選「交由 OpenCode」時至少一條）
+        <textarea class="input" name="acceptance_criteria" rows="3" maxlength="4000"
+          placeholder="例：必須引用金融消費者保護法第 13 條&#10;必須區分申訴與評議程序">${escapeHtml((detail.acceptance_criteria || []).join("\n"))}</textarea>
+      </label>
+      <details class="rag-feedback-triage-advanced">
+        <summary>進階設定：來源、回答模式、日期、問題群組、根因</summary>
+        <div class="rag-feedback-triage-advanced-body">
+          <label>回饋範圍
+            <select class="input" name="feedback_scope">
+              <option value="turn" ${(detail.feedback_scope || "turn") === "turn" ? "selected" : ""}>這一輪回答</option>
+              <option value="conversation" ${detail.feedback_scope === "conversation" ? "selected" : ""}>整段對話</option>
+            </select>
+          </label>
+          <label>預期回答模式
+            <select class="input" name="expected_answer_mode">
+              ${ANSWER_MODE_OPTIONS.map(
+                ([code, label]) =>
+                  `<option value="${code}" ${expectedMode === code ? "selected" : ""}>${escapeHtml(label)}</option>`,
+              ).join("")}
+            </select>
+          </label>
+          <label>預期拒答
+            <select class="input" name="expected_refusal">
+              ${EXPECTED_REFUSAL_OPTIONS.map(
+                ([code, label]) =>
+                  `<option value="${code}" ${expectedRefusal === code ? "selected" : ""}>${escapeHtml(label)}</option>`,
+              ).join("")}
+            </select>
+          </label>
+          <label>預期日期起
+            <input class="input" type="date" name="expected_date_from" value="${escapeHtml(detail.expected_date_from || "")}" />
+          </label>
+          <label>預期日期迄
+            <input class="input" type="date" name="expected_date_to" value="${escapeHtml(detail.expected_date_to || "")}" />
+          </label>
+          <label>必要來源（每行一筆）
+            <textarea class="input" name="required_sources" rows="2" maxlength="4000"
+              placeholder="例：金融消費者保護法 第 13 條（現行版本）">${escapeHtml((detail.required_sources || []).join("\n"))}</textarea>
+          </label>
+          <label>禁止來源（每行一筆）
+            <textarea class="input" name="forbidden_sources" rows="2" maxlength="4000"
+              placeholder="例：舊版條文、無關判決">${escapeHtml((detail.forbidden_sources || []).join("\n"))}</textarea>
+          </label>
+          <label>根因假設（選填）
+            <textarea class="input" name="root_cause_hypothesis" rows="2" maxlength="4000"
+              placeholder="例：法規版本 filter 未套用。">${escapeHtml(detail.root_cause_hypothesis || "")}</textarea>
+          </label>
+          <label>人工確認的正確答案（僅驗收參考，不會進 OpenCode handoff）
+            <textarea class="input" name="correct_answer" rows="3" maxlength="4000"
+              placeholder="例：金融消費者保護法第 13 條：……">${escapeHtml(detail.correct_answer || "")}</textarea>
+          </label>
+          <label>問題群組
+            <select class="input" name="issue_id">
+              <option value="">未分類</option>
+              ${issues
+                .map(
+                  (issue) =>
+                    `<option value="${issue.id}" ${Number(detail.issue_id) === Number(issue.id) ? "selected" : ""}>#${issue.id} ${escapeHtml(issue.title)}（${formatNumber(issue.feedback_count || 0)} 筆）</option>`,
+                )
+                .join("")}
+            </select>
+          </label>
+          <label>建立新群組
+            <input class="input" type="text" name="new_issue_title" maxlength="300" placeholder="例：近二年日期 filter 未套用" />
+          </label>
+          <button class="btn btn-secondary btn-sm" type="button" data-feedback-action="create-issue" data-feedback-id="${detail.id}">
+            ${icon("plus", 13)}<span>建立並連結</span>
+          </button>
+        </div>
+      </details>
+      <label class="rag-feedback-triage-wide">審查備註（僅管理者可見）
+        <textarea class="input" name="review_comment" rows="2" maxlength="4000"
+          placeholder="例：已確認是引用條號錯誤；完成後回填 PR。">${escapeHtml(detail.review_comment || "")}</textarea>
+      </label>
+      <div class="rag-feedback-triage-actions">
+        <button class="btn btn-primary btn-sm" type="submit" ${locked ? "disabled" : ""}>${icon("check", 13)}<span>儲存批注</span></button>
+        <button class="btn btn-secondary btn-sm" type="button"
+          data-feedback-action="rerun" data-feedback-id="${detail.id}">
+          ${icon("refresh", 13)}<span>用目前系統重跑</span>
+        </button>
+        <button class="btn btn-secondary btn-sm" type="button"
+          data-feedback-action="promote" data-feedback-id="${detail.id}"
+          ${detail.linked_question_id || !detail.actionable || !String(detail.expected_behavior || "").trim() ? "disabled" : ""}
+          title="${detail.linked_question_id ? "已建立題庫 draft" : "需先標記可行動並填寫 expected_behavior"}">
+          ${icon("plus", 13)}<span>${detail.linked_question_id ? `已建立題庫 draft #${detail.linked_question_id}` : "建立題庫 draft"}</span>
+        </button>
+      </div>
+    </form>
+  </div>`;
+}
+
 function renderDetail(detail, issues = []) {
   const snapshot = detail?.snapshot || {};
   const flow = snapshot.pipeline_flow;
@@ -818,16 +1089,21 @@ function renderDetail(detail, issues = []) {
       })
     : "";
   const events = Array.isArray(detail?.events) ? detail.events : [];
+  const conversationTimeline = renderConversationTimeline(detail?.conversation);
   const feedbackBlock = `<div class="report-section rag-feedback-priority">
       <div class="rag-feedback-priority-head">
-        <span class="report-section-title">使用者回饋 · 最優先檢視</span>
-        ${detail.sentiment === "satisfied" ? statusBadge("success", "滿意") : statusBadge("warning", "不滿意")}
+        <span class="report-section-title">意見回饋 · 最優先檢視</span>
+        ${statusBadge(detail.sentiment === "satisfied" ? "success" : "warning", SENTIMENT_LABELS[detail.sentiment] || "意見")}
       </div>
       <div class="rag-feedback-user-reasons">
         <span class="badge badge-neutral">${detail.feedback_scope === "conversation" ? "整段對話" : "這一輪回答"}</span>
-        ${(detail.reasons || []).map((code) => `<span class="badge badge-warn">${escapeHtml(code)}</span>`).join(" ") || '<span class="cell-empty">沒有選原因</span>'}
+        ${(detail.reasons || []).map((code) => `<span class="badge badge-warn">${escapeHtml(reasonLabel(code))}</span>`).join(" ") || '<span class="cell-empty">沒有選意見選項</span>'}
       </div>
-      ${detail.comment ? `<blockquote class="rag-feedback-comment-view">${escapeHtml(detail.comment)}</blockquote>` : '<p class="cell-empty">沒有留言。</p>'}
+      ${detail.comment ? `<blockquote class="rag-feedback-comment-view">${escapeHtml(detail.comment)}</blockquote>` : '<p class="cell-empty">沒有意見內容。</p>'}
+      ${detail.user_answer ? `<div class="rag-feedback-user-answer">
+        <div class="rag-feedback-user-answer-label">建議的新答案（使用者意見，未經驗證；僅作題庫草稿）</div>
+        <pre>${escapeHtml(detail.user_answer)}</pre>
+      </div>` : ""}
     </div>`;
   return `<section class="report-card rag-feedback-detail" data-feedback-detail="${detail.id}">
     ${feedbackBlock}
@@ -838,16 +1114,32 @@ function renderDetail(detail, issues = []) {
         <div class="report-sub">送出時間 ${escapeHtml(formatDateTime(detail.created_at))} · revision ${formatNumber(detail.revision)} · request_id <span class="mono">${escapeHtml(detail.request_id)}</span></div>
       </div>
       <div class="rag-feedback-detail-head-actions">
-        ${detail.sentiment === "satisfied" ? statusBadge("success", "滿意") : statusBadge("warning", "不滿意")}
-        ${statusBadge(STATUS_TONES[detail.status] || "neutral", STATUS_LABELS[detail.status] || detail.status)}
+        ${statusBadge(detail.sentiment === "satisfied" ? "success" : "warning", SENTIMENT_LABELS[detail.sentiment] || "意見")}
+        ${statusBadge("neutral", dispositionLabel(dispositionFor(detail)))}
+        ${
+          detail.opencode_state && detail.opencode_state !== "none"
+            ? statusBadge(
+                detail.opencode_state === "accepted"
+                  ? "success"
+                  : detail.opencode_state === "rejected"
+                    ? "failed"
+                    : "warning",
+                OPENCODE_STATE_LABELS[detail.opencode_state] ||
+                  detail.opencode_state,
+              )
+            : ""
+        }
         ${detail.issue ? statusBadge("info", `Issue #${detail.issue.id}`) : ""}
         ${detail.linked_question_id ? statusBadge("info", `題庫 #${detail.linked_question_id}`) : ""}
       </div>
     </div>
+    ${renderTriageForm(detail, issues)}
     <div class="report-section">
       <div class="rag-feedback-detail-grid">
         <div><span class="muted">answer_source</span><strong>${escapeHtml(detail.answer_source || "—")}</strong></div>
         <div><span class="muted">LLM</span><strong>${escapeHtml(detail.llm_model || "—")}</strong></div>
+        <div><span class="muted">Embedding</span><strong>${escapeHtml(detail.embedding_model || "—")}</strong></div>
+        <div><span class="muted">Reranker</span><strong>${escapeHtml(detail.reranker_model || "—")}</strong></div>
         <div><span class="muted">耗時</span><strong>${escapeHtml(formatDuration(detail.duration_ms || 0))}</strong></div>
         <div><span class="muted">可編輯至</span><strong>${escapeHtml(formatDateTime(detail.editable_until))}</strong></div>
         <div><span class="muted">題庫 draft</span><strong>${detail.linked_question_id ? `#${detail.linked_question_id} · pending_review` : "尚未建立"}</strong></div>
@@ -862,8 +1154,22 @@ function renderDetail(detail, issues = []) {
       </div>
       ${renderCitations(snapshot, detail)}
     </div>
-    ${renderConversationTimeline(detail.conversation)}
-    ${waterfall ? `<div class="report-section"><div class="report-section-title">Pipeline 快照</div><div class="rag-process-body">${waterfall}</div></div>` : ""}
+    ${
+      conversationTimeline
+        ? `<details class="rag-feedback-raw rag-feedback-conversation-collapse">
+            <summary>對話時間線</summary>
+            ${conversationTimeline}
+          </details>`
+        : ""
+    }
+    ${
+      waterfall
+        ? `<details class="rag-feedback-raw rag-feedback-pipeline-collapse">
+            <summary>Pipeline 快照</summary>
+            <div class="rag-process-body">${waterfall}</div>
+          </details>`
+        : ""
+    }
     <div class="report-section">
       <details class="rag-feedback-raw">
         <summary>Retrieval、決策與系統版本</summary>
@@ -873,139 +1179,6 @@ function renderDetail(detail, issues = []) {
         <summary>回饋事件 ${events.length} 筆</summary>
         <pre>${escapeHtml(JSON.stringify(events, null, 2))}</pre>
       </details>
-    </div>
-    <div class="report-section">
-      <div class="report-section-title">管理者 triage</div>
-      <form class="rag-feedback-triage" data-feedback-triage>
-        <div class="rag-feedback-choice-row rag-feedback-triage-wide">
-          <fieldset class="rag-feedback-choice-group">
-            <legend>回饋範圍</legend>
-            <div class="rag-feedback-choice-options">
-              ${[["turn", "這一輪回答"], ["conversation", "整段對話"]].map(([code, label]) => `<label class="rag-feedback-choice-pill">
-                <input type="radio" name="feedback_scope" value="${code}" ${(detail.feedback_scope || "turn") === code ? "checked" : ""} />
-                <span>${escapeHtml(label)}</span>
-              </label>`).join("")}
-            </div>
-          </fieldset>
-        </div>
-        <div class="rag-feedback-choice-row rag-feedback-triage-wide">
-          <fieldset class="rag-feedback-choice-group">
-            <legend>狀態</legend>
-            <div class="rag-feedback-choice-options">
-              ${["new", "triaged", "planned", "resolved", "dismissed"].map((status) => `<label class="rag-feedback-choice-pill">
-                <input type="radio" name="status" value="${status}" ${detail.status === status ? "checked" : ""} />
-                <span>${escapeHtml(STATUS_LABELS[status] || status)}</span>
-              </label>`).join("")}
-            </div>
-          </fieldset>
-        </div>
-        <div class="rag-feedback-choice-row rag-feedback-triage-wide">
-          <fieldset class="rag-feedback-choice-group">
-            <legend>嚴重度</legend>
-            <div class="rag-feedback-choice-options">
-              ${["low", "medium", "high"].map((severity) => `<label class="rag-feedback-choice-pill">
-                <input type="radio" name="severity" value="${severity}" ${detail.severity === severity ? "checked" : ""} />
-                <span>${escapeHtml(SEVERITY_LABELS[severity] || severity)}</span>
-              </label>`).join("")}
-            </div>
-          </fieldset>
-          <label class="rag-feedback-filter-check">
-            <input type="checkbox" name="actionable" ${detail.actionable ? "checked" : ""} />
-            <span>可行動 / 轉 regression</span>
-          </label>
-        </div>
-        <div class="rag-feedback-choice-row rag-feedback-triage-wide">
-          <fieldset class="rag-feedback-choice-group">
-            <legend>主要錯誤階段</legend>
-            <div class="rag-feedback-choice-options">
-              ${ROOT_CAUSE_OPTIONS.map(([code, label]) => `<label class="rag-feedback-choice-pill">
-                <input type="radio" name="root_cause_stage" value="${code}" ${detail.root_cause_stage === code ? "checked" : ""} />
-                <span>${escapeHtml(label)}</span>
-              </label>`).join("")}
-            </div>
-          </fieldset>
-        </div>
-        <div class="rag-feedback-choice-row rag-feedback-triage-wide">
-          <fieldset class="rag-feedback-choice-group">
-            <legend>預期回答模式</legend>
-            <div class="rag-feedback-choice-options">
-              ${ANSWER_MODE_OPTIONS.map(([code, label]) => `<label class="rag-feedback-choice-pill">
-                <input type="radio" name="expected_answer_mode" value="${code}" ${detail.expected_answer_mode === code ? "checked" : ""} />
-                <span>${escapeHtml(label)}</span>
-              </label>`).join("")}
-            </div>
-          </fieldset>
-        </div>
-        <div class="rag-feedback-attribution rag-feedback-triage-wide">
-          <label>預期日期起
-            <input class="input" type="date" name="expected_date_from" value="${escapeHtml(detail.expected_date_from || "")}" />
-          </label>
-          <label>預期日期迄
-            <input class="input" type="date" name="expected_date_to" value="${escapeHtml(detail.expected_date_to || "")}" />
-          </label>
-        </div>
-        <div class="rag-feedback-issue-link rag-feedback-triage-wide">
-          <label>問題群組
-            <select class="input" name="issue_id">
-              <option value="">未分類</option>
-              ${issues.map((issue) => `<option value="${issue.id}" ${Number(detail.issue_id) === Number(issue.id) ? "selected" : ""}>#${issue.id} ${escapeHtml(issue.title)}（${formatNumber(issue.feedback_count || 0)} 筆）</option>`).join("")}
-            </select>
-          </label>
-          <label>建立新群組
-            <input class="input" type="text" name="new_issue_title" maxlength="300" placeholder="例：近二年日期 filter 未套用" />
-          </label>
-          <button class="btn btn-secondary btn-sm" type="button" data-feedback-action="create-issue" data-feedback-id="${detail.id}">
-            ${icon("plus", 13)}<span>建立並連結</span>
-          </button>
-        </div>
-        <div class="rag-feedback-choice-row rag-feedback-triage-wide">
-          <fieldset class="rag-feedback-choice-group">
-            <legend>答案判定</legend>
-            <div class="rag-feedback-choice-options">
-              ${ANSWER_VERDICT_OPTIONS.map(([code, label]) => `<label class="rag-feedback-choice-pill">
-                <input type="radio" name="answer_verdict" value="${code}" ${detail.answer_verdict === code ? "checked" : ""} />
-                <span>${escapeHtml(label)}</span>
-              </label>`).join("")}
-            </div>
-          </fieldset>
-        </div>
-        <div class="rag-feedback-choice-row rag-feedback-triage-wide">
-          <fieldset class="rag-feedback-choice-group">
-            <legend>預期拒答判定</legend>
-            <div class="rag-feedback-choice-options">
-              ${EXPECTED_REFUSAL_OPTIONS.map(([code, label]) => `<label class="rag-feedback-choice-pill">
-                <input type="radio" name="expected_refusal" value="${code}" ${detail.expected_refusal === code ? "checked" : ""} />
-                <span>${escapeHtml(label)}</span>
-              </label>`).join("")}
-            </div>
-          </fieldset>
-          <label class="rag-feedback-filter-check">
-            <input type="checkbox" name="citation_missing" ${detail.citation_verdicts?.missing ? "checked" : ""} />
-            <span>有應該引用但漏掉的來源</span>
-          </label>
-        </div>
-        <label class="rag-feedback-triage-wide">人工建議 Agent 修正的方向 prompt（會進 Agent JSONL，不含原始留言）
-          <textarea class="input" name="expected_behavior" rows="3" maxlength="4000"
-            placeholder="例：近二年查詢必須顯示實際日期範圍，且只引用該範圍內的判決；查無資料時明確說明，不要生成判決清單。">${escapeHtml(detail.expected_behavior || "")}</textarea>
-        </label>
-        <label class="rag-feedback-triage-wide">審查備註（僅管理者可見）
-          <textarea class="input" name="review_comment" rows="3" maxlength="4000"
-            placeholder="例：已確認是引用條號錯誤；交由 #123 修正，完成後回填 PR。">${escapeHtml(detail.review_comment || "")}</textarea>
-        </label>
-        <div class="rag-feedback-triage-actions">
-          <button class="btn btn-primary btn-sm" type="submit">${icon("check", 13)}<span>儲存 triage</span></button>
-          <button class="btn btn-secondary btn-sm" type="button"
-            data-feedback-action="rerun" data-feedback-id="${detail.id}">
-            ${icon("refresh", 13)}<span>用目前系統重跑</span>
-          </button>
-          <button class="btn btn-secondary btn-sm" type="button"
-            data-feedback-action="promote" data-feedback-id="${detail.id}"
-            ${detail.linked_question_id || !detail.actionable || !String(detail.expected_behavior || "").trim() ? "disabled" : ""}
-            title="${detail.linked_question_id ? "已建立題庫 draft" : "需先標記可行動並填寫人工建議 Agent 修正方向的 prompt"}">
-            ${icon("plus", 13)}<span>${detail.linked_question_id ? `已建立題庫 draft #${detail.linked_question_id}` : "建立題庫 draft"}</span>
-          </button>
-        </div>
-      </form>
     </div>
   </section>`;
 }
@@ -1021,8 +1194,6 @@ export function createFeedbackController(container, { onStats } = {}) {
   let evaluation = null;
   let experiment = null;
   let qualityReport = null;
-  let reviewQueue = [];
-  let reviewCandidate = null;
   let issueDetail = null;
   let disposed = false;
 
@@ -1036,12 +1207,11 @@ export function createFeedbackController(container, { onStats } = {}) {
         <div class="report-title-group">
           <div class="report-kicker">USER FEEDBACK</div>
           <div class="report-title">使用者回饋</div>
-          <div class="report-sub">只顯示 server-side snapshot；原始留言僅供管理者檢視，代理匯出不含留言。</div>
+          <div class="report-sub">顯示使用者送出的意見選項、內容與 server-side snapshot；原始意見僅供管理者檢視，代理匯出不含留言。</div>
         </div>
         <button class="btn btn-secondary btn-sm" type="button" data-feedback-action="refresh">${icon("refresh", 13)}<span>重新整理</span></button>
       </div>
       <div class="report-section" data-feedback-stats></div>
-      <div class="report-section" data-feedback-review-queue></div>
       <div class="report-section" data-feedback-issues></div>
       <div data-feedback-issue-detail-slot></div>
       <div class="report-section" data-feedback-filter-slot></div>
@@ -1056,9 +1226,6 @@ export function createFeedbackController(container, { onStats } = {}) {
   const render = () => {
     if (!payload || disposed) return;
     const statsBox = container.querySelector("[data-feedback-stats]");
-    const reviewBox = container.querySelector(
-      "[data-feedback-review-queue]",
-    );
     const issueBox = container.querySelector("[data-feedback-issues]");
     const issueDetailBox = container.querySelector(
       "[data-feedback-issue-detail-slot]",
@@ -1076,12 +1243,6 @@ export function createFeedbackController(container, { onStats } = {}) {
     );
     const detailBox = container.querySelector("[data-feedback-detail-slot]");
     if (statsBox) statsBox.innerHTML = renderStats(payload.stats || {});
-    if (reviewBox) {
-      reviewBox.innerHTML = renderReviewQueue(
-        reviewQueue,
-        reviewCandidate,
-      );
-    }
     if (issueBox) issueBox.innerHTML = renderIssuePanel(issues, filters);
     if (issueDetailBox) {
       issueDetailBox.innerHTML = renderIssueDetail(issueDetail);
@@ -1103,16 +1264,6 @@ export function createFeedbackController(container, { onStats } = {}) {
         : "";
     }
     notifyStats(payload.stats || {});
-  };
-
-  const loadReviewQueue = async () => {
-    try {
-      const data = await api.ragReviewQueue({ limit: 10 });
-      reviewQueue = Array.isArray(data?.candidates) ? data.candidates : [];
-    } catch (error) {
-      reviewQueue = [];
-    }
-    if (!disposed) render();
   };
 
   const loadIssues = async () => {
@@ -1172,12 +1323,23 @@ export function createFeedbackController(container, { onStats } = {}) {
       root_cause_stage: String(data.get("root_cause_stage") || ""),
       keyword: String(data.get("keyword") || "").trim(),
       actionable: data.get("actionable") ? "1" : "",
+      disposition: String(data.get("disposition") || ""),
     };
     evaluation = null;
     experiment = null;
     issueDetail = null;
     page = 1;
   };
+
+  container.addEventListener("change", (event) => {
+    const disposition = event.target.closest?.(
+      '[data-feedback-triage] input[name="disposition"]',
+    );
+    if (!disposition) return;
+    const triage = disposition.closest("[data-feedback-triage]");
+    const criteria = triage?.querySelector("[data-opencode-criteria]");
+    if (criteria) criteria.hidden = disposition.value !== "opencode";
+  });
 
   container.addEventListener("submit", async (event) => {
     const filterForm = event.target.closest("[data-feedback-filter]");
@@ -1244,17 +1406,128 @@ export function createFeedbackController(container, { onStats } = {}) {
           const key = String(select.dataset.citationKey || "").trim();
           if (verdict && key) citationVerdicts[key] = verdict;
         });
-      if (data.get("citation_missing")) citationVerdicts.missing = true;
+      const textLines = (name) =>
+        String(data.get(name) || "")
+          .split("\n")
+          .map((value) => value.trim())
+          .filter(Boolean)
+          .slice(0, 20);
+      const disposition = String(data.get("disposition") || "pending");
+      const problemType = String(data.get("problem_type") || "");
+      if (
+        !["pending", "dismiss"].includes(disposition) &&
+        !problemType
+      ) {
+        toast("請先選擇問題類型，不要直接沿用系統猜測。", "warn", 5200);
+        triageForm
+          .querySelector('input[name="problem_type"]')
+          ?.focus();
+        return;
+      }
+      if (problemType === "data_quality" && disposition === "opencode") {
+        toast(
+          "資料本身有問題請選「資料問題」，不要交給 OpenCode 批次。",
+          "warn",
+          5200,
+        );
+        return;
+      }
+      const expectedBehavior = String(
+        data.get("expected_behavior") || "",
+      ).trim();
+      const acceptanceCriteria = textLines("acceptance_criteria");
+      const requiredSources = textLines("required_sources");
+      const hasWrongCitation = Object.values(citationVerdicts).includes(
+        "wrong",
+      );
+      if (
+        problemType === "citation" &&
+        !hasWrongCitation &&
+        !requiredSources.length
+      ) {
+        toast(
+          "引用問題請先在上方標註來源判定，或填寫必要來源。",
+          "warn",
+          5200,
+        );
+        const citationSelect = container.querySelector(
+          "[data-citation-verdict]",
+        );
+        if (citationSelect) citationSelect.focus();
+        else
+          triageForm
+            .querySelector('textarea[name="required_sources"]')
+            ?.focus();
+        return;
+      }
+      if (disposition === "opencode" && !expectedBehavior) {
+        toast("選「交由 OpenCode」時，請填寫「應該怎麼改」。", "warn", 5200);
+        triageForm
+          .querySelector('textarea[name="expected_behavior"]')
+          ?.focus();
+        return;
+      }
+      if (disposition === "opencode" && !acceptanceCriteria.length) {
+        toast("選「交由 OpenCode」時，請至少填一條驗收標準。", "warn", 5200);
+        triageForm
+          .querySelector('textarea[name="acceptance_criteria"]')
+          ?.focus();
+        return;
+      }
+      const config = problemTypeConfig(problemType);
+      const isData =
+        disposition === "data" || problemType === "data_quality";
+      const isOpenCode = disposition === "opencode" && !isData;
+      const status = isOpenCode
+        ? "planned"
+        : disposition === "dismiss"
+          ? "dismissed"
+          : disposition === "pending"
+            ? "new"
+            : "triaged";
+      const hasProblemType = Boolean(problemType);
+      const correctionType = !hasProblemType
+        ? detail.correction_type || "unknown"
+        : isData
+          ? "data_quality"
+          : problemType === "citation"
+            ? hasWrongCitation
+              ? "wrong_citation"
+              : "missing_citation"
+            : config.correction_type;
+      const correctionScope = !hasProblemType
+        ? detail.correction_scope || "engine"
+        : isData
+          ? "data"
+          : config.correction_scope;
+      citationVerdicts.missing = requiredSources.length > 0;
       const button = triageForm.querySelector('button[type="submit"]');
       setBusy(button, true, "儲存中…");
       try {
         detail = await api.ragFeedbackUpdate(detail.id, {
-          status: String(data.get("status") || ""),
-          severity: String(data.get("severity") || ""),
-          actionable: Boolean(data.get("actionable")),
-          expected_behavior: String(data.get("expected_behavior") || ""),
-          root_cause_stage: String(data.get("root_cause_stage") || "unknown"),
-          answer_verdict: String(data.get("answer_verdict") || "unknown"),
+          status,
+          severity: String(data.get("severity") || "medium"),
+          actionable:
+            isOpenCode ||
+            (disposition === "record" && Boolean(expectedBehavior)),
+          expected_behavior: expectedBehavior,
+          correction_type: correctionType,
+          correction_scope: correctionScope,
+          scope_confidence: detail.scope_confidence ?? null,
+          required_sources: requiredSources,
+          forbidden_sources: textLines("forbidden_sources"),
+          acceptance_criteria: acceptanceCriteria,
+          root_cause_hypothesis: String(
+            data.get("root_cause_hypothesis") || "",
+          ),
+          correct_answer: String(data.get("correct_answer") || ""),
+          opencode_requested: isOpenCode,
+          root_cause_stage: hasProblemType
+            ? config.root_cause_stage
+            : detail.root_cause_stage || "unknown",
+          answer_verdict: hasProblemType
+            ? config.answer_verdict
+            : detail.answer_verdict || "unknown",
           expected_answer_mode: String(
             data.get("expected_answer_mode") || "unknown",
           ),
@@ -1393,11 +1666,6 @@ export function createFeedbackController(container, { onStats } = {}) {
         } finally {
           setBusy(actionButton, false);
         }
-        return;
-      }
-      if (action === "refresh-review") {
-        await loadReviewQueue();
-        toast("已重新抽樣。", "ok", 3200);
         return;
       }
       if (action === "create-issue") {
@@ -1540,44 +1808,6 @@ export function createFeedbackController(container, { onStats } = {}) {
       await loadDetail(issueFeedback.dataset.issueFeedbackOpen);
       return;
     }
-    const reviewAction = event.target.closest("[data-review-action]");
-    if (reviewAction) {
-      const action = reviewAction.dataset.reviewAction;
-      if (action === "close") {
-        reviewCandidate = null;
-        render();
-        return;
-      }
-      if (action === "mark" && reviewCandidate) {
-        setBusy(reviewAction, true, "儲存中…");
-        try {
-          await api.ragReviewMark(reviewCandidate.request_id, {
-            status: reviewAction.dataset.reviewStatus || "reviewed",
-          });
-          reviewCandidate = null;
-          await loadReviewQueue();
-          render();
-          toast("已更新主動抽樣狀態。", "ok", 4200);
-        } catch (error) {
-          toast(error.message || "更新抽樣狀態失敗。", "danger");
-        } finally {
-          setBusy(reviewAction, false);
-        }
-        return;
-      }
-    }
-    const reviewOpen = event.target.closest("[data-review-open]");
-    if (reviewOpen) {
-      try {
-        reviewCandidate = await api.ragReviewCandidate(
-          reviewOpen.dataset.reviewOpen,
-        );
-        render();
-      } catch (error) {
-        toast(error.message || "無法讀取抽樣明細。", "danger");
-      }
-      return;
-    }
     const evaluationRow = event.target.closest(
       "[data-feedback-evaluate-open]",
     );
@@ -1619,12 +1849,10 @@ export function createFeedbackController(container, { onStats } = {}) {
       if (disposed) return;
       render();
       void loadIssues();
-      void loadReviewQueue();
       return load();
     },
     refresh() {
       void loadIssues();
-      void loadReviewQueue();
       return load();
     },
     dispose() {

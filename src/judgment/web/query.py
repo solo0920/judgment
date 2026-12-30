@@ -90,6 +90,8 @@ TABLE_COLUMNS: Dict[str, List[Dict[str, str]]] = {
     ],
     "judgment_documents": [
         {"key": "jid", "label": "案號", "type": "mono"},
+        {"key": "source_category", "label": "分類", "type": "text"},
+        {"key": "is_financial", "label": "金融命中", "type": "bool"},
         {"key": "court", "label": "法院", "type": "text"},
         {"key": "title", "label": "案由", "type": "longtext"},
         {"key": "jdate", "label": "裁判日期", "type": "date"},
@@ -437,6 +439,11 @@ def _apply_filters(
                         ]
                     )
                 )
+        source_category = str(filters.get("source_category") or "").strip()
+        if source_category:
+            statement = statement.where(
+                model.source_category == source_category
+            )
         court = str(filters.get("court") or "").strip()
         if court:
             statement = statement.where(model.court_normalized == court)
@@ -542,6 +549,7 @@ def _describe_filters(table: str, filters: Dict[str, Any]) -> List[str]:
         "status",
         "law_level",
         "law_category",
+        "source_category",
         "court",
         "law_name",
         "keyword",
@@ -1794,6 +1802,8 @@ def get_judgment_detail(
         raise ValueError("jid 不可為空")
     columns = [
         JudgmentDocument.jid,
+        JudgmentDocument.source_category,
+        JudgmentDocument.is_financial,
         JudgmentDocument.jyear,
         JudgmentDocument.jcase,
         JudgmentDocument.jno,
@@ -1831,6 +1841,8 @@ def get_judgment_detail(
         return {
             "status": "ok",
             "jid": record.jid,
+            "source_category": record.source_category,
+            "is_financial": bool(record.is_financial),
             "jyear": record.jyear,
             "jcase": record.jcase,
             "jno": record.jno,

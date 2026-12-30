@@ -17,7 +17,7 @@
     <meta property="og:url" content="https://judgment.ragdemo.win/" />
     <meta name="twitter:card" content="summary" />
     <meta name="application-name" content="Judgment" />
-    <meta name="theme-color" content="#000000" id="theme-color-meta" />
+    <meta name="theme-color" content="#faf9f5" id="theme-color-meta" />
     <title>Judgment｜金融法律判決 RAG AI 智慧分析平台</title>
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -26,150 +26,589 @@
       href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="./assets/themes.css?v=20261124024848" />
-    <link rel="stylesheet" href="./assets/styles.css?v=20261124024848" />
-    <script src="./assets/js/boot.js?v=20261124024848"></script>
+    <link rel="stylesheet" href="./assets/themes.css?v=20261230085228" />
+    <link rel="stylesheet" href="./assets/styles.css?v=20261230085228" />
+    <script src="./assets/js/boot.js?v=20261230085228"></script>
   </head>
   <body>
     <a class="skip-link" href="#app-main">跳至主要內容</a>
     <div class="app-shell">
-      <header class="app-header">
-        <a class="brand" href="#/home" aria-label="Judgment 金融法律判決智慧分析平台 首頁">
-          <span class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 32 32" fill="none">
-              <circle cx="16" cy="5.8" r="2" fill="currentColor"/>
-              <path d="M16 7.8V24.5" stroke="currentColor" stroke-width="2.15" stroke-linecap="round"/>
-              <path d="M6.8 10.7h18.4" stroke="currentColor" stroke-width="2.15" stroke-linecap="round"/>
-              <circle cx="6.8" cy="10.7" r="2.2" fill="currentColor"/>
-              <circle cx="25.2" cy="10.7" r="2.2" fill="currentColor"/>
-              <path d="M4.2 17.1h5.2M22.6 17.1h5.2" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"/>
-              <path d="M4.2 17.1a2.6 2.6 0 0 0 5.2 0M22.6 17.1a2.6 2.6 0 0 0 5.2 0" stroke="currentColor" stroke-width="1.55"/>
-              <path d="M11.4 24.4h9.2M8.6 27.6h14.8" stroke="currentColor" stroke-width="2.15" stroke-linecap="round"/>
+      <aside class="app-sidebar" id="app-sidebar" aria-label="主要側邊欄">
+        <div class="app-sidebar-head">
+          <a class="brand" href="#/home" aria-label="Judgment 金融法律判決智慧分析平台 首頁">
+            <span class="brand-mark" aria-hidden="true">
+              <img class="brand-icon" src="./favicon.svg" alt="" width="34" height="34" />
+            </span>
+            <span class="brand-copy">
+              <strong>JUDGMENT</strong>
+              <span>LEGAL RAG INTELLIGENCE</span>
+            </span>
+          </a>
+          <button
+            class="app-sidebar-close"
+            id="app-sidebar-close"
+            type="button"
+            aria-label="關閉側邊欄"
+            title="關閉側邊欄"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m6 6 12 12M18 6 6 18"/>
             </svg>
-          </span>
-          <span class="brand-copy">
-            <strong>JUDGMENT</strong>
-            <span>LEGAL RAG INTELLIGENCE</span>
-          </span>
-        </a>
+          </button>
+        </div>
 
-        <nav class="primary-nav" aria-label="主要導覽">
-          <a class="nav-link" data-route="rag" href="#/rag">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M21 12a8.5 8.5 0 0 1-8.5 8.5H6l-3 2 1.3-4.2A8.5 8.5 0 1 1 21 12Z"/>
-              <path d="m12 8 .9 2.1L15 11l-2.1.9L12 14l-.9-2.1L9 11l2.1-.9L12 8Z"/>
-            </svg>
-            <span>RAG 提問</span>
+        <div class="app-sidebar-main">
+          <a class="sidebar-new-chat" href="#/rag" data-sidebar-new-chat>
+            <span class="sidebar-new-chat-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 5v14M5 12h14"/>
+              </svg>
+            </span>
+            <span>新對話</span>
           </a>
-          <a class="nav-link" data-route="data" href="#/data">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <ellipse cx="12" cy="5.5" rx="7.5" ry="3"/>
-              <path d="M4.5 5.5v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6"/>
-              <path d="M4.5 11.5v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6"/>
-            </svg>
-            <span>資料庫</span>
-          </a>
-          <a class="nav-link" data-route="quality" href="#/quality">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12 2.8 20 6v6c0 4.7-3.2 8-8 9.2C7.2 20 4 16.7 4 12V6l8-3.2Z"/>
-              <path d="m8.8 12 2.2 2.2 4.4-4.4"/>
-            </svg>
-            <span>資料品質</span>
-          </a>
-          <a class="nav-link" data-route="performance" href="#/performance">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M4 19V5"/>
-              <path d="M4 19h16"/>
-              <path d="M8 16V9"/>
-              <path d="M12 16V6"/>
-              <path d="M16 16v-4"/>
-            </svg>
-            <span>效能報表</span>
-          </a>
-          <a class="nav-link" data-route="processing" href="#/processing">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M3 6h6l2 3h10"/>
-              <path d="M3 18h6l2-3h10"/>
-              <circle cx="18" cy="6" r="2"/>
-              <circle cx="18" cy="18" r="2"/>
-            </svg>
-            <span>資料處理</span>
-          </a>
-          <a class="nav-link" data-route="status" href="#/status">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M3 12h4l2.2-5 4.1 10 2.2-5H21"/>
-            </svg>
-            <span>系統狀態</span>
-          </a>
-        </nav>
 
-        <div class="header-actions">
-          <div class="auth-slot" id="auth-slot"></div>
+          <div class="app-sidebar-label">工作區</div>
+          <nav class="primary-nav" aria-label="主要導覽">
+            <div class="nav-group" data-nav-group="requirements">
+              <a class="nav-link" data-route="requirements" href="#/requirements/knowledge-graph" aria-expanded="false" aria-controls="requirements-submenu" title="AI 工程師職務需求：知識圖譜、AI、全端與前端／UX">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3.5 7.5A2.5 2.5 0 0 1 6 5h3.7l2 2H18a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 18 19H6a2.5 2.5 0 0 1-2.5-2.5v-9Z"/>
+                </svg>
+                <span>AI工程師需求</span>
+                <svg class="nav-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6"/>
+                </svg>
+              </a>
+              <div class="nav-submenu" id="requirements-submenu" hidden>
+                <a class="nav-sublink" data-nav-tab="knowledge-graph" href="#/requirements/knowledge-graph" title="Data Architect, Knowledge Graph Engineer｜知識語意資料結構">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="12" cy="18" r="2"/><path d="m7.4 7.6 3.2 8.4M16.6 7.6 13.4 16M8 6h8"/></svg>
+                  </span>
+                  <span>知識圖譜／BI／資料工程</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="ai-engineer" href="#/requirements/ai-engineer" title="AI Engineer｜AI / GenAI / Agent / LLM / RAG">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/><path d="m19 15.5.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7.7-1.8Z"/></svg>
+                  </span>
+                  <span>AI Engineer</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="full-stack" href="#/requirements/full-stack" title="Full Stack Developer｜資料 Pipeline、ETL、系統開發設計">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></svg>
+                  </span>
+                  <span>Full Stack Developer</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="frontend-ux" href="#/requirements/frontend-ux" title="Frontend / UX｜平台前介面與 UX 設計">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 0 0 0 18h1.5a2 2 0 0 0 0-4H12a2 2 0 0 1 0-4h4a5 5 0 0 0 0-10h-4Z"/><circle cx="7.5" cy="10.5" r=".8" fill="currentColor" stroke="none"/><circle cx="10" cy="6.8" r=".8" fill="currentColor" stroke="none"/><circle cx="14.5" cy="6.8" r=".8" fill="currentColor" stroke="none"/></svg>
+                  </span>
+                  <span>Frontend / UX</span>
+                </a>
+              </div>
+            </div>
+            <div class="nav-group" data-nav-group="observatory">
+              <a class="nav-link" data-route="observatory" href="#/observatory/00" aria-expanded="false" aria-controls="observatory-submenu" title="臺灣司法判決演變與統計觀測">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6Z"/>
+                  <circle cx="12" cy="12" r="2.6"/>
+                  <path d="M12 3v2M12 19v2M4.2 5.2l1.4 1.4M18.4 17.4l1.4 1.4"/>
+                </svg>
+                <span>司法觀測</span>
+                <svg class="nav-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6"></path>
+                </svg>
+              </a>
+              <div class="nav-submenu" id="observatory-submenu" hidden>
+                <a class="nav-sublink" data-nav-tab="00" href="#/observatory/00" title="00 司法總覽 · Overview · KPI、趨勢總覽">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M7 15v2M12 11v6M17 8v9"></path></svg>
+                  </span>
+                  <span>00 司法總覽</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="01" href="#/observatory/01" title="01 時間趨勢 · Time Intelligence · 年、季、月趨勢">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M7 15v2M12 11v6M17 8v9"></path></svg>
+                  </span>
+                  <span>01 時間趨勢</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="02" href="#/observatory/02" title="02 法院與地理 · Geographic Intelligence · 法院地圖、區域比較">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M7 15v2M12 11v6M17 8v9"></path></svg>
+                  </span>
+                  <span>02 法院與地理</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="03" href="#/observatory/03" title="03 案件類型 · Case Intelligence · 案件分類、占比、排名">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M7 15v2M12 11v6M17 8v9"></path></svg>
+                  </span>
+                  <span>03 案件類型</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="04" href="#/observatory/04" title="04 法規與法條 · Legal Evolution · 法規、法條、修法時間軸">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M7 15v2M12 11v6M17 8v9"></path></svg>
+                  </span>
+                  <span>04 法規與法條</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="05" href="#/observatory/05" title="05 裁判結果 · Judgment Outcomes · 裁判結果、刑度、金額">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M7 15v2M12 11v6M17 8v9"></path></svg>
+                  </span>
+                  <span>05 裁判結果</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="06" href="#/observatory/06" title="06 判決全文與語意 · Text Intelligence · 關鍵字、證據、行為">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M7 15v2M12 11v6M17 8v9"></path></svg>
+                  </span>
+                  <span>06 判決全文與語意</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="07" href="#/observatory/07" title="07 資料品質與欄位 · Data Observatory · JSON 欄位、完整度、資料品質">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M7 15v2M12 11v6M17 8v9"></path></svg>
+                  </span>
+                  <span>07 資料品質與欄位</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="08" href="#/observatory/08" title="08 判決探索 · Judgment Explorer · 單筆判決明細及全文連結">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M7 15v2M12 11v6M17 8v9"></path></svg>
+                  </span>
+                  <span>08 判決探索</span>
+                </a>
+              </div>
+            </div>
+            <div class="nav-group" data-nav-group="graph">
+              <a class="nav-link" data-route="graph" href="#/graph/relations" aria-expanded="false" aria-controls="graph-submenu" title="知識圖譜：圖形關聯搜尋、圖形關聯說明與條文關聯查詢">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="6" cy="6" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="12" cy="18" r="2"/><path d="m7.4 7.6 3.2 8.4M16.6 7.6 13.4 16M8 6h8"/>
+                </svg>
+                <span>知識圖譜</span>
+                <svg class="nav-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6"/>
+                </svg>
+              </a>
+              <div class="nav-submenu" id="graph-submenu" hidden>
+                <a class="nav-sublink" data-nav-tab="relations" href="#/graph/relations" title="依條文查詢共引條文與引用判決">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="18" cy="18" r="2"/><path d="m8 11 8-4M8 13l8 4"/></svg>
+                  </span>
+                  <span>條文關聯搜尋</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="explorer" href="#/graph/explorer" title="模糊搜尋法規、條文或判決並展開 2 層互動關聯圖">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2.2"/><circle cx="5" cy="5" r="1.8"/><circle cx="19" cy="6" r="1.8"/><circle cx="6" cy="19" r="1.8"/><circle cx="19" cy="18" r="1.8"/><path d="m10.4 10.6-4-4M13.6 10.8l3.9-3.9M10.5 13.6l-3.4 4M13.6 13.4l4 3.6"/></svg>
+                  </span>
+                  <span>圖形關聯搜尋</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="guide" href="#/graph/guide" title="Neo4j 原生圖形資料庫特色、圖譜模型與常見應用場景說明">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+                  </span>
+                  <span>圖形關聯說明</span>
+                </a>
+              </div>
+            </div>
+            <a class="nav-link" data-route="rag" href="#/rag">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12a8.5 8.5 0 0 1-8.5 8.5H6l-3 2 1.3-4.2A8.5 8.5 0 1 1 21 12Z"/>
+                <path d="m12 8 .9 2.1L15 11l-2.1.9L12 14l-.9-2.1L9 11l2.1-.9L12 8Z"/>
+              </svg>
+              <span>RAG 提問</span>
+            </a>
+            <div class="app-sidebar-library" id="app-sidebar-library"></div>
+            <div class="nav-group" data-nav-group="performance">
+              <a class="nav-link" data-route="performance" href="#/performance/benchmark" aria-expanded="false" aria-controls="performance-submenu" title="RAG Benchmark、效能報表與 Pipeline：看評估及工程品質">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V5"/><path d="M4 19h16"/><path d="M8 16V9"/><path d="M12 16V6"/><path d="M16 16v-4"/></svg>
+                <span>RAG Benchmark</span>
+                <svg class="nav-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6"/>
+                </svg>
+              </a>
+              <div class="nav-submenu" id="performance-submenu" hidden>
+                <a class="nav-sublink" data-nav-tab="overview" href="#/performance/overview" title="Flow、區段耗時與索引效能">
+                  <span class="nav-sublink-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2.2-5 4.1 10 2.2-5H21"/></svg></span>
+                  <span>效能總覽</span>
+                  
+                </a>
+                <a class="nav-sublink" data-nav-tab="pipeline" href="#/performance/pipeline" title="Span waterfall、Token 與 TTFT">
+                  <span class="nav-sublink-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2.2-5 4.1 10 2.2-5H21"/></svg></span>
+                  <span>RAG Pipeline</span>
+                  
+                </a>
+                <a class="nav-sublink" data-nav-tab="index-pipeline" href="#/performance/index-pipeline" title="Host／Model、Blue-Green 與階段耗時">
+                  <span class="nav-sublink-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 4.8-9 4.8-9-4.8L12 3Z"/><path d="m3 12.2 9 4.8 9-4.8"/><path d="m3 16.7 9 4.8 9-4.8"/></svg></span>
+                  <span>判決向量索引 Pipeline</span>
+                  
+                </a>
+                <a class="nav-sublink" data-nav-tab="benchmark" href="#/performance/benchmark" title="題庫、模型、評分與同題歷史">
+                  <span class="nav-sublink-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 4.5A3.5 3.5 0 0 0 6 8v.5A3 3 0 0 0 5 14a3.5 3.5 0 0 0 4.5 5.5V4.5Z"/><path d="M14.5 4.5A3.5 3.5 0 0 1 18 8v.5a3 3 0 0 1 1 5.5 3.5 3.5 0 0 1-4.5 5.5V4.5Z"/></svg></span>
+                  <span>RAG Benchmark</span>
+                  <span class="badge badge-neutral badge-mono" data-performance-lock hidden>LOCK</span>
+                </a>
+              </div>
+            </div>
+            <div class="nav-group" data-nav-group="processing">
+              <a class="nav-link" data-route="processing" href="#/processing/overview" aria-expanded="false" aria-controls="processing-submenu">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h6l2 3h10"/><path d="M3 18h6l2-3h10"/><circle cx="18" cy="6" r="2"/><circle cx="18" cy="18" r="2"/></svg>
+                <span>資料處理</span>
+                <span class="nav-update-badge" hidden></span>
+                <svg class="nav-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6"/>
+                </svg>
+              </a>
+              <div class="nav-submenu" id="processing-submenu" hidden>
+                <a class="nav-sublink" data-nav-tab="overview" href="#/processing/overview" title="目前流程、壓縮檔與最近執行紀錄">
+                  <span class="nav-sublink-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2.2-5 4.1 10 2.2-5H21"/></svg></span>
+                  <span>處理總覽</span>
+                  <span class="nav-sublink-status" data-processing-badge="overview"></span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="law_download" href="#/processing/law_download" title="比對並下載最新法規 ZIP，寫入原始 Parquet、解析條文並更新 PostgreSQL。">
+                  <span class="nav-sublink-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 4.8-9 4.8-9-4.8L12 3Z"/><path d="m3 12.2 9 4.8 9-4.8"/><path d="m3 16.7 9 4.8 9-4.8"/></svg></span>
+                  <span>法規下載</span>
+                  <span class="nav-sublink-status" data-processing-badge="law_download"></span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="order_download" href="#/processing/order_download" title="比對並下載最新命令 ZIP，寫入原始 Parquet、解析條文並更新 PostgreSQL。">
+                  <span class="nav-sublink-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg></span>
+                  <span>命令下載</span>
+                  <span class="nav-sublink-status" data-processing-badge="order_download"></span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="legal_index_versions" href="#/processing/legal_index_versions" title="比對現行法規／命令條文與 active 索引版本；有變更時增量重建、驗證後切換 alias。">
+                  <span class="nav-sublink-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 4.8-9 4.8-9-4.8L12 3Z"/><path d="m3 12.2 9 4.8 9-4.8"/><path d="m3 16.7 9 4.8 9-4.8"/></svg></span>
+                  <span>法規／命令索引</span>
+                  <span class="nav-sublink-status" data-processing-badge="legal_index_versions"></span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="judgment_download" href="#/processing/judgment_download" title="續傳待補齊的裁判書月份，完成後驗證既有檔案並補齊缺檔。">
+                  <span class="nav-sublink-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg></span>
+                  <span>判決下載</span>
+                  <span class="nav-sublink-status" data-processing-badge="judgment_download"></span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="judgment_import" href="#/processing/judgment_import" title="掃描本機未處理的判決 .rar，建立原始 Parquet 備份並匯入金融判決。">
+                  <span class="nav-sublink-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="7.5" ry="3"/><path d="M4.5 5.5v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6"/><path d="M4.5 11.5v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6"/></svg></span>
+                  <span>判決匯入</span>
+                  <span class="nav-sublink-status" data-processing-badge="judgment_import"></span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="judgment_parquet" href="#/processing/judgment_parquet" title="將 PostgreSQL 的 judgment_documents 匯出為可續跑的 Parquet 快照。">
+                  <span class="nav-sublink-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2.8 8.2 4.6v9.2L12 21.2l-8.2-4.6V7.4L12 2.8Z"/><path d="m3.8 7.4 8.2 4.6 8.2-4.6"/><path d="M12 12v9.2"/></svg></span>
+                  <span>判決 Parquet 匯出</span>
+                  <span class="nav-sublink-status" data-processing-badge="judgment_parquet"></span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="index_versions" href="#/processing/index_versions" title="建立新版本 collection、重用未變更向量、驗證後原子切換 alias。">
+                  <span class="nav-sublink-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 4.5A3.5 3.5 0 0 0 6 8v.5A3 3 0 0 0 5 14a3.5 3.5 0 0 0 4.5 5.5V4.5Z"/><path d="M14.5 4.5A3.5 3.5 0 0 1 18 8v.5a3 3 0 0 1 1 5.5 3.5 3.5 0 0 1-4.5 5.5V4.5Z"/></svg></span>
+                  <span>Qdrant判決向量索引版本建置</span>
+                  <span class="nav-sublink-status" data-processing-badge="index_versions"></span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="normalize_courts" href="#/processing/normalize_courts" title="將 judgment_documents.court 正規化為標準法院名稱。">
+                  <span class="nav-sublink-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18l-7 8v6l-4 2v-8L3 4Z"/></svg></span>
+                  <span>法院名稱正規化</span>
+                  <span class="nav-sublink-status" data-processing-badge="normalize_courts"></span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="backfill_law_articles" href="#/processing/backfill_law_articles" title="為既有法規／命令版本建立歷史條文快照與變更紀錄。">
+                  <span class="nav-sublink-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.2 12a8.8 8.8 0 1 0 2.8-6.3L3.2 8.5"/><path d="M3 3.5v5h5"/><path d="M12 7.5V12l3 1.8"/></svg></span>
+                  <span>建立條文歷史</span>
+                  <span class="nav-sublink-status" data-processing-badge="backfill_law_articles"></span>
+                </a>
+              </div>
+            </div>
+            <div class="nav-group" data-nav-group="status">
+              <a class="nav-link" data-route="status" href="#/status/overview" aria-expanded="false" aria-controls="status-submenu">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2.2-5 4.1 10 2.2-5H21"/></svg>
+                <span>系統狀態</span>
+                <svg class="nav-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6"/>
+                </svg>
+              </a>
+              <div class="nav-submenu" id="status-submenu" hidden>
+                <a class="nav-sublink" data-nav-tab="overview" href="#/status/overview" title="健康狀態與資料量">
+                  <span class="nav-sublink-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2.2-5 4.1 10 2.2-5H21"/></svg></span>
+                  <span>服務總覽</span>
+                  <span class="badge badge-neutral badge-mono" data-status-badge="overview" hidden>—</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="tests" href="#/status/tests" title="API、測試模式與模型 Flow">
+                  <span class="nav-sublink-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 7 5 5-5 5"/><path d="M12 17h8"/></svg></span>
+                  <span>系統測試</span>
+                  <span class="badge badge-neutral badge-mono" data-status-badge="tests" hidden>—</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="resources" href="#/status/resources" title="CPU、RAM、Docker、硬碟">
+                  <span class="nav-sublink-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg></span>
+                  <span>系統資料使用</span>
+                  <span class="badge badge-neutral badge-mono" data-status-badge="resources" hidden>—</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="local-model" href="#/status/local-model" title="llama-server 主機與模型">
+                  <span class="nav-sublink-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1.6"/><rect x="3" y="14" width="18" height="6" rx="1.6"/><path d="M7 7h.01M7 17h.01"/></svg></span>
+                  <span>Model Provider</span>
+                  <span class="badge badge-neutral badge-mono" data-status-badge="local-model" hidden>—</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="architecture" href="#/status/architecture" title="Client → API → Pipeline → Data">
+                  <span class="nav-sublink-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 4.8-9 4.8-9-4.8L12 3Z"/><path d="m3 12.2 9 4.8 9-4.8"/><path d="m3 16.7 9 4.8 9-4.8"/></svg></span>
+                  <span>前後端架構</span>
+                  <span class="badge badge-neutral badge-mono" data-status-badge="architecture" hidden>—</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="data" href="#/status/data" title="Parquet 與 PostgreSQL">
+                  <span class="nav-sublink-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="7.5" ry="3"/><path d="M4.5 5.5v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6"/><path d="M4.5 11.5v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6"/></svg></span>
+                  <span>資料版本</span>
+                  <span class="badge badge-neutral badge-mono" data-status-badge="data" hidden>—</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="api" href="#/status/api" title="REST 與 OpenAPI">
+                  <span class="nav-sublink-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 7 5 5-5 5"/><path d="M12 17h8"/></svg></span>
+                  <span>API 端點</span>
+                  <span class="badge badge-neutral badge-mono" data-status-badge="api" hidden>—</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="runs" href="#/status/runs" title="法規／命令執行紀錄">
+                  <span class="nav-sublink-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.2 12a8.8 8.8 0 1 0 2.8-6.3L3.2 8.5"/><path d="M3 3.5v5h5"/><path d="M12 7.5V12l3 1.8"/></svg></span>
+                  <span>最近下載</span>
+                  <span class="badge badge-neutral badge-mono" data-status-badge="runs" hidden>—</span>
+                </a>
+              </div>
+            </div>
+            <div class="nav-group" data-nav-group="data">
+              <a class="nav-link" data-route="data" href="#/data/law" aria-expanded="false" aria-controls="data-submenu">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <ellipse cx="12" cy="5.5" rx="7.5" ry="3"/>
+                  <path d="M4.5 5.5v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6"/>
+                  <path d="M4.5 11.5v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6"/>
+                </svg>
+                <span>資料庫</span>
+                <svg class="nav-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6"/>
+                </svg>
+              </a>
+              <div class="nav-submenu" id="data-submenu" hidden>
+                <a class="nav-sublink" data-nav-tab="law" href="#/data/law" title="Fuzzy 法規名稱、類別與命令">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg>
+                  </span>
+                  <span>查詢法規命令</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="judgment" href="#/data/judgment" title="Fuzzy 法院、案號與案由">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 4.8-9 4.8-9-4.8L12 3Z"/><path d="m3 12.2 9 4.8 9-4.8"/><path d="m3 16.7 9 4.8 9-4.8"/></svg>
+                  </span>
+                  <span>查詢判決</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="schema" href="#/data/schema" title="資料表、欄位與預覽">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M9 9.5V20M15 9.5V20"/></svg>
+                  </span>
+                  <span>資料庫 Schema</span>
+                </a>
+              </div>
+            </div>
+            <div class="nav-group" data-nav-group="quality">
+              <a class="nav-link" data-route="quality" href="#/quality/overview" aria-expanded="false" aria-controls="quality-submenu">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 2.8 20 6v6c0 4.7-3.2 8-8 9.2C7.2 20 4 16.7 4 12V6l8-3.2Z"/>
+                  <path d="m8.8 12 2.2 2.2 4.4-4.4"/>
+                </svg>
+                <span>資料品質</span>
+                <svg class="nav-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6"/>
+                </svg>
+              </a>
+              <div class="nav-submenu" id="quality-submenu" hidden>
+                <a class="nav-sublink" data-nav-tab="overview" href="#/quality/overview" title="DuckDB 原始資料與覆蓋檢查">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.2-5 4.1 10 2.2-5H21"/></svg>
+                  </span>
+                  <span>品質總覽</span>
+                  <span class="badge badge-neutral" id="quality-badge-overview">—</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="create" href="#/quality/create" title="llama-server 自動出題與 JSON 匯入">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+                  </span>
+                  <span>題庫新增</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="manage" href="#/quality/manage" title="版本、狀態、標籤與刪除">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5.5" rx="7.5" ry="3"/><path d="M4.5 5.5v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6"/><path d="M4.5 11.5v6c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-6"/></svg>
+                  </span>
+                  <span>題庫管理</span>
+                  <span class="badge badge-neutral" id="quality-badge-manage">—</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="suite" href="#/quality/suite" title="凍結 suite 與 benchmark-ready 題目">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2.8 8.2 4.6v9.2L12 21.2l-8.2-4.6V7.4L12 2.8Z"/><path d="m3.8 7.4 8.2 4.6 8.2-4.6"/><path d="M12 12v9.2"/></svg>
+                  </span>
+                  <span>Benchmark 題庫</span>
+                  <span class="badge badge-neutral" id="quality-badge-suite">—</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="review" href="#/quality/review" title="待審、批注、核准與退回">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.8 20 6v6c0 4.7-3.2 8-8 9.2C7.2 20 4 16.7 4 12V6l8-3.2Z"/><path d="m8.8 12 2.2 2.2 4.4-4.4"/></svg>
+                  </span>
+                  <span>題庫人工驗收</span>
+                  <span class="badge badge-warn" id="quality-badge-review">—</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="feedback" href="#/quality/feedback" title="重現回答、檢視意見選項與 triage">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8.5 8.5 0 0 1-8.5 8.5H6l-3 2 1.3-4.2A8.5 8.5 0 1 1 21 12Z"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01"/></svg>
+                  </span>
+                  <span>使用者回饋</span>
+                  <span class="badge badge-warn" id="quality-badge-feedback">—</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="opencode-queue" href="#/quality/opencode-queue" title="將人工批注轉成 OpenCode handoff 批次">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 7 5 5-5 5"/><path d="M12 17h8"/></svg>
+                  </span>
+                  <span>Opencode批次更新</span>
+                  <span class="badge badge-neutral" id="quality-badge-opencode">—</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="opencode-acceptance" href="#/quality/opencode-acceptance" title="重新提問、before/after 對照與人工驗收">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.8 20 6v6c0 4.7-3.2 8-8 9.2C7.2 20 4 16.7 4 12V6l8-3.2Z"/><path d="m8.8 12 2.2 2.2 4.4-4.4"/></svg>
+                  </span>
+                  <span>Opencode工作驗收</span>
+                  <span class="badge badge-neutral" id="quality-badge-opencode-acceptance">—</span>
+                </a>
+              </div>
+            </div>
+            <div class="nav-group" data-nav-group="speckit">
+              <a class="nav-link" data-route="speckit" href="#/speckit/acceptance" aria-expanded="false" aria-controls="speckit-submenu" title="Spec 工作台：尚未實作、人工驗收與驗收記錄">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M8 4h8l4 4v12H8z"/>
+                  <path d="M16 4v4h4"/>
+                  <path d="m11 14 2 2 4-4"/>
+                </svg>
+                <span>人工驗收</span>
+                <svg class="nav-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6"/>
+                </svg>
+              </a>
+              <div class="nav-submenu" id="speckit-submenu" hidden>
+                <a class="nav-sublink" data-nav-tab="spec" href="#/speckit/spec" title="瀏覽 specs/ 與 .specify/ 的 Markdown 文件">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg>
+                  </span>
+                  <span>Spec 文件</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="implementation" href="#/speckit/implementation" title="tasks.md 中尚未完成的實作任務與實作入口">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 7 5 5-5 5"/><path d="M12 17h7"/></svg>
+                  </span>
+                  <span>尚未實作</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="acceptance" href="#/speckit/acceptance" title="依文件逐項確認驗收情境與清單">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.8 20 6v6c0 4.7-3.2 8-8 9.2C7.2 20 4 16.7 4 12V6l8-3.2Z"/><path d="m8.8 12 2.2 2.2 4.4-4.4"/></svg>
+                  </span>
+                  <span>人工驗收</span>
+                </a>
+                <a class="nav-sublink" data-nav-tab="records" href="#/speckit/records" title="查詢已儲存的驗收記錄">
+                  <span class="nav-sublink-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.2 12a8.8 8.8 0 1 0 2.8-6.3L3.2 8.5"/><path d="M3 3.5v5h5"/><path d="M12 7.5V12l3 1.8"/></svg>
+                  </span>
+                  <span>驗收記錄</span>
+                </a>
+              </div>
+            </div>
+          </nav>
+        </div>
+
+        <div class="app-sidebar-foot">
+          <div class="auth-slot" id="auth-slot">
+            <div class="auth-slot-account" id="auth-slot-account"></div>
+            <div class="app-sidebar-version" id="app-sidebar-version" hidden></div>
+          </div>
+        </div>
+
+        <template id="settings-trigger-template">
           <button
             type="button"
-            class="settings-trigger"
+            class="auth-menu-item settings-trigger"
             id="settings-trigger"
-            aria-label="設定選項"
-            title="設定選項"
+            aria-label="UI"
+            title="UI"
             aria-expanded="false"
             aria-controls="settings-sidebar"
+            role="menuitem"
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="3"/>
               <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6V21h-4v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1-2.8-2.8.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H3v-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1 2.8-2.8.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.6V3h4v.1a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1 2.8 2.8-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.1v4h-.1a1.7 1.7 0 0 0-1.6 1Z"/>
             </svg>
+            <span>UI</span>
           </button>
-        </div>
-      </header>
+        </template>
+      </aside>
 
-      <div class="demo-banner" id="demo-banner" role="status" hidden></div>
+      <button
+        class="app-sidebar-scrim"
+        id="app-sidebar-scrim"
+        type="button"
+        aria-label="關閉側邊欄"
+        tabindex="-1"
+      ></button>
 
-      <main class="app-main" id="app-main" tabindex="-1">
-        <div class="page-loading" aria-live="polite">
-          <div class="skeleton skeleton-title"></div>
-          <div class="skeleton skeleton-subtitle"></div>
-          <div class="skeleton-grid">
-            <div class="skeleton skeleton-card"></div>
-            <div class="skeleton skeleton-card"></div>
-            <div class="skeleton skeleton-card"></div>
+      <div class="app-frame">
+        <header class="app-topbar">
+          <button
+            class="app-topbar-menu"
+            id="app-topbar-menu"
+            type="button"
+            aria-label="開啟側邊欄"
+            aria-controls="app-sidebar"
+            aria-expanded="false"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 7h16M4 12h16M4 17h16"/>
+            </svg>
+          </button>
+          <a class="app-topbar-brand" href="#/home" aria-label="Judgment 首頁">
+            <span class="app-topbar-mark" aria-hidden="true">
+              <img class="brand-icon" src="./favicon.svg" alt="" width="26" height="26" />
+            </span>
+            <span>JUDGMENT</span>
+          </a>
+        </header>
+
+        <div class="demo-banner" id="demo-banner" role="status" hidden></div>
+
+        <main class="app-main" id="app-main" tabindex="-1">
+          <div class="page-loading" aria-live="polite">
+            <div class="skeleton skeleton-title"></div>
+            <div class="skeleton skeleton-subtitle"></div>
+            <div class="skeleton-grid">
+              <div class="skeleton skeleton-card"></div>
+              <div class="skeleton skeleton-card"></div>
+              <div class="skeleton skeleton-card"></div>
+            </div>
           </div>
-        </div>
-      </main>
+        </main>
 
-      <footer class="app-footer">
-        <div class="footer-main">
-          <div class="footer-brand">
-            <strong>JUDGMENT · LEGAL RAG INTELLIGENCE</strong>
-            <p>以法規、命令與判決片段為基礎的檢索與問答主控台。所有回答都會標示可回溯來源，不生成沒有依據的內容。</p>
+        <footer class="app-footer">
+          <div class="footer-main">
+            <div class="footer-brand">
+              <strong>JUDGMENT · LEGAL RAG INTELLIGENCE</strong>
+              <p>以法規、命令與判決片段為基礎的檢索與問答主控台。所有回答都會標示可回溯來源，不生成沒有依據的內容。</p>
+            </div>
+            <nav class="footer-links" aria-label="頁尾導覽">
+              <div class="footer-column">
+                <span class="footer-heading">工作區</span>
+                <a href="#/home">首頁</a>
+                <a href="#/rag">RAG 提問</a>
+                <a href="#/observatory/00">司法觀測</a>
+                <a href="#/data">資料庫查詢</a>
+                <a href="#/quality">資料品質</a>
+              </div>
+              <div class="footer-column">
+                <span class="footer-heading">維運</span>
+                <a href="#/performance">效能報表</a>
+                <a href="#/processing">資料處理</a>
+                <a href="#/status">系統狀態</a>
+              </div>
+              <div class="footer-column">
+                <span class="footer-heading">資源與授權</span>
+                <a href="https://github.com/solo0920/judgment" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
+                <a href="https://github.com/solo0920/judgment/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+                <a href="https://getdesign.md/" target="_blank" rel="noopener noreferrer">Design references</a>
+              </div>
+            </nav>
           </div>
-          <nav class="footer-links" aria-label="頁尾導覽">
-            <div class="footer-column">
-              <span class="footer-heading">工作區</span>
-              <a href="#/home">首頁</a>
-              <a href="#/rag">RAG 提問</a>
-              <a href="#/data">資料庫查詢</a>
-              <a href="#/quality">資料品質</a>
-            </div>
-            <div class="footer-column">
-              <span class="footer-heading">維運</span>
-              <a href="#/performance">效能報表</a>
-              <a href="#/processing">資料處理</a>
-              <a href="#/status">系統狀態</a>
-            </div>
-            <div class="footer-column">
-              <span class="footer-heading">資源與授權</span>
-              <a href="https://github.com/solo0920/judgment" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
-              <a href="https://github.com/solo0920/judgment/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
-              <a href="https://getdesign.md/" target="_blank" rel="noopener noreferrer">Design references</a>
-            </div>
-          </nav>
-        </div>
-        <div class="footer-bottom">
-          <span>© 2026 Judgment RAG Console · MIT License</span>
-          <span>法規資料僅供檢索與研究參考，不構成法律意見。</span>
-          <span>Built with FastAPI · PostgreSQL · Parquet · Qdrant · llama-server</span>
-        </div>
-      </footer>
+          <div class="footer-bottom">
+            <span>© 2026 Judgment RAG Console · MIT License</span>
+            <span>法規資料僅供檢索與研究參考，不構成法律意見。</span>
+            <span>Built with FastAPI · PostgreSQL · Parquet · Qdrant · llama-server</span>
+          </div>
+        </footer>
+      </div>
     </div>
 
     <aside
@@ -182,14 +621,14 @@
       <div class="settings-sidebar-head">
         <div>
           <div class="eyebrow">PREFERENCES</div>
-          <h2 id="settings-sidebar-title">設定選項</h2>
+          <h2 id="settings-sidebar-title">UI</h2>
         </div>
         <button
           class="settings-close"
           id="settings-close"
           type="button"
-          aria-label="關閉設定選項"
-          title="關閉設定選項"
+          aria-label="關閉 UI"
+          title="關閉 UI"
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="m6 6 12 12M18 6 6 18"/>
@@ -200,14 +639,14 @@
         class="settings-options"
         id="settings-options"
         role="tablist"
-        aria-label="設定分類"
+        aria-label="UI 分類"
       ></div>
       <div class="settings-divider" role="separator"></div>
       <div class="settings-panel" id="settings-panel" role="tabpanel"></div>
     </aside>
 
     <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
-    <script src="./config.js?v=20261124024848"></script>
-    <script src="./assets/js/app.js?v=20261124024848"></script>
+    <script src="./config.js?v=20261230085228"></script>
+    <script src="./assets/js/app.js?v=20261230085228"></script>
   </body>
 </html>
